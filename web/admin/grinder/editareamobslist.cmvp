@@ -45,13 +45,13 @@
 <body BGCOLOR=BLACK>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=MAP METHOD=POST ACTION="editareascriptslist.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 <INPUT TYPE=HIDDEN NAME=AREA VALUE="@RequestParameter?AREA@">
 <INPUT TYPE=HIDDEN NAME=MOBNAME VALUE="@RequestParameter?MOBNAME@">
 <INPUT TYPE=HIDDEN NAME=MOBHASH VALUE="@RequestParameter?MOBHASH@">
 <INPUT TYPE=HIDDEN NAME=ROOM VALUE="@RequestParameter?ROOM@">
 	<TABLE WIDTH=100% BORDER=1>
-	<TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ @AreaName@ MOBs Manager</H2></FONT></TD></TR>
+	<TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ @AreaName@ MOBs Manager</H2></FONT></TD></TR>
 	<TR>
 	<TD WIDTH=30%><B><FONT COLOR=YELLOW>Mobs</FONT></B></TD>
 	<TD WIDTH=70%><B><FONT COLOR=YELLOW></FONT></b></TD>
@@ -108,7 +108,7 @@
 						var areacode=encodeURI(document.RESOURCES.AREA.value);
 						room =encodeURI(room);
 						room=room.replace("#","%23");
-						w=window.open("editmobform.cmvp?AUTH=@Authenticate?AUTH@&AREA="+areacode+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true"+xtra,
+						w=window.open("editmobform.cmvp?AREA="+areacode+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true"+xtra,
 							"MOB",strFeatures, false);
 					}
 				}

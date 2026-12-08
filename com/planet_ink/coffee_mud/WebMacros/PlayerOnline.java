@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,7 +47,7 @@ public class PlayerOnline extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final String last=httpReq.getUrlParameter("PLAYER");
@@ -66,7 +66,7 @@ public class PlayerOnline extends StdWebMacro
 				MOB M=CMLib.players().getLoadPlayer(last);
 				if(M==null)
 				{
-					final MOB authM=Authenticate.getAuthenticatedMob(httpReq);
+					final MOB authM=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 					if((authM!=null)&&(authM.Name().equalsIgnoreCase(last)))
 						M=authM;
 				}
@@ -79,7 +79,7 @@ public class PlayerOnline extends StdWebMacro
 					}
 					final String login=Authenticate.getLogin(httpReq);
 					final String pass=Authenticate.getPassword(httpReq);
-					if(Authenticate.authenticated(httpReq,login,pass))
+					if(Authenticate.authenticated(httpReq,httpResp,login,pass))
 					{
 						boolean canBan=false;
 						boolean canModify=false;
@@ -187,7 +187,7 @@ public class PlayerOnline extends StdWebMacro
 						{
 							if(canBoot&&(parms.containsKey("BOOT")))
 							{
-								sess.stopSession(false,false,false);
+								sess.stopSession(true,false,false, false);
 								return "false";
 							}
 							return "true";

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.List;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -144,7 +144,7 @@ public class Chant_FishyFecundity extends Chant
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already fishily fecund."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already fishily fecund."), commands);
 			return false;
 		}
 

@@ -1,10 +1,12 @@
 package com.planet_ink.coffee_mud.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
 import com.planet_ink.coffee_mud.core.exceptions.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMClass.CMObjectType;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
+import com.planet_ink.coffee_mud.core.CMSecurity.SecFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -13,22 +15,29 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine.SubScript;
+import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine.SubScript.ScriptFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
+import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achievement;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.CMChannel;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.LLMSession;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import org.mozilla.javascript.*;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,7 +45,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,9 +76,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	protected static final Map<String,Integer>	funcH	= new HashMap<String,Integer>();
 	protected static final Map<String,Integer>	methH	= new HashMap<String,Integer>();
 	protected static final Map<String,Integer>	progH	= new HashMap<String,Integer>();
-	protected static final Map<String,Integer>	connH	= new HashMap<String,Integer>();
 	protected static final Map<String,Integer>	gstatH	= new HashMap<String,Integer>();
-	protected static final Map<String,Integer>	signH	= new HashMap<String,Integer>();
 
 	protected static final Map<String, AtomicInteger>	counterCache= Collections.synchronizedMap(new HashMap<String, AtomicInteger>());
 	protected static final Map<String, Pattern>			patterns	= Collections.synchronizedMap(new HashMap<String, Pattern>());
@@ -80,14 +87,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	protected int					tickStatus		 = Tickable.STATUS_NOT;
 	protected boolean				isSavable		 = true;
 	protected boolean				alwaysTriggers	 = false;
+	protected boolean				approvedScripts	 = false;
+	protected boolean				multiTriggers	 = false;
 
 	protected MOB					lastToHurtMe	 = null;
 	protected volatile Room			lastKnownLocation= null;
 	protected Room					homeKnownLocation= null;
 	protected Tickable				altStatusTickable= null;
 	protected List<Integer>			oncesDone		 = Collections.synchronizedList(new ArrayList<Integer>());
-	protected Map<Integer,Integer>	delayTargetTimes = Collections.synchronizedMap(new HashMap<Integer,Integer>());
-	protected Map<Integer,int[]>	delayProgCounters= Collections.synchronizedMap(new HashMap<Integer,int[]>());
+	protected Map<Integer,int[]>	delayTargetTimes = Collections.synchronizedMap(new HashMap<Integer,int[]>());
 	protected Map<Integer,Integer>	lastTimeProgsDone= Collections.synchronizedMap(new HashMap<Integer,Integer>());
 	protected Map<Integer,Integer>	lastDayProgsDone = Collections.synchronizedMap(new HashMap<Integer,Integer>());
 	protected Set<Integer>			registeredEvents = new HashSet<Integer>();
@@ -106,6 +114,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	protected final AtomicInteger	recurseCounter	 = new AtomicInteger();
 	protected volatile Object		cachedRef		 = null;
 	protected boolean				runWithoutPCs	 = true;
+	protected LLMSession			llmSession		 = null;
+	protected Map<String,String>	miscArgVars		 = new Hashtable<String,String>(1);
 
 	protected final PrioritizingLimitedMap<String,Room> roomFinder=new PrioritizingLimitedMap<String,Room>(5,30*60000L,60*60000L,20);
 
@@ -118,6 +128,78 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		resources = globalResources();
 	}
 
+	public static enum Signs
+	{
+		EQUL("=","=="),
+		/** Index and equate for &gt;= */
+		GTEQ(">=","=>"),
+		/** Index and equate for &gt; */
+		GRAT(">"),
+		/** Index and equate for &lt; */
+		LEST("<"),
+		/** Index and equate for &lt;= */
+		LTEQ("<=","=<"),
+		/** Index and equate for != */
+		NTEQ("!=", "<>"),
+		/** Index and equate for != */
+		IN(".in.",".IN.",".In.")
+		;
+		private final String[] signs;
+		private static final Map<String, Signs> signMap = new HashMap<String, Signs>();
+		private Signs(final String... sign)
+		{
+			signs = sign;
+		}
+		public static Signs getSign(final String str)
+		{
+			if(signMap.size()==0)
+			{
+				for (final Signs s : Signs.values())
+				{
+					for (final String sign : s.signs)
+						signMap.put(sign, s);
+				}
+			}
+			return signMap.get(str);
+		}
+	}
+
+	/**
+	 * Connector enum for logical connectors
+	 */
+	public static enum Connector
+	{
+		/** index and equate for logical connector AND*/
+		AND,
+		/** index and equate for logical connector OR */
+		OR,
+		/** index and equate for logical connector NOT */
+		NOT,
+		/** index and equate for logical connector ANDNOT */
+		ANDNOT,
+		/** index and equate for logical connector ORNOT */
+		ORNOT
+		;
+		public static Connector getConnector(final String str)
+		{
+			if(str == null) return null;
+			return (Connector)CMath.s_valueOf(Connector.class, str.toUpperCase().trim());
+		}
+		public static boolean isConnector(final String str)
+		{
+			return getConnector(str) != null;
+		}
+		/** A table to describe what happens when connectors are found sequentially (and and not or not and and, etc) */
+		public final static Connector[][] Map=
+		{
+			{Connector.AND,Connector.OR,Connector.ANDNOT,Connector.AND,Connector.ORNOT}, //and
+			{Connector.OR,Connector.OR,Connector.ORNOT,Connector.ORNOT,Connector.ORNOT}, //or
+			{Connector.ANDNOT,Connector.ORNOT,Connector.AND,Connector.AND,Connector.OR}, //not
+			{Connector.ANDNOT,Connector.ORNOT,Connector.AND,Connector.AND,Connector.ORNOT}, //andnot
+			{Connector.ORNOT,Connector.ORNOT,Connector.OR,Connector.ORNOT,Connector.ORNOT}, //ornot
+		};
+	}
+
 	/**
 	 * An object that holds the information about an event until it is
 	 * time to execute its associated script.
@@ -126,15 +208,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	private static class ScriptableResponse
 	{
 		/** The trigger code being executed */
-		public int triggerCode = 0;
+		public int			triggerCode	= 0;
 		/** The number of ticks to delay before triggering */
-		private int tickDelay=0;
+		private int			tickDelay	= 0;
 		/** (host) the object being scripted */
-		public MPContext ctx;
+		public MPContext	ctx;
 		/** (script) the actual script to execute for this event */
-		public SubScript scr;
+		public SubScript	scr;
 		/** the hash code for this whole thing */
-		private Integer hashCode = null;
+		private Integer		hashCode	= null;
+		/** when this event was queued */
+		private final long	queuedAt	= System.currentTimeMillis();
 
 		/**
 		 * Create an event response object
@@ -185,19 +269,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		@Override
 		public int hashCode()
 		{
-			if(this.hashCode != null)
-				return this.hashCode.intValue();
-			int hc = triggerCode;
-			hc ^= (ctx.scripted == null)?0:ctx.scripted.hashCode();
-			hc ^= (ctx.source == null)?0:ctx.source.hashCode();
-			hc ^= (ctx.target == null)?0:ctx.target.hashCode();
-			hc ^= (ctx.monster == null)?0:ctx.monster.hashCode();
-			hc ^= (ctx.primaryItem == null)?0:ctx.primaryItem.hashCode();
-			hc ^= (ctx.secondaryItem == null)?0:ctx.secondaryItem.hashCode();
-			hc ^= (scr == null)?0:scr.hashCode();
-			hc ^= (ctx.msg == null)?0:ctx.msg.hashCode();
-			hashCode = Integer.valueOf(hc);
-			return hc;
+			if(this.hashCode == null)
+			{
+				this.hashCode = Integer.valueOf(Objects.hash(Integer.valueOf(triggerCode),
+						ctx.scripted, ctx.source, ctx.target, ctx.monster, ctx.primaryItem,
+						ctx.secondaryItem, scr, ctx.msg));
+			}
+			return this.hashCode.intValue();
 		}
 	}
 
@@ -205,14 +283,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	{
 		private static final long serialVersionUID = 9212002543627348955L;
 
-		public SubScriptImpl()
+		public SubScriptImpl(final SubScript parent)
 		{
 			super();
+			this.parent = parent;
 		}
 
-		private Integer triggerCode = null;
-		private String	triggerLine = null;
-		private String[]triggerBits = null;
+		private Integer				triggerCode	= null;
+		private String				triggerLine	= null;
+		private String[]			triggerBits	= null;
+		private final SubScript		parent;
+
+		private final Set<ScriptFlag>	flags	= Collections.synchronizedSet(new HashSet<ScriptFlag>());
 
 		@Override
 		public boolean add(final ScriptLn line)
@@ -289,6 +371,23 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return null;
 		}
 
+		@Override
+		public void setFlag(final ScriptFlag flag)
+		{
+			if(flag == null)
+				return;
+			flags.add(flag);
+			if(parent != null)
+				parent.setFlag(flag);
+		}
+
+		@Override
+		public boolean isFlagSet(final ScriptFlag flag)
+		{
+			if(flag == null)
+				return false;
+			return flags.contains(flag);
+		}
 	}
 
 	@Override
@@ -359,6 +458,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	}
 
 	@Override
+	public void preApproveScripts()
+	{
+		this.approvedScripts = true;
+	}
+
+	@Override
 	public String getLocalVarXML()
 	{
 		if((scope==null)||(scope.length()==0))
@@ -392,7 +497,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			if(key.startsWith("SCRIPTVAR-"))
 				resources._removeResource(key);
 		}
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		for(int v=0;v<V.size();v++)
 		{
 			final XMLTag piece=V.get(v);
@@ -535,11 +640,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	/*
 	 * c=clean bit, r=pastbitclean, p=pastbit, s=remaining clean bits, t=trigger
 	 */
-	protected String[] parseBits(final SubScript script, final int row, final String instructions)
+	protected String[] parseBits(final MPContext context, final String instructions)
 	{
-		final String line=script.get(row).first;
+		final String line=context.script.get(context.line).first;
 		final String[] newLine=parseBits(line,instructions);
-		script.get(row).second=newLine;
+		context.script.get(context.line).second=newLine;
+		return newLine;
+	}
+
+	protected String[] parseBits(final SubScript script, final int i, final String instructions)
+	{
+		final String line=script.get(i).first;
+		final String[] newLine=parseBits(line,instructions);
+		script.get(i).second=newLine;
 		return newLine;
 	}
 
@@ -548,7 +661,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		String[] tt=eval[0];
 		final String funcParms=tt[t];
 		final String[] tryTT=parseBits(funcParms,"ccr");
-		if(signH.containsKey(tryTT[1]))
+		if(Signs.getSign(tryTT[1])!=null)
 			tt=parseBits(eval,t,"ccr"); /* tt[t+0] */
 		else
 		{
@@ -621,7 +734,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 't':
 			{
 				final String s = CMParms.getPastBit(line, i - 1);
-				String[] newNewLine = null;
+				final String[] newNewLine;
 				if (CMParms.getCleanBit(s, 0).equalsIgnoreCase("P"))
 				{
 					newNewLine = new String[newLine.length + 1];
@@ -704,7 +817,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							||((reqCode<-1)&&(tmCode<-1)))
 							{
 								oncesDone.add(Integer.valueOf(v));
-								execute(new MPContext(hostObj,mob,mob,mob,null,null,null, null),script);
+								execute(new MPContext(hostObj,mob,mob,mob,null,null,null, null).push(script));
 								found = true;
 							}
 						}
@@ -848,7 +961,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		if(H!=null)
 			val=H.get(var.toUpperCase());
 		else
-		if((defaultQuestName!=null)&&(defaultQuestName.length()>0))
+		if((defaultQuestName!=null)
+		&&(defaultQuestName.length()>0))
 		{
 			final MOB M=CMLib.players().getPlayerAllHosts(host);
 			if(M!=null)
@@ -869,18 +983,35 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		return val;
 	}
 
-	private StringBuffer getResourceFileData(final Environmental scripted, final String named, final boolean showErrors)
+	private StringBuffer getResourceFileData(final Environmental scripted, final String named)
 	{
 		final Quest Q=getQuest("*");
 		if(Q!=null)
-			return Q.getResourceFileData(named, showErrors);
+			return Q.getResourceFileData(named, true);
 		final CMFile F = new CMFile(Resources.makeFileResourceName(named),null,CMFile.FLAG_LOGERRORS);
-		if((!F.exists())||(!F.canRead()))
+		if((F.exists())&&(F.canRead()))
+			return F.text();
+		@SuppressWarnings("unchecked")
+		final List<SubScript> script=(List<SubScript>)Resources.getResource(getScriptResourceKey());
+		if((script!=null)&&(script.size()>0))
 		{
-			this.logError(scripted, "LOAD", "NOREAD", F.getAbsolutePath());
-			return new StringBuffer();
+			for(int i=0;i<script.size();i++)
+			{
+				if(script.get(i).getTriggerCode()==55)
+				{
+					@SuppressWarnings("unchecked")
+					final List<XMLTag> tags = (List<XMLTag>)script.get(i).get(0).third;
+					for(final XMLTag tag : tags)
+					{
+						if(tag.tag().equalsIgnoreCase("FILE")
+						&&(named.equalsIgnoreCase(CMLib.xml().getValFromPieces(tag.contents(), "NAME", ""))))
+							return new StringBuffer(CMLib.xml().getValFromPieces(tag.contents(), "DATA", ""));
+					}
+				}
+			}
 		}
-		return F.text();
+		this.logError(scripted, "LOAD", "NOREAD", named);
+		return new StringBuffer();
 	}
 
 	@Override
@@ -894,11 +1025,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		que = Collections.synchronizedList(new ArrayList<ScriptableResponse>());
 		lastToHurtMe = null;
 		lastKnownLocation= null;
-		homeKnownLocation=null;
+		homeKnownLocation= null;
 		altStatusTickable= null;
 		oncesDone = Collections.synchronizedList(new ArrayList<Integer>());
-		delayTargetTimes = Collections.synchronizedMap(new HashMap<Integer,Integer>());
-		delayProgCounters= Collections.synchronizedMap(new HashMap<Integer,int[]>());
+		delayTargetTimes = Collections.synchronizedMap(new HashMap<Integer,int[]>());
 		lastTimeProgsDone= Collections.synchronizedMap(new HashMap<Integer,Integer>());
 		lastDayProgsDone = Collections.synchronizedMap(new HashMap<Integer,Integer>());
 		registeredEvents = new HashSet<Integer>();
@@ -929,12 +1059,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	public boolean isFreeToBeTriggered(final Tickable affecting)
 	{
 		if(alwaysTriggers)
-			return CMLib.flags().canActAtAll(affecting);
+		{
+			if((affecting instanceof Contingent)&&(((Contingent)affecting).amDestroyed()))
+				return false;
+			if(affecting instanceof Environmental)
+				return CMLib.flags().isInTheGame((Environmental)affecting, true);
+			return true;
+		}
 		else
 			return CMLib.flags().canFreelyBehaveNormal(affecting);
 	}
 
-	protected String parseLoads(final Environmental E, final String text, final int depth, final List<String> filenames, final StringBuffer nonFilenameScript)
+	protected String parseLoads(final Environmental E, final String text, final int depth,
+								final List<String> filenames, final StringBuffer nonFilenameScript)
 	{
 		final StringBuffer results=new StringBuffer("");
 		String parse=text;
@@ -968,14 +1105,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					parse=parse.substring(z+1);
 					if((filenames!=null)&&(!filenames.contains(filename)))
 						filenames.add(filename);
-					results.append(parseLoads(E,getResourceFileData(E,filename, true).toString(),depth+1,filenames,null));
+					results.append(parseLoads(E,getResourceFileData(E,filename).toString(),depth+1,filenames,null));
 				}
 				else
 				{
 					final String filename=parse.substring(y+5).trim();
 					if((filenames!=null)&&(!filenames.contains(filename)))
 						filenames.add(filename);
-					results.append(parseLoads(E,getResourceFileData(E,filename, true).toString(),depth+1,filenames,null));
+					results.append(parseLoads(E,getResourceFileData(E,filename).toString(),depth+1,filenames,null));
 					break;
 				}
 			}
@@ -1006,13 +1143,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						progH.put(progs[i],Integer.valueOf(i+1));
 					for(int i=0;i<progs.length;i++)
 						methH.put(progs[i],Integer.valueOf(Integer.MIN_VALUE));
-					for(int i=0;i<CONNECTORS.length;i++)
-						connH.put(CONNECTORS[i],Integer.valueOf(i));
-					for(int i=0;i<SIGNS.length;i++)
-						signH.put(SIGNS[i],Integer.valueOf(i));
 				}
 			}
 		}
+	}
+
+	protected static final String deEscapeParseChars = ";~<#\\";
+
+	protected static void addSubScriptLine(final SubScript ss, String s)
+	{
+		s=CMStrings.deEscape(s, deEscapeParseChars);
+		if(s.trim().length()>0)
+			ss.add(new ScriptLn(s,null,null));
 	}
 
 	protected List<SubScript> parseScripts(final Environmental E, String text)
@@ -1035,16 +1177,101 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			myScript=text;
 			reset();
 		}
-		final List<List<String>> V = CMParms.parseDoubleDelimited(text,'~',';');
-		final List<SubScript> V2=Collections.synchronizedList(new ArrayList<SubScript>(3));
-		for(final List<String> ls : V)
+		String xml = "";
+		final int xmlEnd = text.indexOf(XMLLibrary.FILE_XML_BOUNDARY);
+		if(xmlEnd > 0)
 		{
-			final SubScript DV=new SubScriptImpl();
-			for(final String s : ls)
-				DV.add(new ScriptLn(s,null,null));
-			V2.add(DV);
+			xml = text.substring(xmlEnd+XMLLibrary.FILE_XML_BOUNDARY.length());
+			text = text.substring(0,xmlEnd);
 		}
-		return V2;
+		int state = 0; // 0=normal, 2=incomment, 3=inscript
+		int lastLine=0;
+		final List<SubScript> parsedScript=Collections.synchronizedList(new ArrayList<SubScript>(3));
+		SubScript currentScript = new SubScriptImpl(null);
+		parsedScript.add(currentScript);
+		for(int i=0;i<text.length();i++)
+		{
+			final char c = text.charAt(i);
+			switch(c)
+			{
+			case '\n': case '\r':
+				if(state == 0)
+					addSubScriptLine(currentScript, text.substring(lastLine,i));
+				else
+				if(state == 2)
+					state=0;
+				if(state != 3)
+					lastLine=i+1;
+				break;
+			case '#':
+				if((state==0)
+				&&((i==0)||(text.charAt(i-1)!='\\'))
+				&&(text.substring(lastLine,i).trim().length()==0))
+				{
+					state=2; // in a comment;
+					lastLine=i+1; // this wont end up mattering...
+				}
+				break;
+			case ';':
+				if((state==0)
+				&&((i==0)||(text.charAt(i-1)!='\\')))
+				{
+					addSubScriptLine(currentScript, text.substring(lastLine,i));
+					lastLine=i+1;
+				}
+				break;
+			case '~':
+				if((state == 0)
+				&&((i==0)||(text.charAt(i-1)!='\\')))
+				{
+					addSubScriptLine(currentScript, text.substring(lastLine,i));
+					lastLine=i+1;
+					currentScript = new SubScriptImpl(null);
+					parsedScript.add(currentScript);
+				}
+				break;
+			case '<':
+				if((i<text.length()-9)
+				&&(Character.isLetter(text.charAt(i+1))
+					||((text.charAt(i+1)=='/'))&&Character.isLetter(text.charAt(i+2))))
+				{
+					final String uppAhead=text.substring(i,i+9).toUpperCase();
+					if((state==0)
+					&&uppAhead.startsWith("<SCRIPT>")
+					&&((i==0)||(text.charAt(i-1)!='\\')))
+					{
+						addSubScriptLine(currentScript, text.substring(lastLine,i));
+						addSubScriptLine(currentScript, "<SCRIPT>");
+						i+=7; // the 8th char is coming later
+						lastLine=i+1;
+						state=3;
+					}
+					else
+					if((state==3)
+					&&uppAhead.startsWith("</SCRIPT>")
+					&&((i==0)||(text.charAt(i-1)!='\\')))
+					{
+						addSubScriptLine(currentScript, text.substring(lastLine,i));
+						addSubScriptLine(currentScript, "</SCRIPT>");
+						i+=8; // 9th is coming later
+						lastLine=i+1;
+						state=0;
+					}
+				}
+				break;
+			}
+		}
+		addSubScriptLine(currentScript, text.substring(lastLine,text.length()));
+		if(currentScript.size()==0)
+			parsedScript.remove(parsedScript.size()-1);
+		if(xml.length()>0)
+		{
+			final SubScript xmlS = new SubScriptImpl(null);
+			final List<XMLTag> tags = CMLib.xml().parseAllXML(xml);
+			xmlS.add(new ScriptLn(XMLLibrary.FILE_XML_BOUNDARY,null,tags));
+			parsedScript.add(xmlS);
+		}
+		return parsedScript;
 	}
 
 	protected Room getRoom(final String thisName, final Room imHere)
@@ -1093,6 +1320,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return roomR;
 		}
 
+		final MOB pM = CMLib.players().getPlayer(thisName);
+		if((pM != null)&&(CMLib.flags().isInTheGame(pM, true)))
+			return pM.location();
 		List<Room> rooms=new ArrayList<Room>(1);
 		if((imHere!=null)&&(imHere.getArea()!=null))
 			rooms=CMLib.hunt().findAreaRoomsLiberally(null, imHere.getArea(), thisName, "RIEPM",100);
@@ -1134,6 +1364,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	}
 
 
+	protected void logError(final MPContext context, final String cmdName, final String errType, final String errMsg)
+	{
+		final Environmental scripted = context.scripted;
+		if(errType.equals("Syntax"))
+			context.script.setFlag(ScriptFlag.SYNTAX_ERROR);
+		logError(scripted,cmdName,errType,context.script.getTriggerLine()+"/"+errMsg);
+	}
+
 	protected void logError(final Environmental scripted, final String cmdName, final String errType, final String errMsg)
 	{
 		if(scripted!=null)
@@ -1146,7 +1384,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		}
 		else
 		if((cmdName!=null)&&(cmdName.equalsIgnoreCase("LOAD")))
-			Log.errOut("Scripting","*/*/*/"+cmdName+"/"+errType+"/"+errMsg);
+			Log.errOut("Scripting","*/*/*/"+cmdName+"/"+errType+"/"+errMsg+"/");
 		else
 			Log.errOut("Scripting","*/*/"+CMParms.toListString(externalFiles())+"/"+cmdName+"/"+errType+"/"+errMsg);
 
@@ -1154,29 +1392,35 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 	protected boolean simpleEvalStr(final Environmental scripted, final String arg1, final String arg2, final String cmp, final String cmdName)
 	{
-		final int x=arg1.compareToIgnoreCase(arg2);
-		final Integer SIGN=signH.get(cmp);
-		if(SIGN==null)
+		int x=arg1.compareToIgnoreCase(arg2);
+		final Signs sign = Signs.getSign(cmp);
+		if(sign==null)
 		{
 			logError(scripted,cmdName,"Syntax",arg1+" "+cmp+" "+arg2);
 			return false;
 		}
-		switch(SIGN.intValue())
+		switch(sign)
 		{
-		case SIGN_EQUL:
+		case EQUL:
 			return (x == 0);
-		case SIGN_EQGT:
-		case SIGN_GTEQ:
+		case GTEQ:
 			return (x == 0) || (x > 0);
-		case SIGN_EQLT:
-		case SIGN_LTEQ:
+		case LTEQ:
 			return (x == 0) || (x < 0);
-		case SIGN_GRAT:
+		case GRAT:
 			return (x > 0);
-		case SIGN_LEST:
+		case LEST:
 			return (x < 0);
-		case SIGN_NTEQ:
+		case NTEQ:
 			return (x != 0);
+		case IN:
+		{
+			x= arg2.indexOf(arg1);
+			if(x<0)
+				return false;
+			return ((x==0)||(!Character.isLetterOrDigit(arg2.charAt(x-1))))
+					&&((x>=arg2.length()-arg1.length())||(!Character.isLetterOrDigit(arg2.charAt(x+arg1.length()))));
+		}
 		default:
 			return (x == 0);
 		}
@@ -1184,30 +1428,37 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 	protected boolean simpleEval(final Environmental scripted, final String arg1, final String arg2, final String cmp, final String cmdName)
 	{
-		final long val1=CMath.s_long(arg1.trim());
+		long val1=CMath.s_long(arg1.trim());
 		final long val2=CMath.s_long(arg2.trim());
-		final Integer SIGN=signH.get(cmp);
-		if(SIGN==null)
+		final Signs sign=Signs.getSign(cmp);
+		if(sign==null)
 		{
-			logError(scripted,cmdName,"Syntax",val1+" "+cmp+" "+val2);
+			logError(scripted,cmdName,"NOSIGN",val1+" "+cmp+" "+val2);
 			return false;
 		}
-		switch(SIGN.intValue())
+		switch(sign)
 		{
-		case SIGN_EQUL:
+		case EQUL:
 			return (val1 == val2);
-		case SIGN_EQGT:
-		case SIGN_GTEQ:
+		case GTEQ:
 			return val1 >= val2;
-		case SIGN_EQLT:
-		case SIGN_LTEQ:
+		case LTEQ:
 			return val1 <= val2;
-		case SIGN_GRAT:
+		case GRAT:
 			return (val1 > val2);
-		case SIGN_LEST:
+		case LEST:
 			return (val1 < val2);
-		case SIGN_NTEQ:
+		case NTEQ:
 			return (val1 != val2);
+		case IN:
+		{
+			val1 = arg2.indexOf(arg1);
+			if(val1<0)
+				return false;
+			return ((val1==0)||(!Character.isLetterOrDigit(arg2.charAt((int)val1-1))))
+					&&((val1>=arg2.length()-arg1.length())||(!Character.isLetterOrDigit(arg2.charAt((int)val1+arg1.length()))));
+
+		}
 		default:
 			return (val1 == val2);
 		}
@@ -1217,28 +1468,28 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	{
 		final double val1=CMath.s_parseMathExpression(arg1.trim());
 		final double val2=CMath.s_parseMathExpression(arg2.trim());
-		final Integer SIGN=signH.get(cmp);
-		if(SIGN==null)
+		final Signs sign = Signs.getSign(cmp);
+		if(sign==null)
 		{
 			logError(scripted,cmdName,"Syntax",val1+" "+cmp+" "+val2);
 			return false;
 		}
-		switch(SIGN.intValue())
+		switch(sign)
 		{
-		case SIGN_EQUL:
+		case EQUL:
 			return (val1 == val2);
-		case SIGN_EQGT:
-		case SIGN_GTEQ:
+		case GTEQ:
 			return val1 >= val2;
-		case SIGN_EQLT:
-		case SIGN_LTEQ:
+		case LTEQ:
 			return val1 <= val2;
-		case SIGN_GRAT:
+		case GRAT:
 			return (val1 > val2);
-		case SIGN_LEST:
+		case LEST:
 			return (val1 < val2);
-		case SIGN_NTEQ:
+		case NTEQ:
 			return (val1 != val2);
+		case IN:
+			return (""+val2).indexOf(""+val1) >=0;
 		default:
 			return (val1 == val2);
 		}
@@ -1251,7 +1502,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		List<MOB> monsters=(List<MOB>)Resources.getResource("RANDOMMONSTERS-"+filename);
 		if(monsters!=null)
 			return monsters;
-		final StringBuffer buf=getResourceFileData(scripted,filename, true);
+		final StringBuffer buf=getResourceFileData(scripted,filename);
 		String thangName="null";
 		final Room R=CMLib.map().roomLocation(scripted);
 		if(R!=null)
@@ -1264,7 +1515,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			logError(scripted,"XMLLOAD","?","Unknown XML file: '"+filename+"' in "+thangName);
 			return null;
 		}
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
 		monsters=Collections.synchronizedList(new ArrayList<MOB>());
 		if(xml!=null)
 		{
@@ -1309,7 +1560,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		List<MOB> monsters=(List<MOB>)Resources.getResource("RANDOMGENMONSTERS-"+filename+"."+tagName+"-"+rest);
 		if(monsters!=null)
 			return monsters;
-		final StringBuffer buf=getResourceFileData(scripted,filename, true);
+		final StringBuffer buf=getResourceFileData(scripted,filename);
 		String thangName="null";
 		final Room R=CMLib.map().roomLocation(scripted);
 		if(R!=null)
@@ -1322,7 +1573,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			logError(scripted,"XMLLOAD","?","Unknown XML file: '"+filename+"' in "+thangName);
 			return null;
 		}
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
 		monsters=Collections.synchronizedList(new ArrayList<MOB>());
 		if(xml!=null)
 		{
@@ -1390,7 +1641,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		List<Item> items=(List<Item>)Resources.getResource("RANDOMITEMS-"+filename);
 		if(items!=null)
 			return items;
-		final StringBuffer buf=getResourceFileData(scripted,filename, true);
+		final StringBuffer buf=getResourceFileData(scripted,filename);
 		String thangName="null";
 		final Room R=CMLib.map().roomLocation(scripted);
 		if(R!=null)
@@ -1404,7 +1655,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return null;
 		}
 		items=Collections.synchronizedList(new ArrayList<Item>());
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
 		if(xml!=null)
 		{
 			if(CMLib.xml().getContentsFromPieces(xml,"ITEMS")!=null)
@@ -1448,7 +1699,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		List<Item> items=(List<Item>)Resources.getResource("RANDOMGENITEMS-"+filename+"."+tagName+"-"+rest);
 		if(items!=null)
 			return items;
-		final StringBuffer buf=getResourceFileData(scripted,filename, true);
+		final StringBuffer buf=getResourceFileData(scripted,filename);
 		String thangName="null";
 		final Room R=CMLib.map().roomLocation(scripted);
 		if(R!=null)
@@ -1462,7 +1713,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return null;
 		}
 		items=Collections.synchronizedList(new ArrayList<Item>());
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf.toString());
 		if(xml!=null)
 		{
 			if(CMLib.xml().getContentsFromPieces(xml,"AREADATA")!=null)
@@ -1523,7 +1774,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	}
 
 	@SuppressWarnings("unchecked")
-	protected Environmental findSomethingCalledThis(final String thisName, final MOB meMOB, final Room imHere, List<Environmental> OBJS, final boolean mob)
+	protected Environmental findSomethingCalledThis(final String thisName, final MPContext ctx, final MOB meMOB, final Room imHere, List<Environmental> OBJS, final boolean mob)
 	{
 		if(thisName.length()==0)
 			return null;
@@ -1603,6 +1854,43 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				areaThing=(meMOB!=null)?meMOB.findItem(thisName):null;
 			try
 			{
+				if (areaThing == null)
+				{
+					if(mob)
+					{
+						if((meMOB!=null)&&(meMOB.name().equalsIgnoreCase(thisName)))
+							areaThing=meMOB;
+						else
+						if((ctx.source!=null)&&(ctx.source.name().equalsIgnoreCase(thisName)))
+							areaThing=ctx.source;
+						else
+						if((ctx.target instanceof MOB)&&ctx.target.name().equalsIgnoreCase(thisName))
+							areaThing=ctx.target;
+						else
+						if ((ctx.scripted instanceof MOB) && ctx.scripted.name().equalsIgnoreCase(thisName))
+							areaThing = ctx.scripted;
+						else
+						if ((this.lastKnownLocation != null) && (this.lastKnownLocation.fetchInhabitant(thisName)!=null))
+							areaThing = this.lastKnownLocation.fetchInhabitant(thisName);
+					}
+					else
+					{
+						if((ctx.target instanceof Item)&&ctx.target.name().equalsIgnoreCase(thisName))
+							areaThing=ctx.target;
+						else
+						if ((ctx.scripted instanceof Item) && ctx.scripted.name().equalsIgnoreCase(thisName))
+							areaThing = ctx.scripted;
+						else
+						if ((this.lastKnownLocation != null) && (this.lastKnownLocation.fetchInhabitant(thisName)!=null))
+							areaThing = this.lastKnownLocation.fetchInhabitant(thisName);
+						else
+						if((meMOB!=null)&&(meMOB.name().equalsIgnoreCase(thisName)))
+							areaThing=meMOB;
+						else
+						if((ctx.source!=null)&&(ctx.source.name().equalsIgnoreCase(thisName)))
+							areaThing=ctx.source;
+					}
+				}
 				if(areaThing==null)
 				{
 					final Area A=imHere.getArea();
@@ -1675,7 +1963,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		final MPContext ctx2;
 		if(ctx.scripted != ctx.monster)
 		{
-			ctx2 = ctx.copyOf();
+			ctx2 = ctx.push(ctx.script);
 			ctx2.scripted=ctx2.monster;
 		}
 		else
@@ -1823,27 +2111,32 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 			}
 		}
-		if(lastKnownLocation!=null)
+		str=varify(ctx,str);
+		Environmental E=null;
+		if(str.indexOf('#')>0)
+			E=CMLib.map().getRoom(str);
+		if((lastKnownLocation!=null) && (E==null))
 		{
-			str=varify(ctx,str);
-			Environmental E=null;
-			if(str.indexOf('#')>0)
-				E=CMLib.map().getRoom(str);
+			E=lastKnownLocation.fetchFromRoomFavorMOBs(null,str);
 			if(E==null)
-				E=lastKnownLocation.fetchFromRoomFavorMOBs(null,str);
-			if(E==null)
+			{
 				E=lastKnownLocation.fetchFromMOBRoomFavorsItems(ctx.monster,null,str,Wearable.FILTER_ANY);
-			if(E==null)
-				E=lastKnownLocation.findItem(str);
-			if((E==null)&&(ctx.monster!=null))
-				E=ctx.monster.findItem(str);
-			if(E==null)
-				E=CMLib.players().getPlayerAllHosts(str);
-			if((E==null)&&(ctx.source!=null))
-				E=ctx.source.findItem(str);
-			if(E instanceof PhysicalAgent)
-				return (PhysicalAgent)E;
+				if(E==null)
+					E=lastKnownLocation.findItem(str);
+			}
 		}
+		if((E == null)
+		&&(ctx.monster!=null))
+			E=ctx.monster.findItem(str);
+		if(E == null)
+		{
+			E=CMLib.players().getPlayerAllHosts(str);
+			if((E == null)
+			&&(ctx.source != null))
+				E=ctx.source.findItem(str);
+		}
+		if(E instanceof PhysicalAgent)
+			return (PhysicalAgent)E;
 		return null;
 	}
 
@@ -1888,11 +2181,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	protected void confirmLastKnownLocation(final MOB monster, final MOB source)
 	{
 		if((monster!=null)&&(monster.location()!=null))
-			lastKnownLocation=monster.location();
+			lastKnownLocation = monster.location();
 		if((source!=null)&&(lastKnownLocation==null))
-			lastKnownLocation=source.location();
-		if(homeKnownLocation==null)
-			homeKnownLocation=lastKnownLocation;
+			lastKnownLocation = source.location();
+		if(homeKnownLocation == null)
+			homeKnownLocation = lastKnownLocation;
 	}
 
 	@Override
@@ -1906,6 +2199,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		final StringBuilder vchrs = new StringBuilder(varifyableStr);
 		while((t>=0)&&(t<vchrs.length()-1))
 		{
+			if((t>0)&&(vchrs.charAt(t-1)=='\\'))
+			{
+				t=vchrs.indexOf("$",t+1);
+				continue;
+			}
 			int replLen = 2;
 			final char c=vchrs.charAt(t+1);
 			String middle="";
@@ -2212,10 +2510,23 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			{
 				if(vchrs.charAt(t+replLen+1)=='$')
 					vchrs.replace(t+replLen+1, vchrs.length(), varify(ctx,vchrs.substring(t+replLen+1, vchrs.length())));
-				if(vchrs.substring(t+replLen).startsWith(".LENGTH#"))
+				final String vrest = vchrs.substring(t+replLen);
+				if(vrest.startsWith(".LENGTH#"))
 				{
 					middle=""+CMParms.parse(middle).size();
 					replLen += 8;
+				}
+				else
+				if(vrest.startsWith(".DECOMMA#"))
+				{
+					middle=""+CMParms.combineQuoted(CMParms.parseCommas(middle,false),0);
+					replLen += 9;
+				}
+				else
+				if(vrest.startsWith(".DESEMICOLON#"))
+				{
+					middle=""+CMParms.combineQuoted(CMParms.parseSemicolons(middle,false),0);
+					replLen += 13;
 				}
 				else
 				if((t+replLen<vchrs.length()-1)
@@ -2248,7 +2559,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			vchrs.replace(t, t+replLen, middle);
 			t=vchrs.indexOf("$",t);
 		}
-		return vchrs.toString();
+		return CMStrings.deEscape(vchrs.toString());
 	}
 
 	protected PairList<String,String> getScriptVarSet(final String mobname, final String varname)
@@ -2383,7 +2694,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		&&(CMath.s_valueOf(GenericBuilder.GenItemBonusFakeStats.class,uarg2)!=null))
 		{
 			found=true;
-			val=CMLib.coffeeMaker().getAnyGenStat((Item)E, uarg2);
+			val=CMLib.coffeeMaker().getAnyGenStat(E, uarg2);
 		}
 
 		if((!found)
@@ -2391,7 +2702,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		&&(CMath.s_valueOf(GenericBuilder.GenPhysBonusFakeStats.class,uarg2)!=null))
 		{
 			found=true;
-			val=CMLib.coffeeMaker().getAnyGenStat((Physical)E, uarg2);
+			val=CMLib.coffeeMaker().getAnyGenStat(E, uarg2);
 		}
 		if(!found)
 			return null;
@@ -2519,8 +2830,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		if((!found)
 		&&(E instanceof Physical))
 		{
-			if(CMLib.coffeeMaker().isAnyGenStat((Physical)E, arg2))
-				return CMLib.coffeeMaker().getAnyGenStat((Physical)E, arg2);
+			if(CMLib.coffeeMaker().isAnyGenStat(E, arg2))
+				return CMLib.coffeeMaker().getAnyGenStat(E, arg2);
 			if((!found)&&(arg2.startsWith("BASE")))
 			{
 				final String arg4=arg2.substring(4);
@@ -2812,7 +3123,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(funcH.containsKey(s))
 							state=STATE_MAYFUNCTION;
 						else
-						if(!connH.containsKey(s))
+						if(!Connector.isConnector(s))
 							throw new ScriptParseException("Unknown keyword: "+s);
 					}
 				}
@@ -2851,7 +3162,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								fdepth=0;
 							}
 							else
-							if(connH.containsKey(s))
+							if(Connector.isConnector(s))
 								state=STATE_MAIN;
 							else
 								throw new ScriptParseException("Unknown keyword: "+s);
@@ -2910,12 +3221,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(!Character.isWhitespace(evalC[c+1]))
 						{
 							s=new String(evalC,c,2);
-							if((!signH.containsKey(s))&&(evalC[c]!='!'))
+							if((Signs.getSign(s)==null)&&(evalC[c]!='!'))
 								s=""+evalC[c];
 						}
 						else
 							s=""+evalC[c];
-						if(!signH.containsKey(s))
+						if(Signs.getSign(s)==null)
 						{
 							c=dex-1;
 							state=STATE_MAIN;
@@ -2974,7 +3285,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(evalC[c]==lastQuote)
 				{
 					if((V.size()>2)
-					&&(signH.containsKey(V.get(V.size()-1)))
+					&&(Signs.getSign(V.get(V.size()-1))!=null)
 					&&(V.get(V.size()-2).equals(")")))
 					{
 						final String sign=V.get(V.size()-1);
@@ -3006,7 +3317,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(s.length()>0)
 					{
 						if((V.size()>1)
-						&&(signH.containsKey(V.get(V.size()-1)))
+						&&(Signs.getSign(V.get(V.size()-1))!=null)
 						&&(V.get(V.size()-2).equals(")")))
 						{
 							final String sign=V.get(V.size()-1);
@@ -3060,9 +3371,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		if(stack.size()>0)
 		{
 			final Object O=stack.get(stack.size()-1);
-			if(O instanceof Integer)
+			if(O instanceof Connector)
 			{
-				final int connector=((Integer)O).intValue();
+				final Connector connector=(Connector)O;
 				stack.remove(stack.size()-1);
 				if((stack.size()>0)
 				&&((stack.get(stack.size()-1) instanceof Boolean)))
@@ -3071,17 +3382,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					stack.remove(stack.size()-1);
 					switch(connector)
 					{
-					case CONNECTOR_AND:
+					case AND:
 						trueFalse = preTrueFalse && trueFalse;
 						break;
-					case CONNECTOR_OR:
+					case OR:
 						trueFalse = preTrueFalse || trueFalse;
 						break;
-					case CONNECTOR_ANDNOT:
+					case ANDNOT:
 						trueFalse = preTrueFalse && (!trueFalse);
 						break;
-					case CONNECTOR_NOT:
-					case CONNECTOR_ORNOT:
+					case NOT:
+					case ORNOT:
 						trueFalse = preTrueFalse || (!trueFalse);
 						break;
 					}
@@ -3089,9 +3400,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				else
 				switch(connector)
 				{
-					case CONNECTOR_ANDNOT:
-					case CONNECTOR_NOT:
-					case CONNECTOR_ORNOT:
+					case ANDNOT:
+					case NOT:
+					case ORNOT:
 						trueFalse = !trueFalse;
 						break;
 					default:
@@ -3358,10 +3669,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		final List<Object> stack=new ArrayList<Object>();
 		for(int t=startEval;t<tt.length;t++)
 		{
-			if(tt[t].equals("("))
-				stack.add(tt[t]);
+			final String s = tt[t];
+			if(s.equals("("))
+				stack.add(s);
 			else
-			if(tt[t].equals(")"))
+			if(s.equals(")"))
 			{
 				if(stack.size()>0)
 				{
@@ -3369,7 +3681,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					||(stack.size()==1)
 					||(!(stack.get(stack.size()-2)).equals("(")))
 					{
-						logError(ctx.scripted,"EVAL","SYNTAX",") Format error: "+CMParms.toListString(tt));
+						logError(ctx,"EVALCOND","SYNTAX",") Format error: "+CMParms.toListString(tt));
 						return false;
 					}
 					final boolean b=((Boolean)stack.get(stack.size()-1)).booleanValue();
@@ -3379,26 +3691,26 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 			}
 			else
-			if(connH.containsKey(tt[t]))
+			if(Connector.isConnector(s))
 			{
-				Integer curr=connH.get(tt[t]);
+				Connector curr=Connector.getConnector(s);
 				if((stack.size()>0)
-				&&(stack.get(stack.size()-1) instanceof Integer))
+				&&(stack.get(stack.size()-1) instanceof Connector))
 				{
-					final int old=((Integer)stack.get(stack.size()-1)).intValue();
+					final int old=((Connector)stack.get(stack.size()-1)).ordinal();
 					stack.remove(stack.size()-1);
-					curr=Integer.valueOf(CONNECTOR_MAP[old][curr.intValue()]);
+					curr=Connector.Map[old][curr.ordinal()];
 				}
 				stack.add(curr);
 			}
 			else
-			if(funcH.containsKey(tt[t]))
+			if(funcH.containsKey(s))
 			{
-				final Integer funcCode=funcH.get(tt[t]);
+				final Integer funcCode=funcH.get(s);
 				if((t==tt.length-1)
 				||(!tt[t+1].equals("(")))
 				{
-					logError(ctx.scripted,"EVAL","SYNTAX","No ( for fuction "+tt[t]+": "+CMParms.toListString(tt));
+					logError(ctx,"GENERAL","SYNTAX","No ( for fuction "+s+": "+CMParms.toListString(tt));
 					return false;
 				}
 				t+=2;
@@ -3407,7 +3719,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					tlen++;
 				if((t+tlen)==tt.length)
 				{
-					logError(ctx.scripted,"EVAL","SYNTAX","No ) for fuction "+tt[t-1]+": "+CMParms.toListString(tt));
+					logError(ctx,"GENERAL","SYNTAX","No ) for fuction "+tt[t-1]+": "+CMParms.toListString(tt));
 					return false;
 				}
 				tickStatus=Tickable.STATUS_MISC+funcCode.intValue();
@@ -3435,7 +3747,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"HAS","Syntax","'"+eval[0][t]+"' in "+CMParms.toListString(eval[0]));
+						logError(ctx,"HAS","Syntax","'"+eval[0][t]+"' in "+CMParms.toListString(eval[0]));
 						return returnable;
 					}
 					if(E==null)
@@ -3487,7 +3799,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((value.length()==0)||(item.length()==0)||(cmp.length()==0))
 					{
-						logError(ctx.scripted,"HASNUM","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HASNUM","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					Item I=null;
@@ -3543,7 +3855,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"HASTITLE","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HASTITLE","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(E instanceof MOB)
@@ -3564,7 +3876,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"WORN","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"WORN","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(E==null)
@@ -3748,7 +4060,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=((Exit)E).isOpen();
 					}
 					else
-					if(lastKnownLocation!=null)
+					if(lastKnownLocation != null)
 					{
 						final Exit E=lastKnownLocation.getExitInDir(dir);
 						if(E!=null)
@@ -3823,6 +4135,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						returnable=false;
 					else
 						returnable=true;
+					break;
+				}
+				case 119: // isgroup
+				{
+					final String arg1=CMParms.cleanBit(tt[t+0]);
+					final String arg2=CMParms.cleanBit(tt[t+1]);
+					final Environmental E1=getArgumentMOB(arg1,ctx);
+					final Environmental E2=getArgumentMOB(arg2,ctx);
+					if((E1==null)||(!(E1 instanceof MOB))||(E2==null)||(!(E2 instanceof Rider)))
+						returnable=false;
+					else
+						returnable=((MOB)E1).getGroupMembersAndRideables(new HashSet<Rider>()).contains(E2);
 					break;
 				}
 				case 73: // isservant
@@ -3958,9 +4282,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(foundScript != null)
 					{
 						final String varg2=varify(ctx,arg2);
-						final MPContext ctx2 = ctx.copyOf();
+						final MPContext ctx2 = ctx.push(foundScript);
 						ctx2.msg=varg2;
-						found= execute(ctx2,foundScript);
+						found= execute(ctx2);
 						if(found==null)
 							found="";
 						final String resp=found.trim().toLowerCase();
@@ -3971,7 +4295,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					else
 					{
-						logError(ctx.scripted,"CALLFUNC","Unknown","Function: "+arg1);
+						logError(ctx,"CALLFUNC","Unknown","Function: "+arg1);
 						returnable = false;
 					}
 					break;
@@ -3986,10 +4310,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(P==null)
 						returnable=false;
 					else
+					if(arg2.equalsIgnoreCase("*"))
+					{
+						if(P instanceof MOB)
+							returnable=((MOB)P).personalEffects().hasMoreElements();
+						else
+							returnable=(P.numEffects() > 0);
+					}
+					else
 					{
 						final Ability A=findAbility(arg2);
 						if((A==null)||(arg2==null)||(arg2.length()==0))
-							logError(ctx.scripted,"AFFECTED","RunTime",arg2+" is not a valid ability name.");
+							logError(ctx,"AFFECTED","RunTime",arg2+" is not a valid ability name.");
 						else
 						if(A!=null)
 							arg2=A.ID();
@@ -4006,6 +4338,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final PhysicalAgent P=getArgumentItem(arg1,ctx);
 					if(P==null)
 						returnable=false;
+					else
+					if(arg2.equalsIgnoreCase("*"))
+						returnable=(P.numBehaviors() > 0);
 					else
 					{
 						final Behavior B=CMClass.findBehavior(arg2);
@@ -4204,7 +4539,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						returnable = false;
 						final Area parent=CMLib.map().getArea(arg1);
 						if(parent == null)
-							logError(ctx.scripted,"QUESTAREA","NoArea",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"QUESTAREA","NoArea",CMParms.combine(tt,t));
 						else
 						while(E!=null)
 						{
@@ -4283,7 +4618,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									M=Q.getQuestMob(Q.getQuestMobIndex(arg1));
 								if(M!=null)
 								{
-									returnable=!M.amDead();
+									returnable=(!M.amDead()) && (!M.amDestroyed());
 									break;
 								}
 							}
@@ -4304,7 +4639,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(M==null)
 								returnable=false;
 							else
-								returnable=!M.amDead();
+								returnable=(!M.amDead()) && (!M.amDestroyed());
 						}
 					}
 					break;
@@ -4319,7 +4654,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String arg3=varify(ctx,tt[t+2]);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"ITEMCOUNT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"ITEMCOUNT","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(E==null)
@@ -4330,8 +4665,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(E instanceof Armor)
 							num=((Item)E).numberOfItems();
 						else
-						if(E instanceof RawMaterial)
-							num=((Item)E).phyStats().weight();
+						if(E instanceof AutoBundler)
+							num=((AutoBundler)E).getBundleSize();
 						else
 						if(E instanceof Container)
 						{
@@ -4587,7 +4922,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"HITPRCNT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HITPRCNT","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -4783,7 +5118,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(lastKnownLocation!=null)
 					{
 						num=lastKnownLocation.numInhabitants();
-						if(signH.containsKey(tt[t+1]))
+						if(Signs.getSign(tt[t+1])!=null)
 						{
 							String name=varify(ctx,tt[t+0]);
 							startbit++;
@@ -4817,9 +5152,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						}
 					}
 					else
-					if(!signH.containsKey(tt[t+0]))
+					if(Signs.getSign(tt[t+0])==null)
 					{
-						logError(ctx.scripted,"NUMMOBSROOM","Syntax","No SIGN found: "+CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"NUMMOBSROOM","Syntax","No SIGN found: "+CMParms.combine(tt,t,t+tlen));
 						return returnable;
 					}
 
@@ -4876,7 +5211,6 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						tt=parseBits(eval,t,"cr"); /* tt[t+0] */
 					final String arg1=varify(ctx,tt[t+0]);
 					final String arg2=varify(ctx,tt[t+1]);
-					Environmental which=null;
 					if(lastKnownLocation!=null)
 					{
 						final Area A=(lastKnownLocation!=null)?lastKnownLocation.getArea():null;
@@ -4884,6 +5218,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						{
 							final String arg1t = arg1.trim();
 							final int whichI = CMath.isInteger(arg1t)?CMath.s_int(arg1t): -1;
+							returnable=false;
 							int num=0;
 							for(final Session S : CMLib.sessions().localOnlineIterable())
 							{
@@ -4891,25 +5226,22 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								final Room mR = (M!=null)?M.location():null;
 								final Area mA = (mR!=null)?mR.getArea():null;
 								if((mA==A)
-								&&(mR!=null))
+								&&(mR!=null)
+								&&(M!=null))
 								{
 									num++;
 									if((whichI == num)
 									||((whichI<0)&&(mR.fetchInhabitants(arg1t).contains(M))))
 									{
-										which = M;
+										returnable=(CMLib.english().containsString(M.name(),arg2)
+												||CMLib.english().containsString(M.Name(),arg2)
+												||CMLib.english().containsString(M.displayText(),arg2));
 										break;
 									}
 								}
 							}
 						}
 					}
-					if(which==null)
-						returnable=false;
-					else
-						returnable=(CMLib.english().containsString(which.name(),arg2)
-									||CMLib.english().containsString(which.Name(),arg2)
-									||CMLib.english().containsString(which.displayText(),arg2));
 					break;
 				}
 				case 116: // roompc
@@ -4960,7 +5292,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					else
 					{
 						returnable=false;
-						logError(ctx.scripted,"EXPERTISE","Unknown MOB",tt[t+0]);
+						logError(ctx,"EXPERTISE","Unknown MOB",tt[t+0]);
 						return returnable;
 					}
 					final String arg2=varify(ctx,tt[t+1]);
@@ -4970,7 +5302,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(A==null)
 					{
 						returnable=false;
-						logError(ctx.scripted,"EXPERTISE","Unknown Ability on MOB '"+M.name()+"'",tt[t+1]);
+						logError(ctx,"EXPERTISE","Unknown Ability on MOB '"+M.name()+"'",tt[t+1]);
 						return returnable;
 					}
 					final String arg3=varify(ctx,tt[t+2]);
@@ -4978,7 +5310,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(experFlag == null)
 					{
 						returnable=false;
-						logError(ctx.scripted,"EXPERTISE","Unknown Exper Flag",tt[t+2]);
+						logError(ctx,"EXPERTISE","Unknown Exper Flag",tt[t+2]);
 						return returnable;
 					}
 					final int num=CMLib.expertises().getExpertiseLevelCached(M, A.ID(), experFlag);
@@ -5001,14 +5333,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(whom,ctx);
 					if((E==null)||(!(E instanceof MOB)))
 					{
-						logError(ctx.scripted,"EXPLORED","Unknown Code",whom);
+						logError(ctx,"EXPLORED","Unknown Code",whom);
 						return returnable;
 					}
 					final MOB M=(MOB)E;
 					final PlayerStats pStats = M.playerStats();
 					if(pStats == null)
 					{
-						//logError(ctx.scripted,"EXPLORED","Not a player",whom);
+						//logError(ctx,"EXPLORED","Not a player",whom);
 						return returnable;
 					}
 					Area A=null;
@@ -5032,7 +5364,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							final Room P=getRoom(where, lastKnownLocation);
 							if(P==null)
 							{
-								logError(ctx.scripted,"EXPLORED","Unknown Area",where);
+								logError(ctx,"EXPLORED","Unknown Area",where);
 								return returnable;
 							}
 							pct = pStats.hasVisited(P) ? 100 : 0;
@@ -5052,15 +5384,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String cmp=varify(ctx,tt[t+2]);
 					final String arg2=varify(ctx,tt[t+3]);
 					final Environmental E=getArgumentMOB(whom,ctx);
-					final Faction F=CMLib.factions().getFaction(arg1);
+					Faction F=CMLib.factions().getFaction(arg1);
+					if(F == null)
+						F=CMLib.factions().getFactionByName(arg1);
+					if(F == null)
+						F=CMLib.factions().getFactionByRangeCodeName(arg1);
 					if((E==null)||(!(E instanceof MOB)))
 					{
-						logError(ctx.scripted,"FACTION","Unknown Code",whom);
+						logError(ctx,"FACTION","Unknown Code",whom);
 						return returnable;
 					}
 					if(F==null)
 					{
-						logError(ctx.scripted,"FACTION","Unknown Faction",arg1);
+						logError(ctx,"FACTION","Unknown Faction",arg1);
 						return returnable;
 					}
 					final MOB M=(MOB)E;
@@ -5154,12 +5490,31 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"HASTATTOO","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HASTATTOO","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					else
 					if((E!=null)&&(E instanceof MOB))
 						returnable=(((MOB)E).findTattoo(arg2)!=null);
+					else
+						returnable=false;
+					break;
+				}
+				case 118: // hastag
+				{
+					if(tlen==1)
+						tt=parseBits(eval,t,"cr"); /* tt[t+0] */
+					final String arg1=tt[t+0];
+					final String arg2=varify(ctx,tt[t+1]);
+					final Environmental E=getArgumentMOB(arg1,ctx);
+					if(arg2.length()==0)
+					{
+						logError(ctx,"HASTATTOO","Syntax",CMParms.combine(tt,t));
+						break;
+					}
+					else
+					if((E!=null)&&(E instanceof Taggable))
+						returnable=((Taggable)E).hasTag(arg2);
 					else
 						returnable=false;
 					break;
@@ -5175,7 +5530,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"HASTATTOO","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HASTATTOO","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					else
@@ -5200,7 +5555,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"HASACCTATTOO","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"HASACCTATTOO","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					else
@@ -5417,32 +5772,39 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					Environmental which=null;
 					int ct=1;
 					if(lastKnownLocation!=null)
-					for(int i=0;i<lastKnownLocation.numItems();i++)
 					{
-						final Item I=lastKnownLocation.getItem(i);
-						if((I!=null)&&(I.container()==null))
+						for(int i=0;i<lastKnownLocation.numItems();i++)
 						{
-							if(ct==CMath.s_int(arg1.trim()))
+							final Item I=lastKnownLocation.getItem(i);
+							if((I!=null)&&(I.container()==null))
 							{
-								which = I;
-								break;
+								if(ct==CMath.s_int(arg1.trim()))
+								{
+									which = I;
+									break;
+								}
+								ct++;
 							}
-							ct++;
 						}
 					}
 					if(which==null)
 						returnable=false;
 					else
+					{
 						returnable=(CMLib.english().containsString(which.name(),arg2)
 									||CMLib.english().containsString(which.Name(),arg2)
 									||CMLib.english().containsString(which.displayText(),arg2));
+					}
 					break;
 				}
 				case 36: // ishere
 				{
 					final String arg1=varify(ctx,CMParms.cleanBit(tt[t+0]));
 					if((arg1.length()>0)&&(lastKnownLocation!=null))
-						returnable=((lastKnownLocation.findItem(arg1)!=null)||(lastKnownLocation.fetchInhabitant(arg1)!=null));
+					{
+						returnable=((lastKnownLocation.findItem(arg1)!=null)
+								||(lastKnownLocation.fetchInhabitant(arg1)!=null));
+					}
 					else
 						returnable=false;
 					break;
@@ -5454,7 +5816,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					String comp="==";
 					Environmental E=ctx.monster;
 					String arg2;
-					if(signH.containsKey(tt[t+1]))
+					if(Signs.getSign(tt[t+1])!=null)
 					{
 						E=getArgumentItem(tt[t+0],ctx);
 						comp=tt[t+1];
@@ -5462,23 +5824,47 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					else
 						arg2=varify(ctx,tt[t+0]);
+					final Room mobLocR=CMLib.map().roomLocation(E);
 					Room R=null;
-					if(arg2.startsWith("$"))
-						R=CMLib.map().roomLocation(this.getArgumentItem(arg2,ctx));
-					if(R==null)
-						R=getRoom(arg2,lastKnownLocation);
+					if(arg2.equalsIgnoreCase("BEACON"))
+						ctx.monster.getStartRoom();
+					else
+					if(arg2.equalsIgnoreCase("MYPROPERTY"))
+					{
+						if(CMLib.law().doesOwnThisLand(ctx.monster, mobLocR))
+							R=mobLocR;
+					}
+					else
+					if(arg2.equalsIgnoreCase("ANYPROPERTY"))
+					{
+						if(CMLib.law().getLandTitle(mobLocR)!=null)
+							R=mobLocR;
+					}
+					else
+					if(arg2.equalsIgnoreCase("ANYSPECIAL"))
+					{
+						if((ctx.monster.getStartRoom()==mobLocR)
+						||(CMLib.law().getLandTitle(mobLocR)!=null))
+							R=mobLocR;
+					}
+					else
+					{
+						if(arg2.startsWith("$"))
+							R=CMLib.map().roomLocation(getArgumentItem(arg2,ctx));
+						if(R==null)
+							R=getRoom(arg2,lastKnownLocation);
+					}
 					if(E==null)
 						returnable=false;
 					else
 					{
-						final Room R2=CMLib.map().roomLocation(E);
-						if((R==null)&&((arg2.length()==0)||(R2==null)))
+						if((R==null)&&((arg2.length()==0)||(mobLocR==null)))
 							returnable=true;
 						else
-						if((R==null)||(R2==null))
+						if((R==null)||(mobLocR==null))
 							returnable=false;
 						else
-							returnable=simpleEvalStr(ctx.scripted,CMLib.map().getExtendedRoomID(R2),CMLib.map().getExtendedRoomID(R),comp,"INROOM");
+							returnable=simpleEvalStr(ctx.scripted,CMLib.map().getExtendedRoomID(mobLocR),CMLib.map().getExtendedRoomID(R),comp,"INROOM");
 					}
 					break;
 				}
@@ -5489,7 +5875,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					String comp="==";
 					Environmental E=ctx.monster;
 					String arg3;
-					if(signH.containsKey(tt[t+1]))
+					if(Signs.getSign(tt[t+1])!=null)
 					{
 						E=getArgumentItem(tt[t+0],ctx);
 						comp=tt[t+1];
@@ -5576,7 +5962,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					String comp="==";
 					Environmental E=ctx.monster;
 					String arg2;
-					if(signH.containsKey(tt[t+1]))
+					if(Signs.getSign(tt[t+1])!=null)
 					{
 						E=getArgumentItem(tt[t+0],ctx);
 						comp=tt[t+1];
@@ -5639,10 +6025,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					else
 					{
 						final Room R=CMLib.map().roomLocation(E);
+						final String uarg2=arg2.toUpperCase().trim();
 						if(R==null)
 							returnable=false;
 						else
-						if(CMClass.classID(R).toUpperCase().indexOf(arg2.toUpperCase())>=0)
+						if((CMClass.classID(R).toUpperCase().indexOf(uarg2)>=0)
+						||((R.domainType()<Room.INDOORS)
+							&&(uarg2.startsWith("OUTDOOR")||(Room.DOMAIN_OUTDOOR_DESCS[R.domainType()].indexOf(uarg2)>=0)))
+						||((R.domainType()>=Room.INDOORS)
+							&&(uarg2.startsWith("INDOOR")||(Room.DOMAIN_INDOORS_DESCS[R.domainType()&~Room.INDOORS].indexOf(uarg2)>=0))))
 							returnable=true;
 						else
 							returnable=false;
@@ -5674,7 +6065,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"SEX","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"SEX","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -5689,7 +6080,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!arg3.startsWith(sex);
 						else
 						{
-							logError(ctx.scripted,"SEX","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"SEX","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -5702,33 +6093,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String arg1=tt[t+0];
 					final String arg2=tt[t+1];
 					final String arg3=tt[t+2];
-					final int index=CMParms.indexOf(ScriptingEngine.DATETIME_ARGS,arg1.trim());
-					if(index<0)
-						logError(ctx.scripted,"DATETIME","Syntax","Unknown arg: "+arg1+" for "+ctx.scripted.name());
+					final TimePeriod timePeriod = TimePeriod.get(arg1);
+					if(timePeriod == null)
+						logError(ctx,"DATETIME","Syntax","Unknown arg: "+arg1+" for "+ctx.scripted.name());
 					else
 					{
 						final Area A =CMLib.map().areaLocation(ctx.scripted);
 						if(A!=null)
 						{
-							String val=null;
-							switch(index)
-							{
-							case 2:
-								val = "" + A.getTimeObj().getDayOfMonth();
-								break;
-							case 3:
-								val = "" + A.getTimeObj().getDayOfMonth();
-								break;
-							case 4:
-								val = "" + A.getTimeObj().getMonth();
-								break;
-							case 5:
-								val = "" + A.getTimeObj().getYear();
-								break;
-							default:
-								val = "" + A.getTimeObj().getHourOfDay();
-								break;
-							}
+							final String val=""+A.getTimeObj().get(timePeriod);
 							returnable=simpleEval(ctx.scripted,val,arg3,arg2,"DATETIME");
 						}
 					}
@@ -5745,7 +6118,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"STAT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"STAT","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					if(E==null)
@@ -5755,7 +6128,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final String val=getStatValue(E,arg2);
 						if(val==null)
 						{
-							logError(ctx.scripted,"STAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
+							logError(ctx,"STAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
 							break;
 						}
 
@@ -5780,7 +6153,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"GSTAT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"GSTAT","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					if(E==null)
@@ -5790,7 +6163,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final String val=getGStatValue(E,arg2);
 						if(val==null)
 						{
-							logError(ctx.scripted,"GSTAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
+							logError(ctx,"GSTAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
 							break;
 						}
 
@@ -5814,7 +6187,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Physical P=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"POSITION","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"POSITION","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(P==null)
@@ -5834,7 +6207,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.startsWith(arg3);
 						else
 						{
-							logError(ctx.scripted,"POSITION","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"POSITION","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -5850,7 +6223,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Physical P=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"LEVEL","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"LEVEL","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(P==null)
@@ -5872,7 +6245,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"QUESTPOINTS","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"QUESTPOINTS","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -5895,7 +6268,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Quest Q=getQuest(arg1);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"QVAR","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"QVAR","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(Q==null)
@@ -5913,12 +6286,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String arg3=varify(ctx,tt[t+2]);
 					if(!CMath.isMathExpression(arg1))
 					{
-						logError(ctx.scripted,"MATH","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"MATH","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(!CMath.isMathExpression(arg3))
 					{
-						logError(ctx.scripted,"MATH","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"MATH","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					returnable=simpleExpressionEval(ctx.scripted,arg1,arg3,arg2,"MATH");
@@ -5934,7 +6307,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"TRAINS","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"TRAINS","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -5956,7 +6329,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"PRACS","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"PRACS","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -5978,7 +6351,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"CLANRANK","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLANRANK","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(!(E instanceof MOB))
@@ -6005,7 +6378,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"DEITY","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"DEITY","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6020,7 +6393,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.equalsIgnoreCase(arg3);
 						else
 						{
-							logError(ctx.scripted,"DEITY","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"DEITY","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6037,7 +6410,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"CLANDATA","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLANDATA","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					String clanID=null;
@@ -6064,7 +6437,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(C!=null)
 					{
 						if(!C.isStat(arg2))
-							logError(ctx.scripted,"CLANDATA","RunTime",arg2+" is not a valid clan variable.");
+							logError(ctx,"CLANDATA","RunTime",arg2+" is not a valid clan variable.");
 						else
 						{
 							final String whichVal=C.getStat(arg2).trim();
@@ -6085,7 +6458,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"CLANQUALIFIES","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLANQUALIFIES","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					final Clan C=CMLib.clans().findClan(arg2);
@@ -6106,7 +6479,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					else
 					{
-						logError(ctx.scripted,"CLANQUALIFIES","Unknown clan "+arg2+" or "+arg1+" is not a mob",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLANQUALIFIES","Unknown clan "+arg2+" or "+arg1+" is not a mob",CMParms.combine(tt,t));
 						return returnable;
 					}
 					break;
@@ -6121,7 +6494,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"CLAN","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLAN","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6159,7 +6532,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						}
 						else
 						{
-							logError(ctx.scripted,"CLAN","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"CLAN","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6175,7 +6548,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Physical P=getArgumentMOB(arg1,ctx);
 					if(arg2.length()==0)
 					{
-						logError(ctx.scripted,"MOOD","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"MOOD","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((P==null)||(!(P instanceof MOB)))
@@ -6185,15 +6558,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final Ability moodA=P.fetchEffect("Mood");
 						if(moodA!=null)
 						{
-							final String sex=moodA.text();
+							final String moodName=moodA.text();
 							if(arg2.equals("=="))
-								returnable=sex.equalsIgnoreCase(arg3);
+								returnable=moodName.equalsIgnoreCase(arg3);
 							else
 							if(arg2.equals("!="))
-								returnable=!sex.equalsIgnoreCase(arg3);
+								returnable=!moodName.equalsIgnoreCase(arg3);
 							else
 							{
-								logError(ctx.scripted,"MOOD","Syntax",CMParms.combine(tt,t,t+tlen));
+								logError(ctx,"MOOD","Syntax",CMParms.combine(tt,t));
 								return returnable;
 							}
 						}
@@ -6210,7 +6583,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"CLASS","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLASS","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6225,7 +6598,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.startsWith(arg3);
 						else
 						{
-							logError(ctx.scripted,"CLASS","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"CLASS","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6241,7 +6614,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"CLASS","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"CLASS","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6256,7 +6629,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.startsWith(arg3);
 						else
 						{
-							logError(ctx.scripted,"CLASS","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"CLASS","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6272,7 +6645,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"RACE","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"RACE","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6287,7 +6660,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.startsWith(arg3);
 						else
 						{
-							logError(ctx.scripted,"RACE","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"RACE","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6303,7 +6676,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"RACECAT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"RACECAT","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6318,7 +6691,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=!sex.startsWith(arg3);
 						else
 						{
-							logError(ctx.scripted,"RACECAT","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"RACECAT","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6334,7 +6707,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"GOLDAMT","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"GOLDAMT","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					if(E==null)
@@ -6352,7 +6725,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							val1=((Item)E).value();
 						else
 						{
-							logError(ctx.scripted,"GOLDAMT","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"GOLDAMT","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 
@@ -6370,7 +6743,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentMOB(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"EXP","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"EXP","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					if((E==null)||(!(E instanceof MOB)))
@@ -6393,12 +6766,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String arg4=varify(ctx,tt[t+3]);
 					if((arg2.length()==0)||(arg3.length()==0)||(arg4.length()==0))
 					{
-						logError(ctx.scripted,"VALUE","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"VALUE","Syntax",CMParms.combine(tt,t));
 						break;
 					}
 					if(!CMLib.beanCounter().getAllCurrencies().contains(arg2.toUpperCase()))
 					{
-						logError(ctx.scripted,"VALUE","Syntax",arg2+" is not a valid designated currency.");
+						logError(ctx,"VALUE","Syntax",arg2+" is not a valid designated currency.");
 						break;
 					}
 					if(E==null)
@@ -6419,7 +6792,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							val1=((Item)E).value();
 						else
 						{
-							logError(ctx.scripted,"VALUE","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"VALUE","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 
@@ -6437,7 +6810,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"OBJTYPE","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"OBJTYPE","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					if(E==null)
@@ -6452,7 +6825,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							returnable=sex.indexOf(arg3)<0;
 						else
 						{
-							logError(ctx.scripted,"OBJTYPE","Syntax",CMParms.combine(tt,t,t+tlen));
+							logError(ctx,"OBJTYPE","Syntax",CMParms.combine(tt,t));
 							return returnable;
 						}
 					}
@@ -6469,7 +6842,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final Environmental E=getArgumentItem(arg1,ctx);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"VAR","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"VAR","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					final String val=getVar(E,arg1,arg2,ctx);
@@ -6478,25 +6851,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(arg3.equals("==")||arg3.equals("="))
 						returnable=val.equals(arg4);
 					else
-					if(arg3.equals("!=")||(arg3.contentEquals("<>")))
+					if(arg3.equals("!=")||(arg3.equals("<>")))
 						returnable=!val.equals(arg4);
 					else
-					if(arg3.equals(">"))
-						returnable=CMath.s_int(val.trim())>CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals("<"))
-						returnable=CMath.s_int(val.trim())<CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals(">="))
-						returnable=CMath.s_int(val.trim())>=CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals("<="))
-						returnable=CMath.s_int(val.trim())<=CMath.s_int(arg4.trim());
-					else
-					{
-						logError(ctx.scripted,"VAR","Syntax",CMParms.combine(tt,t,t+tlen));
-						return returnable;
-					}
+						returnable=simpleEval(E, val, arg4, arg3, "VAR");
 					break;
 				}
 				case 41: // eval
@@ -6504,35 +6862,20 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(tlen==1)
 						tt=parseBits(eval,t,"ccr"); /* tt[t+0] */
 					final String val=varify(ctx,tt[t+0]);
-					final String arg3=tt[t+1];
+					final String cmp=tt[t+1];
 					final String arg4=varify(ctx,tt[t+2]);
-					if(arg3.length()==0)
+					if(cmp.length()==0)
 					{
-						logError(ctx.scripted,"EVAL","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"EVAL","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
-					if(arg3.equals("=="))
+					if(cmp.equals("==")||cmp.equals("="))
 						returnable=val.equals(arg4);
 					else
-					if(arg3.equals("!="))
+					if(cmp.equals("!=")||(cmp.equals("<>")))
 						returnable=!val.equals(arg4);
 					else
-					if(arg3.equals(">"))
-						returnable=CMath.s_int(val.trim())>CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals("<"))
-						returnable=CMath.s_int(val.trim())<CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals(">="))
-						returnable=CMath.s_int(val.trim())>=CMath.s_int(arg4.trim());
-					else
-					if(arg3.equals("<="))
-						returnable=CMath.s_int(val.trim())<=CMath.s_int(arg4.trim());
-					else
-					{
-						logError(ctx.scripted,"EVAL","Syntax",CMParms.combine(tt,t,t+tlen));
-						return returnable;
-					}
+						returnable=simpleEval(ctx.scripted, val, arg4, cmp, "EVAL");
 					break;
 				}
 				case 40: // number
@@ -6666,13 +7009,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String arg3=varify(ctx, tt[t+2]);
 					if((arg2.length()==0)||(arg3.length()==0))
 					{
-						logError(ctx.scripted,"WORNON","Syntax",CMParms.combine(tt,t,t+tlen));
+						logError(ctx,"WORNON","Syntax",CMParms.combine(tt,t));
 						return returnable;
 					}
 					final int wornLoc = CMParms.indexOf(Wearable.CODES.NAMESUP(), arg2.toUpperCase().trim());
 					returnable=false;
 					if(wornLoc<0)
-						logError(ctx.scripted,"EVAL","BAD WORNON LOCATION",arg2);
+						logError(ctx,"EVAL","BAD WORNON LOCATION",arg2);
 					else
 					if(E instanceof MOB)
 					{
@@ -6685,7 +7028,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					break;
 				}
 				default:
-					logError(ctx.scripted,"EVAL","UNKNOWN",CMParms.toListString(tt));
+					logError(ctx,"EVAL","UNKNOWN",CMParms.toListString(tt));
 					return false;
 				}
 				pushEvalBoolean(stack,returnable);
@@ -6694,14 +7037,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 			else
 			{
-				logError(ctx.scripted,"EVAL","SYNTAX","BAD CONJUCTOR "+tt[t]+": "+CMParms.toListString(tt));
+				logError(ctx,"EVAL","SYNTAX","BAD CONJUCTOR "+tt[t]+": "+CMParms.toListString(tt));
 				return false;
 			}
 		}
 		if((stack.size()!=1)
 		||(!(stack.get(0) instanceof Boolean)))
 		{
-			logError(ctx.scripted,"EVAL","SYNTAX","Unmatched (: "+CMParms.toListString(tt));
+			logError(ctx,"EVAL","SYNTAX","Unmatched (: "+CMParms.toListString(tt));
 			return false;
 		}
 		return ((Boolean)stack.get(0)).booleanValue();
@@ -6711,14 +7054,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	{
 		if(shopHere instanceof MOB)
 		{
-			final ShopKeeper.ShopPrice price = CMLib.coffeeShops().sellingPrice((MOB)shopHere, null, E, shopHere, shopHere.getShop(), true);
-			if(price.experiencePrice>0)
-				tmp[SPECIAL_9SHOPHASPRICE] = price.experiencePrice+"xp";
+			final Cost price = CMLib.coffeeShops().sellingPrice((MOB)shopHere, null, E, shopHere, shopHere.getShop(), true);
+			if(price.type()==CostType.XP)
+				tmp[SPECIAL_9SHOPHASPRICE] = price.priceI()+"xp";
 			else
-			if(price.questPointPrice>0)
-				tmp[SPECIAL_9SHOPHASPRICE] = price.questPointPrice+"qp";
+			if(price.type()==CostType.QP)
+				tmp[SPECIAL_9SHOPHASPRICE] = price.priceI()+"qp";
 			else
-				tmp[SPECIAL_9SHOPHASPRICE] = CMLib.beanCounter().abbreviatedPrice((MOB)shopHere,price.absoluteGoldPrice);
+				tmp[SPECIAL_9SHOPHASPRICE] = CMLib.beanCounter().abbreviatedPrice((MOB)shopHere,price.priceD());
 		}
 	}
 
@@ -6736,7 +7079,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			funcCode=Integer.valueOf(0);
 		if((y<0)||(z<y))
 		{
-			logError(ctx.scripted,"()","Syntax",evaluable);
+			logError(ctx,"()","Syntax",evaluable);
 			return "";
 		}
 		else
@@ -6795,7 +7138,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final String item=varify(ctx,CMParms.getCleanBit(funcParms,1));
 				final Environmental E=getArgumentItem(arg1,ctx);
 				if((item.length()==0)||(E==null))
-					logError(ctx.scripted,"HASNUM","Syntax",funcParms);
+					logError(ctx,"HASNUM","Syntax",funcParms);
 				else
 				{
 					Item I=null;
@@ -7035,15 +7378,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(foundFunc != null)
 				{
 					final String varg2=varify(ctx,arg2);
-					final MPContext ctx2 = ctx.copyOf();
+					final MPContext ctx2 = ctx.push(foundFunc);
 					ctx2.msg = varg2;
-					String found= execute(ctx2, foundFunc);
+					String found= execute(ctx2);
 					if(found==null)
 						found="";
 					results.append(found);
 				}
 				else
-					logError(ctx.scripted,"CALLFUNC","Unknown","Function: "+arg1);
+					logError(ctx,"CALLFUNC","Unknown","Function: "+arg1);
 				break;
 			}
 			case 61: // strin
@@ -7094,6 +7437,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if((E!=null)&&(E instanceof MOB)&&(((MOB)E).amFollowing()!=null)
 				&&(((MOB)E).amFollowing().location()==lastKnownLocation))
 					results.append(((MOB)E).amFollowing().name());
+				break;
+			}
+			case 119: // isgroup
+			{
+				final String arg1=CMParms.cleanBit(funcParms);
+				final Environmental E=getArgumentMOB(arg1,ctx);
+				if((E!=null)&&(E instanceof MOB)&&(lastKnownLocation!=null))
+				{
+					for(final MOB M : ((MOB)E).getGroupMembers(new HashSet<MOB>()))
+						results.append(CMParms.quoteIfNecessary(M.name())+" ");
+				}
 				break;
 			}
 			case 73: // isservant
@@ -7231,7 +7585,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"QUESTOBJ","Unknown","Quest: "+questName);
+					logError(ctx,"QUESTOBJ","Unknown","Quest: "+questName);
 					break;
 				}
 				final StringBuffer list=new StringBuffer("");
@@ -7256,7 +7610,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"QUESTROOM","Unknown","Quest: "+questName);
+					logError(ctx,"QUESTROOM","Unknown","Quest: "+questName);
 					break;
 				}
 				final StringBuffer list=new StringBuffer("");
@@ -7282,7 +7636,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"QUESTOBJ","Unknown","Quest: "+questName);
+					logError(ctx,"QUESTOBJ","Unknown","Quest: "+questName);
 					break;
 				}
 				final StringBuffer list=new StringBuffer("");
@@ -7313,7 +7667,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"QUESTOBJ","Unknown","Quest: "+questName);
+					logError(ctx,"QUESTOBJ","Unknown","Quest: "+questName);
 					break;
 				}
 				final StringBuffer list=new StringBuffer("");
@@ -7338,7 +7692,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"QUESTOBJ","Unknown","Quest: "+questName);
+					logError(ctx,"QUESTOBJ","Unknown","Quest: "+questName);
 					break;
 				}
 				final StringBuffer list=new StringBuffer("");
@@ -7368,6 +7722,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					for(final Enumeration<Tattoo> t = ((MOB)E).tattoos();t.hasMoreElements();)
 						results.append(t.nextElement().ID()).append(" ");
 				}
+				break;
+			}
+			case 118: // hastag
+			{
+				final String arg1=CMParms.cleanBit(funcParms);
+				final Environmental E=getArgumentMOB(arg1,ctx);
+				if((E!=null)&&(E instanceof Taggable))
+					results.append(CMParms.combineQuoted(new XArrayList<String>(((Taggable)E).tags()), 0));
 				break;
 			}
 			case 109: // hastattootime
@@ -7531,8 +7893,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(E instanceof Armor)
 						num=((Item)E).numberOfItems();
 					else
-					if(E instanceof RawMaterial)
-						num=((Item)E).phyStats().weight();
+					if(E instanceof AutoBundler)
+						num=((AutoBundler)E).getBundleSize();
 					else
 					if(E instanceof Container)
 					{
@@ -7738,7 +8100,6 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			{
 				final String clean=CMParms.cleanBit(funcParms);
 				final String arg1=varify(ctx,clean);
-				Environmental which=null;
 				final Area A=(lastKnownLocation!=null)?lastKnownLocation.getArea():null;
 				if(A!=null)
 				{
@@ -7750,19 +8111,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final MOB M = S.mob();
 						final Room mR = (M!=null)?M.location():null;
 						final Area mA = (mR!=null)?mR.getArea():null;
-						if((mA==A)&&(mR!=null))
+						if((mA==A)
+						&&(mR!=null)
+						&&(M!=null))
 						{
 							num++;
 							if((whichI == num)
 							||((whichI<0)&&(mR.fetchInhabitants(arg1t).contains(M))))
 							{
-								which = M;
+								results.append(M.Name());
 								break;
 							}
 						}
 					}
-					if(which!=null)
-						results.append(which.Name());
 				}
 				break;
 			}
@@ -7882,7 +8243,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					int num=0;
 					for(final Session S : CMLib.sessions().localOnlineIterable())
 					{
-						if((S.mob().location()!=null)&&(S.mob().location().getArea()==lastKnownLocation.getArea()))
+						if((S.mob().location()!=null)
+						&&(S.mob().location().getArea()==lastKnownLocation.getArea()))
 							num++;
 					}
 					results.append(""+num);
@@ -7926,7 +8288,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final Environmental E=getArgumentMOB(arg1,ctx);
 				final Faction F=CMLib.factions().getFaction(arg2);
 				if(F==null)
-					logError(ctx.scripted,"FACTION","Unknown Faction",arg1);
+					logError(ctx,"FACTION","Unknown Faction",arg1);
 				else
 				if((E!=null)&&(E instanceof MOB)&&(((MOB)E).hasFaction(F.factionID())))
 				{
@@ -8219,32 +8581,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 91: // datetime
 			{
 				final String arg1=CMParms.getCleanBit(funcParms,0);
-				final int index=CMParms.indexOf(ScriptingEngine.DATETIME_ARGS,arg1.toUpperCase().trim());
-				if(index<0)
-					logError(ctx.scripted,"DATETIME","Syntax","Unknown arg: "+arg1+" for "+ctx.scripted.name());
+				final TimePeriod period = TimePeriod.get(arg1.toUpperCase().trim());
+				if(period == null)
+					logError(ctx,"DATETIME","Syntax","Unknown arg: "+arg1+" for "+ctx.scripted.name());
 				else
 				{
 					final Area A = CMLib.map().areaLocation(ctx.scripted);
 					if(A!=null)
-					{
-						switch(index)
-						{
-						case 2:
-							results.append(A.getTimeObj().getDayOfMonth());
-							break;
-						case 3:
-							results.append(A.getTimeObj().getDayOfMonth());
-							break;
-						case 4:
-							results.append(A.getTimeObj().getMonth());
-							break;
-						case 5:
-							results.append(A.getTimeObj().getYear());
-							break;
-						default:
-							results.append(A.getTimeObj().getHourOfDay()); break;
-						}
-					}
+						results.append(A.getTimeObj().get(period));
 				}
 				break;
 			}
@@ -8258,7 +8602,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String val=getStatValue(E,arg2);
 					if(val==null)
 					{
-						logError(ctx.scripted,"STAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
+						logError(ctx,"STAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
 						break;
 					}
 					results.append(val);
@@ -8276,7 +8620,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final String val=getGStatValue(E,arg2);
 					if(val==null)
 					{
-						logError(ctx.scripted,"GSTAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
+						logError(ctx,"GSTAT","Syntax","Unknown stat: "+arg2+" for "+E.name());
 						break;
 					}
 					results.append(val);
@@ -8398,7 +8742,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(C!=null)
 				{
 					if(!C.isStat(arg2))
-						logError(ctx.scripted,"CLANDATA","RunTime",arg2+" is not a valid clan variable.");
+						logError(ctx,"CLANDATA","RunTime",arg2+" is not a valid clan variable.");
 					else
 						results.append(C.getStat(arg2));
 				}
@@ -8547,7 +8891,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						val1=((Item)E).value();
 					else
 					{
-						logError(ctx.scripted,"GOLDAMT","Syntax",funcParms);
+						logError(ctx,"GOLDAMT","Syntax",funcParms);
 						return results.toString();
 					}
 					results.append(val1);
@@ -8575,7 +8919,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				final String arg2=CMParms.getPastBitClean(funcParms,0);
 				if(!CMLib.beanCounter().getAllCurrencies().contains(arg2.toUpperCase()))
 				{
-					logError(ctx.scripted,"VALUE","Syntax",arg2+" is not a valid designated currency.");
+					logError(ctx,"VALUE","Syntax",arg2+" is not a valid designated currency.");
 					return results.toString();
 				}
 				final Environmental E=getArgumentItem(arg1,ctx);
@@ -8597,7 +8941,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						val1=((Item)E).value();
 					else
 					{
-						logError(ctx.scripted,"GOLDAMT","Syntax",funcParms);
+						logError(ctx,"GOLDAMT","Syntax",funcParms);
 						return results.toString();
 					}
 					results.append(val1);
@@ -8720,7 +9064,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(arg2.length()>0)
 					wornLoc = CMParms.indexOf(Wearable.CODES.NAMESUP(), arg2.toUpperCase().trim());
 				if(wornLoc<0)
-					logError(ctx.scripted,"EVAL","BAD WORNON LOCATION",arg2);
+					logError(ctx,"EVAL","BAD WORNON LOCATION",arg2);
 				else
 				if(E instanceof MOB)
 				{
@@ -8731,7 +9075,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				break;
 			}
 			default:
-				logError(ctx.scripted,"Unknown Val",preFab,evaluable);
+				logError(ctx,"Unknown Val",preFab,evaluable);
 				return results.toString();
 			}
 		}
@@ -8754,6 +9098,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final HashSet<MOB> seen=new HashSet<MOB>();
 						while((M.amFollowing()!=null)
 						&&(!M.amFollowing().isMonster())
+						&&(M.amFollowing().location()==room)
 						&&(!seen.contains(M)))
 						{
 							seen.add(M);
@@ -8844,32 +9189,30 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		final SubScript script2 = findFunc(ctx.scripted,named);
 		if(script2 != null)
 		{
-			ctx = ctx.copyOf();
+			ctx = ctx.push(script2);
 			ctx.msg = varify(ctx,ctx.msg);
-			return execute(ctx,script2);
+			return execute(ctx);
 		}
 		return null;
 	}
 
 	@Override
-	public String execute(final MPContext ctx, final SubScript script)
+	public String execute(final MPContext ctx)
 	{
-		return execute(ctx,script,1);
-	}
-
-	public String execute(final MPContext ctx, final SubScript script, final int startLine)
-	{
+		final SubScript script = ctx.script;
 		tickStatus=Tickable.STATUS_START;
 		String s=null;
 		String[] tt=null;
 		String cmd=null;
 		final boolean traceDebugging=CMSecurity.isDebugging(CMSecurity.DbgFlag.SCRIPTTRACE);
-		if(traceDebugging && startLine == 1 && script.size()>0 && script.getTriggerLine().length()>0)
+		if(traceDebugging && ctx.line == 1 && script.size()>0 && script.getTriggerLine().length()>0)
 			Log.debugOut(CMStrings.padRight(ctx.scripted.Name(), 15)+": * EXECUTE: "+script.getTriggerLine());
-		for(int si=startLine;si<script.size();si++)
+		if(script.isFlagSet(ScriptFlag.SYNTAX_ERROR))
+			return null;
+		for(;ctx.line<script.size();ctx.line++)
 		{
-			s=script.get(si).first;
-			tt=script.get(si).second;
+			s=script.get(ctx.line).first;
+			tt=script.get(ctx.line).second;
 			if(tt!=null)
 				cmd=tt[0];
 			else
@@ -8877,7 +9220,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			if(cmd.length()==0)
 				continue;
 			if(traceDebugging)
-				Log.debugOut(CMStrings.padRight(ctx.scripted.Name(), 15)+": "+si+": "+s);
+				Log.debugOut(CMStrings.padRight(ctx.scripted.Name(), 15)+": "+ctx.line+": "+s);
 
 			Integer methCode=methH.get(cmd);
 			if((methCode==null)&&(cmd.startsWith("MP")))
@@ -8898,24 +9241,24 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 57: // <SCRIPT>
 			{
 				if(tt==null)
-					tt=parseBits(script,si,"C");
+					tt=parseBits(ctx,"C");
 
-				final ScriptLn ln = script.get(si);
+				final ScriptLn ln = script.get(ctx.line);
 				final StringBuffer jscript;
 				if(ln.third instanceof Object[])
 				{
 					final Object[] obj = (Object[])ln.third;
 					jscript=(StringBuffer)obj[0];
-					si += ((Integer)obj[1]).intValue();
+					ctx.line += ((Integer)obj[1]).intValue();
 				}
 				else
 				{
 					jscript=new StringBuffer("");
-					final int oldsi = si;
-					while((++si)<script.size())
+					final int oldsi = ctx.line;
+					while((++ctx.line)<script.size())
 					{
-						s=script.get(si).first;
-						tt=script.get(si).second;
+						s=script.get(ctx.line).first;
+						tt=script.get(ctx.line).second;
 						if(tt!=null)
 							cmd=tt[0];
 						else
@@ -8923,21 +9266,54 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(cmd.equals("</SCRIPT>"))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
+								tt=parseBits(ctx,"C");
 							break;
 						}
 						jscript.append(s+"\n");
 					}
-					ln.third = new Object[] {jscript, Integer.valueOf(si-oldsi)};
+					ln.third = new Object[] {jscript, Integer.valueOf(ctx.line-oldsi)};
 				}
-				if(CMSecurity.isApprovedJScript(jscript))
+				if(this.approvedScripts || CMSecurity.isApprovedJScript(jscript))
 				{
 					final Context cx = Context.enter();
 					try
 					{
 						final JScriptEvent scope = new JScriptEvent(this,ctx);
 						cx.initStandardObjects(scope);
-						final String[] names = { "host", "source", "target", "monster", "item", "item1", "item2", "message" ,"getVar", "setVar", "toJavaString", "getCMType", "objs"};
+						final String[] names = {
+							"host",
+							"source",
+							"target",
+							"monster",
+							"item",
+							"item1",
+							"item2",
+							"message",
+							"objs",
+							"getVar",
+							"setVar",
+							"toJavaString",
+							"getCMType"
+						};
+						cx.setClassShutter(new ClassShutter()
+						{
+							@Override
+							public boolean visibleToScripts(final String fullClassName)
+							{
+								if(fullClassName.startsWith("java.io.")
+								||fullClassName.startsWith("java.nio.")
+								||fullClassName.startsWith("java.lang.Runtime")
+								||fullClassName.startsWith("java.lang.ProcessBuilder")
+								||fullClassName.startsWith("java.lang.reflect")
+								||fullClassName.startsWith("java.security")
+								||fullClassName.startsWith("sun.")
+								||fullClassName.startsWith("com.sun.")
+								||fullClassName.startsWith("org.mozilla.javascript")
+								||fullClassName.startsWith("java.rmi."))
+									return false;
+								return true;
+							}
+						});
 						scope.defineFunctionProperties(names, JScriptEvent.class,
 													   ScriptableObject.DONTENUM);
 						cx.evaluateString(scope, jscript.toString(),"<cmd>", 1, null);
@@ -8961,6 +9337,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 			case 19: // if
 			{
+				final ScriptLn curLine;
 				if(tt==null)
 				{
 					try
@@ -8970,12 +9347,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						tt[0]="IF";
 						for(int i=0;i<ttParms.length;i++)
 							tt[i+1]=ttParms[i];
-						script.get(si).second=tt;
-						script.get(si).third=new Triad<SubScript,SubScript,Integer>(null,null,null);
+						script.get(ctx.line).second=tt;
+						script.get(ctx.line).third=new Triad<SubScript,SubScript,Integer>(null,null,null);
 					}
 					catch(final Exception e)
 					{
-						logError(ctx.scripted,"IF","Syntax",e.getMessage());
+						logError(ctx,"IF","Syntax",e.getMessage());
 						tickStatus=Tickable.STATUS_END;
 						return null;
 					}
@@ -8986,43 +9363,57 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(eval[0]!=tt)
 				{
 					tt=eval[0];
-					script.get(si).second=tt;
+					script.get(ctx.line).second=tt;
 				}
 				boolean foundendif=false;
-				@SuppressWarnings({ "unchecked", "rawtypes" })
-				Triad<SubScript,SubScript,Integer> parsedBlocks = (Triad)script.get(si).third;
+				final Object triad = script.get(ctx.line).third;
+				final Triad<SubScript,SubScript,Integer> parsedBlocks;
 				SubScript subScript;
-				if(parsedBlocks==null)
+				if(triad==null)
 				{
 					Log.errOut("Null parsed blocks in "+s);
 					parsedBlocks = new Triad<SubScript,SubScript,Integer>(null,null,null);
-					script.get(si).third=parsedBlocks;
+					script.get(ctx.line).third=parsedBlocks;
 					subScript=null;
 				}
 				else
-				if(parsedBlocks.third != null)
+				if(!(triad instanceof Triad))
 				{
-					if(condition)
-						subScript=parsedBlocks.first;
-					else
-						subScript=parsedBlocks.second;
-					si=parsedBlocks.third.intValue();
-					si--; // because we want to be pointing at the ENDIF with si++ happens below.
-					foundendif=true;
+					// when casting here fails, its because IF is NOW at this line, but something else used to be? like MPCALLFUNC...
+					// could this be a threadding issue? nah, contexts are always new, right?
+					logError(ctx,"IF","RUNTIME","Non-Triad!");
+					script.get(ctx.line).second=null;
+					script.get(ctx.line).third=null;
+					throw new IllegalArgumentException("Non-Triad (see above)");
 				}
 				else
-					subScript=null;
+				{
+					@SuppressWarnings("unchecked")
+					final Triad<SubScript,SubScript,Integer> pb = parsedBlocks = (Triad<SubScript,SubScript,Integer>)triad;
+					if(parsedBlocks.third != null)
+					{
+						if(condition)
+							subScript=parsedBlocks.first;
+						else
+							subScript=parsedBlocks.second;
+						ctx.line=parsedBlocks.third.intValue();
+						ctx.line--; // because we want to be pointing at the ENDIF with ctx.line++ happens below.
+						foundendif=true;
+					}
+					else
+						subScript=null;
+				}
 				int depth=0;
 				boolean ignoreUntilEndScript=false;
-				si++;
+				ctx.line++;
 				boolean positiveCondition=true;
-				while((si<script.size())
+				while((ctx.line<script.size())
 				&&(!foundendif))
 				{
-					final ScriptLn ln = script.get(si);
+					final ScriptLn ln = script.get(ctx.line);
 					if(ln==null)
 					{
-						script.remove(si);
+						ctx.line++;
 						continue;
 					}
 					s=ln.first;
@@ -9034,8 +9425,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(cmd.equals("ENDIF")&&(depth==0)&&(!ignoreUntilEndScript))
 					{
 						if(tt==null)
-							tt=parseBits(script,si,"C");
-						parsedBlocks.third=Integer.valueOf(si);
+							tt=parseBits(ctx,"C");
+						parsedBlocks.third=Integer.valueOf(ctx.line);
 						foundendif=true;
 						break;
 					}
@@ -9044,10 +9435,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						positiveCondition=false;
 						if(s.substring(4).trim().length()>0)
-							logError(ctx.scripted,"ELSE","Syntax"," Decorated ELSE is now illegal!!");
+							logError(ctx,"ELSE","Syntax"," Decorated ELSE is now illegal!!");
 						else
 						if(tt==null)
-							tt=parseBits(script,si,"C");
+							tt=parseBits(ctx,"C");
 					}
 					else
 					{
@@ -9059,51 +9450,51 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(cmd.equals("ENDIF"))
 							{
 								if(tt==null)
-									tt=parseBits(script,si,"C");
+									tt=parseBits(ctx,"C");
 								depth--;
 							}
 						}
 						if(cmd.equals("<SCRIPT>"))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
+								tt=parseBits(ctx,"C");
 							ignoreUntilEndScript=true;
 						}
 						else
 						if(cmd.equals("</SCRIPT>"))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
+								tt=parseBits(ctx,"C");
 							ignoreUntilEndScript=false;
 						}
 						if(positiveCondition)
 						{
 							if(parsedBlocks.first==null)
 							{
-								parsedBlocks.first=new SubScriptImpl();
+								parsedBlocks.first=new SubScriptImpl(script);
 								parsedBlocks.first.add(new ScriptLn("",null,null));
 							}
 							if(condition)
 								subScript=parsedBlocks.first;
-							parsedBlocks.first.add(script.get(si));
+							parsedBlocks.first.add(script.get(ctx.line));
 						}
 						else
 						{
 							if(parsedBlocks.second==null)
 							{
-								parsedBlocks.second=new SubScriptImpl();
+								parsedBlocks.second=new SubScriptImpl(script);
 								parsedBlocks.second.add(new ScriptLn("",null,null));
 							}
 							if(!condition)
 								subScript=parsedBlocks.second;
-							parsedBlocks.second.add(script.get(si));
+							parsedBlocks.second.add(script.get(ctx.line));
 						}
 					}
-					si++;
+					ctx.line++;
 				}
 				if(!foundendif)
 				{
-					logError(ctx.scripted,"IF","Syntax"," Without ENDIF!");
+					logError(ctx,"IF","Syntax"," Without ENDIF!");
 					tickStatus=Tickable.STATUS_END;
 					return null;
 				}
@@ -9111,55 +9502,54 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				&&(subScript.size()>1)
 				&&(subScript != script))
 				{
-					//source.tell(L("Starting @x1",conditionStr));
-					//for(int v=0;v<V.size();v++)
-					//  source.tell(L("Statement @x1",((String)V.elementAt(v))));
-					final String response=execute(ctx,subScript);
+					final String response=execute(ctx.push(subScript));
 					if(response!=null)
 					{
 						tickStatus=Tickable.STATUS_END;
 						return response;
 					}
-					//source.tell(L("Stopping @x1",conditionStr));
 				}
 				break;
 			}
 			case 93: //	"ENDIF", //93 JUST for catching errors...
-				logError(ctx.scripted,"ENDIF","Syntax"," Without IF ("+si+")!");
+				logError(ctx,"ENDIF","Syntax"," Without IF ("+ctx.line+")!");
 				break;
 			case 94: //"ENDSWITCH", //94 JUST for catching errors...
-				logError(ctx.scripted,"ENDSWITCH","Syntax"," Without SWITCH ("+si+")!");
+				logError(ctx,"ENDSWITCH","Syntax"," Without SWITCH ("+ctx.line+")!");
 				break;
 			case 95: //"NEXT", //95 JUST for catching errors...
-				logError(ctx.scripted,"NEXT","Syntax"," Without FOR ("+si+")!");
+				logError(ctx,"NEXT","Syntax"," Without FOR ("+ctx.line+")!");
 				break;
 			case 96: //"CASE" //96 JUST for catching errors...
-				logError(ctx.scripted,"CASE","Syntax"," Without SWITCH ("+si+")!");
+				logError(ctx,"CASE","Syntax"," Without SWITCH ("+ctx.line+")!");
 				break;
 			case 97: //"DEFAULT" //97 JUST for catching errors...
-				logError(ctx.scripted,"DEFAULT","Syntax"," Without SWITCH ("+si+")!");
+				logError(ctx,"DEFAULT","Syntax"," Without SWITCH ("+ctx.line+")!");
 				break;
 			case 70: // switch
 			{
 				if(tt==null)
 				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-					if(script.get(si).third==null)
-						script.get(si).third=Collections.synchronizedMap(new HashMap<String,Integer>());
+					tt=parseBits(ctx,"Cr");
+					if(script.get(ctx.line).third==null)
+						script.get(ctx.line).third=Collections.synchronizedMap(new HashMap<String,Integer>());
 				}
 				@SuppressWarnings("unchecked")
-				final Map<String,Integer> skipSwitchMap=(Map<String,Integer>)script.get(si).third;
+				Map<String,Integer> skipSwitchMap=(Map<String,Integer>)script.get(ctx.line).third;
+				if(skipSwitchMap==null)
+				{
+					skipSwitchMap=Collections.synchronizedMap(new HashMap<String,Integer>());
+					script.get(ctx.line).third=skipSwitchMap;
+				}
 				final String var=varify(ctx,tt[1]).trim();
-				final SubScript subScript=new SubScriptImpl();
+				final SubScript subScript=new SubScriptImpl(script);
 				subScript.add(new ScriptLn("",null,null));
 				int depth=0;
 				boolean foundEndSwitch=false;
 				boolean ignoreUntilEndScript=false;
 				boolean inCase=false;
 				boolean matchedCase=false;
-				si++;
+				ctx.line++;
 				String s2=null;
 				if(skipSwitchMap.size()>0)
 				{
@@ -9167,34 +9557,34 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						inCase=true;
 						matchedCase=true;
-						si=skipSwitchMap.get(var.toUpperCase()).intValue();
-						si++;
+						ctx.line=skipSwitchMap.get(var.toUpperCase()).intValue();
+						ctx.line++;
 					}
 					else
 					if(skipSwitchMap.containsKey("$FIRSTVAR"))  // first variable case
 					{
-						si=skipSwitchMap.get("$FIRSTVAR").intValue();
+						ctx.line=skipSwitchMap.get("$FIRSTVAR").intValue();
 					}
 					else
 					if(skipSwitchMap.containsKey("$DEFAULT")) // the "default" case
 					{
 						inCase=true;
 						matchedCase=true;
-						si=skipSwitchMap.get("$DEFAULT").intValue();
-						si++;
+						ctx.line=skipSwitchMap.get("$DEFAULT").intValue();
+						ctx.line++;
 					}
 					else
 					if(skipSwitchMap.containsKey("$ENDSWITCH")) // the "endswitch" case
 					{
 						foundEndSwitch=true;
-						si=skipSwitchMap.get("$ENDSWITCH").intValue();
+						ctx.line=skipSwitchMap.get("$ENDSWITCH").intValue();
 					}
 				}
-				while((si<script.size())
+				while((ctx.line<script.size())
 				&&(!foundEndSwitch))
 				{
-					s=script.get(si).first;
-					tt=script.get(si).second;
+					s=script.get(ctx.line).first;
+					tt=script.get(ctx.line).second;
 					if(tt!=null)
 						cmd=tt[0];
 					else
@@ -9203,8 +9593,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						if(tt==null)
 						{
-							tt=parseBits(script,si,"C");
-							skipSwitchMap.put("$ENDSWITCH", Integer.valueOf(si));
+							tt=parseBits(ctx,"C");
+							skipSwitchMap.put("$ENDSWITCH", Integer.valueOf(ctx.line));
 						}
 						foundEndSwitch=true;
 						break;
@@ -9214,25 +9604,23 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						if(tt==null)
 						{
-							tt=parseBits(script,si,"Ccr");
-							if(tt==null)
-								return null;
+							tt=parseBits(ctx,"Ccr");
 							if(tt[1].indexOf('$')>=0)
 							{
 								if(!skipSwitchMap.containsKey("$FIRSTVAR"))
-									skipSwitchMap.put("$FIRSTVAR", Integer.valueOf(si));
+									skipSwitchMap.put("$FIRSTVAR", Integer.valueOf(ctx.line));
 							}
 							else
 							if(!skipSwitchMap.containsKey(tt[1].toUpperCase()))
-								skipSwitchMap.put(tt[1].toUpperCase(), Integer.valueOf(si));
+								skipSwitchMap.put(tt[1].toUpperCase(), Integer.valueOf(ctx.line));
 						}
 						if(matchedCase
 						&&inCase
 						&&(skipSwitchMap.containsKey("$ENDSWITCH"))) // we're done
 						{
 							foundEndSwitch=true;
-							si=skipSwitchMap.get("$ENDSWITCH").intValue();
-							break; // this is important, otherwise si will get increment and screw stuff up
+							ctx.line=skipSwitchMap.get("$ENDSWITCH").intValue();
+							break; // this is important, otherwise ctx.line will get increment and screw stuff up
 						}
 						else
 						{
@@ -9246,17 +9634,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						if(tt==null)
 						{
-							tt=parseBits(script,si,"C");
+							tt=parseBits(ctx,"C");
 							if(!skipSwitchMap.containsKey("$DEFAULT"))
-								skipSwitchMap.put("$DEFAULT", Integer.valueOf(si));
+								skipSwitchMap.put("$DEFAULT", Integer.valueOf(ctx.line));
 						}
 						if(matchedCase
 						&&inCase
 						&&(skipSwitchMap.containsKey("$ENDSWITCH"))) // we're done
 						{
 							foundEndSwitch=true;
-							si=skipSwitchMap.get("$ENDSWITCH").intValue();
-							break; // this is important, otherwise si will get increment and screw stuff up
+							ctx.line=skipSwitchMap.get("$ENDSWITCH").intValue();
+							break; // this is important, otherwise ctx.line will get increment and screw stuff up
 						}
 						else
 							inCase=!matchedCase;
@@ -9265,21 +9653,21 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						if(inCase)
 						{
-							final ScriptLn line = script.get(si);
+							final ScriptLn line = script.get(ctx.line);
 							if(line != null)
 								subScript.add(line);
 						}
 						if(cmd.equals("<SCRIPT>"))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
+								tt=parseBits(ctx,"C");
 							ignoreUntilEndScript=true;
 						}
 						else
 						if(cmd.equals("</SCRIPT>"))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
+								tt=parseBits(ctx,"C");
 							ignoreUntilEndScript=false;
 						}
 						else
@@ -9289,9 +9677,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							{
 								if(tt==null)
 								{
-									tt=parseBits(script,si,"Cr");
-									if(script.get(si).third==null)
-										script.get(si).third=Collections.synchronizedMap(new HashMap<String,Integer>());
+									tt=parseBits(ctx,"Cr");
+									if(script.get(ctx.line).third==null)
+										script.get(ctx.line).third=Collections.synchronizedMap(new HashMap<String,Integer>());
 								}
 								depth++;
 							}
@@ -9299,22 +9687,22 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(cmd.equals("ENDSWITCH"))
 							{
 								if(tt==null)
-									tt=parseBits(script,si,"C");
+									tt=parseBits(ctx,"C");
 								depth--;
 							}
 						}
 					}
-					si++;
+					ctx.line++;
 				}
 				if(!foundEndSwitch)
 				{
-					logError(ctx.scripted,"SWITCH","Syntax"," Without ENDSWITCH!");
+					logError(ctx,"SWITCH","Syntax"," Without ENDSWITCH!");
 					tickStatus=Tickable.STATUS_END;
 					return null;
 				}
 				if(subScript.size()>1)
 				{
-					final String response=execute(ctx,subScript);
+					final String response=execute(ctx.push(subScript));
 					if(response!=null)
 					{
 						tickStatus=Tickable.STATUS_END;
@@ -9323,24 +9711,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 				break;
 			}
-			case 62: // for x = 1 to 100
+			case 62: // for x = 1 to 100, for x in, for, next
 			{
 				if(tt==null)
 				{
-					tt=parseBits(script,si,"CcccCr");
-					if(tt==null)
-						return null;
-				}
-				if(tt[5].length()==0)
-				{
-					logError(ctx.scripted,"FOR","Syntax","5 parms required!");
-					tickStatus=Tickable.STATUS_END;
-					return null;
+					tt=parseBits(ctx,"CcccCr");
+					if(tt[2].equalsIgnoreCase("in"))
+						tt=parseBits(ctx,"CcCr");
 				}
 				final String varStr=tt[1];
 				if((varStr.length()!=2)||(varStr.charAt(0)!='$')||(!Character.isDigit(varStr.charAt(1))))
 				{
-					logError(ctx.scripted,"FOR","Syntax","'"+varStr+"' is not a tmp var $1, $2..");
+					logError(ctx,"FOR","Syntax","'"+varStr+"' is not a tmp var $1, $2..");
 					tickStatus=Tickable.STATUS_END;
 					return null;
 				}
@@ -9349,132 +9731,210 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				&&(((String)ctx.tmp[whichVar]).length()>0)
 				&&(CMath.isInteger(((String)ctx.tmp[whichVar]).trim())))
 				{
-					logError(ctx.scripted,"FOR","Syntax","'"+whichVar+"' is already in use! Use a different one!");
+					logError(ctx,"FOR","Syntax","'"+whichVar+"' is already in use! Use a different one!");
 					tickStatus=Tickable.STATUS_END;
 					return null;
 				}
-				if(!tt[2].equals("="))
-				{
-					logError(ctx.scripted,"FOR","Syntax","'"+s+"' is illegal for syntax!");
-					tickStatus=Tickable.STATUS_END;
-					return null;
-				}
-
+				final int fromInt;
+				int toInt;
 				int toAdd=0;
-				if(tt[4].equals("TO<"))
-					toAdd=-1;
-				else
-				if(tt[4].equals("TO>"))
-					toAdd=1;
-				else
-				if(!tt[4].equals("TO"))
+				List<Object> inList = null;
+				if(tt.length==4) // for in
 				{
-					logError(ctx.scripted,"FOR","Syntax","'"+s+"' is illegal for syntax!");
-					tickStatus=Tickable.STATUS_END;
-					return null;
-				}
-				final String from=varify(ctx,tt[3]).trim();
-				final String to=varify(ctx,tt[5]).trim();
-				if((!CMath.isInteger(from))||(!CMath.isInteger(to)))
-				{
-					logError(ctx.scripted,"FOR","Syntax","'"+from+"-"+to+"' is illegal range!");
-					tickStatus=Tickable.STATUS_END;
-					return null;
-				}
-				final SubScript subScript=new SubScriptImpl();
-				subScript.add(new ScriptLn("",null,null));
-				int depth=0;
-				boolean foundnext=false;
-				boolean ignoreUntilEndScript=false;
-				si++;
-				while(si<script.size())
-				{
-					s=script.get(si).first;
-					tt=script.get(si).second;
-					if(tt!=null)
-						cmd=tt[0];
-					else
-						cmd=CMParms.getCleanBit(s,0).toUpperCase();
-					if((!ignoreUntilEndScript) && cmd.equals("NEXT")&&(depth==0))
+					if((tt[3].indexOf(':')==6)
+					&&(tt[3].substring(0, 6).toLowerCase().equals("select")))
 					{
-						if(tt==null)
-							tt=parseBits(script,si,"C");
-						foundnext=true;
-						break;
+						try
+						{
+							final List<Map<String,Object>> m = CMLib.percolator().doMQLSelectObjects(ctx.scripted, tt[3]);
+							inList=new ArrayList<Object>(m.size());
+							for (final Map<String, Object> map : m)
+							{
+								if(m.size()==0)
+									continue;
+								final CMObject O = (CMObject) map.get(map.keySet().iterator().next());
+								if (O != null)
+									inList.add(O);
+							}
+						}
+						catch (final MQLException e)
+						{
+							logError(ctx,"FOR","Bad MQL",e.getMessage()+": "+tt[3]);
+							tickStatus=Tickable.STATUS_END;
+							return null;
+						}
 					}
 					else
+					if(tt[3].startsWith("#"))
+						inList = new XArrayList<Object>(CMLib.map().getTaggedObjects(tt[3].substring(1)));
+					else
 					{
-						if(cmd.equals("<SCRIPT>"))
+						final List<String> objs = CMParms.parseCommas(tt[3], false);
+						inList=new ArrayList<Object>(objs.size());
+						for (int o = 0; o < objs.size(); o++)
+							inList.add(varify(ctx, objs.get(o)));
+					}
+					fromInt=0;
+					toInt=inList.size()-1;
+				}
+				else
+				{
+					if(tt[5].length()==0)
+					{
+						logError(ctx,"FOR","Syntax","5 parms required!");
+						tickStatus=Tickable.STATUS_END;
+						return null;
+					}
+					if(!tt[2].equals("="))
+					{
+						logError(ctx,"FOR","Syntax","'"+s+"' is illegal for syntax!");
+						tickStatus=Tickable.STATUS_END;
+						return null;
+					}
+					if(tt[4].equals("TO<"))
+						toAdd=-1;
+					else
+					if(tt[4].equals("TO>"))
+						toAdd=1;
+					else
+					if(!tt[4].equals("TO"))
+					{
+						logError(ctx,"FOR","Syntax","'"+s+"' is illegal for syntax!");
+						tickStatus=Tickable.STATUS_END;
+						return null;
+					}
+					final String from=varify(ctx,tt[3]).trim();
+					final String to=varify(ctx,tt[5]).trim();
+					if((!CMath.isInteger(from))||(!CMath.isInteger(to)))
+					{
+						logError(ctx,"FOR","Syntax","'"+from+"-"+to+"' is illegal range!");
+						tickStatus=Tickable.STATUS_END;
+						return null;
+					}
+					fromInt=CMath.s_int(from);
+					toInt=CMath.s_int(to);
+				}
+				final ScriptLn forLine = script.get(ctx.line);
+				final SubScript subScript;
+				if(forLine.third instanceof Pair)
+				{
+					@SuppressWarnings("unchecked")
+					final Pair<SubScript,Integer> p = (Pair<SubScript,Integer>)forLine.third;
+					subScript = p.first;
+					ctx.line = p.second.intValue();
+				}
+				else
+				{
+					subScript=new SubScriptImpl(script);
+					subScript.add(new ScriptLn("",null,null));
+					int depth=0;
+					boolean foundnext=false;
+					boolean ignoreUntilEndScript=false;
+					ctx.line++;
+					while(ctx.line<script.size())
+					{
+						final ScriptLn line = script.get(ctx.line);
+						if(line == null)
+						{
+							logError(ctx,"FOR","Syntax"," NULL LINE # "+ctx.line+"/"+script.size()+"!");
+							continue;
+						}
+						s=line.first;
+						tt=line.second;
+						if(tt!=null)
+							cmd=tt[0];
+						else
+							cmd=CMParms.getCleanBit(s,0).toUpperCase();
+						if((!ignoreUntilEndScript) && cmd.equals("NEXT")&&(depth==0))
 						{
 							if(tt==null)
-								tt=parseBits(script,si,"C");
-							ignoreUntilEndScript=true;
+								tt=parseBits(ctx,"C");
+							foundnext=true;
+							break;
 						}
 						else
-						if(cmd.equals("</SCRIPT>"))
 						{
-							if(tt==null)
-								tt=parseBits(script,si,"C");
-							ignoreUntilEndScript=false;
-						}
-						else
-						if(!ignoreUntilEndScript)
-						{
-							if(cmd.equals("FOR"))
+							if(cmd.equals("<SCRIPT>"))
 							{
 								if(tt==null)
-									tt=parseBits(script,si,"CcccCr");
-								depth++;
+									tt=parseBits(ctx,"C");
+								ignoreUntilEndScript=true;
 							}
 							else
-							if(cmd.equals("NEXT"))
+							if(cmd.equals("</SCRIPT>"))
 							{
 								if(tt==null)
-									tt=parseBits(script,si,"C");
-								depth--;
+									tt=parseBits(ctx,"C");
+								ignoreUntilEndScript=false;
 							}
-						}
-						final ScriptLn line = script.get(si);
-						if(line != null)
+							else
+							if(!ignoreUntilEndScript)
+							{
+								if(cmd.equals("FOR"))
+								{
+									if(tt==null)
+										tt=parseBits(ctx,"CcccCr");
+									depth++;
+								}
+								else
+								if(cmd.equals("NEXT"))
+								{
+									if(tt==null)
+										tt=parseBits(ctx,"C");
+									depth--;
+								}
+							}
 							subScript.add(line);
+						}
+						ctx.line++;
 					}
-					si++;
-				}
-				if(!foundnext)
-				{
-					logError(ctx.scripted,"FOR","Syntax"," Without NEXT!");
-					tickStatus=Tickable.STATUS_END;
-					return null;
+					if(!foundnext)
+					{
+						logError(ctx,"FOR","Syntax"," Without NEXT!");
+						tickStatus=Tickable.STATUS_END;
+						return null;
+					}
+					forLine.third = new Pair<SubScript,Integer>(subScript,Integer.valueOf(ctx.line));
 				}
 				if(subScript.size()>1)
 				{
 					//source.tell(L("Starting @x1",conditionStr));
 					//for(int v=0;v<V.size();v++)
 					//  source.tell(L("Statement @x1",((String)V.elementAt(v))));
-					final int fromInt=CMath.s_int(from);
-					int toInt=CMath.s_int(to);
 					final int increment=(toInt>=fromInt)?1:-1;
 					String response=null;
-					if(((increment>0)&&(fromInt<=(toInt+toAdd)))
-					||((increment<0)&&(fromInt>=(toInt+toAdd))))
+					if(((fromInt>=0)||(inList==null))
+					&&((toInt>=0)||(inList==null))
+					&&(((increment>0)&&(fromInt<=(toInt+toAdd)))
+						||((increment<0)&&(fromInt>=(toInt+toAdd)))))
 					{
 						toInt+=toAdd;
 						final long tm=System.currentTimeMillis()+(10 * 1000);
 						for(int forLoop=fromInt;forLoop!=toInt;forLoop+=increment)
 						{
-							ctx.tmp[whichVar]=""+forLoop;
-							response=execute(ctx,subScript);
+							if ((inList != null) && (forLoop < inList.size()))
+								ctx.tmp[whichVar] = inList.get(forLoop);
+							else
+								ctx.tmp[whichVar]=""+forLoop;
+							final MPContext newContext = ctx.push(subScript);
+							response=execute(newContext);
 							if(response!=null)
 								break;
 							if((System.currentTimeMillis()>tm) || (ctx.scripted.amDestroyed()))
 							{
-								logError(ctx.scripted,"FOR","Runtime","For loop violates 10 second rule: " +s);
+								logError(ctx,"FOR","Runtime","For loop ("+fromInt+"-"+toInt+"/"+increment+") violates 10 second rule: " +s);
 								break;
 							}
 						}
-						ctx.tmp[whichVar]=""+toInt;
+						if ((inList != null) && (toInt < inList.size()))
+							ctx.tmp[whichVar] = inList.get(toInt);
+						else
+							ctx.tmp[whichVar]=""+toInt;
 						if(response == null)
-							response=execute(ctx,subScript);
+						{
+							final MPContext newContext = ctx.push(subScript);
+							response=execute(newContext);
+						}
 						else
 						if(response.equalsIgnoreCase("break"))
 							response=null;
@@ -9490,17 +9950,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 			case 50: // break;
 				if(tt==null)
-					tt=parseBits(script,si,"C");
+					tt=parseBits(ctx,"C");
 				tickStatus=Tickable.STATUS_END;
 				return "BREAK";
 			case 1: // mpasound
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cp");
 				final String echo=varify(ctx,tt[1]);
 				//lastKnownLocation.showSource(monster,null,CMMsg.MSG_OK_ACTION,echo);
 				for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
@@ -9515,25 +9971,30 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 4: // mpjunk
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CR");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CR");
 				if(tt[1].equals("ALL") && (ctx.monster!=null))
 				{
 					ctx.monster.delAllItems(true);
 				}
 				else
 				{
-					final Environmental E=getArgumentItem(tt[1],ctx);
 					Item I=null;
-					if(E instanceof Item)
-						I=(Item)E;
+					if(tt[1].indexOf('$')>=0)
+					{
+						final Environmental E=getArgumentItem(tt[1],ctx);
+						if(E instanceof Item)
+							I=(Item)E;
+					}
 					if((I==null)&&(ctx.monster!=null))
 						I=ctx.monster.findItem(varify(ctx,tt[1]));
 					if((I==null)&&(ctx.scripted instanceof Room))
 						I=((Room)ctx.scripted).findItem(varify(ctx,tt[1]));
+					if(I == null)
+					{
+						final Environmental E=getArgumentItem(tt[1],ctx);
+						if(E instanceof Item)
+							I=(Item)E;
+					}
 					if(I!=null)
 					{
 						final ItemPossessor p = I.owner();
@@ -9547,23 +10008,25 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 2: // mpecho
 			{
 				if(tt==null)
+					tt=parseBits(ctx,"Cp");
+				int msgType = CMMsg.MSG_OK_ACTION;
+				final Room R = lastKnownLocation;
+				if(R!=null)
 				{
-					tt=parseBits(script,si,"Cp");
-					if(tt==null)
-						return null;
+					String str = varify(ctx,tt[1]);
+					if(str.startsWith("NOSOUND "))
+					{
+						msgType = CMMsg.MSG_OK_VISUAL;
+						str=str.substring(8);
+					}
+					R.show(ctx.monster,null,msgType,str);
 				}
-				if(lastKnownLocation!=null)
-					lastKnownLocation.show(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[1]));
 				break;
 			}
 			case 13: // mpunaffect
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				String which=tt[2];
 				if(newTarget!=null)
@@ -9596,11 +10059,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 3: // mpslay
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget!=null)&&(newTarget instanceof MOB))
 					CMLib.combat().postDeath(ctx.monster,(MOB)newTarget,null);
@@ -9609,12 +10068,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 73: // mpsetinternal
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCr");
-					if(tt==null)
-						return null;
-				}
-				final String arg2=tt[1];
+					tt=parseBits(ctx,"CCr");
+				final String arg2=tt[1].toUpperCase().trim();
 				final String arg3=varify(ctx,tt[2]);
 				if(arg2.equals("SCOPE"))
 					setVarScope(arg3);
@@ -9624,6 +10079,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				else
 				if(arg2.equals("ACTIVETRIGGER")||arg2.equals("ACTIVETRIGGERS"))
 					alwaysTriggers=CMath.s_bool(arg3);
+				else
+				if(arg2.equals("MULTITRIGGER")||arg2.equals("MULTITRIGGERS"))
+					multiTriggers=CMath.s_bool(arg3);
 				else
 				if(arg2.equals("DEFAULTQUEST"))
 					registerDefaultQuest(arg3);
@@ -9637,17 +10095,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(arg2.equals("NEEDPC"))
 					this.runWithoutPCs = !CMath.s_bool(arg3);
 				else
-					logError(ctx.scripted,"MPSETINTERNAL","Syntax","Unknown stat: "+arg2);
+				if(arg2.startsWith("LLM"))
+					miscArgVars.put(arg2, arg3);
+				else
+					logError(ctx,"MPSETINTERNAL","Syntax","Unknown stat: "+arg2);
 				break;
 			}
 			case 74: // mpprompt
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCCr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CCCr");
+				script.setFlag(ScriptFlag.SPAWN);
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String var=varify(ctx,tt[2]);
 				final String promptStr=varify(ctx,tt[3]);
@@ -9670,11 +10128,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 75: // mpconfirm
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCCCr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CCCCr");
+				script.setFlag(ScriptFlag.SPAWN);
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String var=varify(ctx,tt[2]);
 				final String defaultVal=varify(ctx,tt[3]);
@@ -9692,65 +10147,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						return "";
 					}
-					/*
-					 * this is how to do non-blocking, which doesn't help stuff waiting
-					 * for a response from the original execute method
-					final Session session = ((MOB)newTarget).session();
-					if(session != null)
-					{
-						try
-						{
-							final int lastLineNum=si;
-							final JScriptEvent continueEvent=new JScriptEvent(this,ctx);
-							((MOB)newTarget).session().prompt(new InputCallback(InputCallback.Type.PROMPT,"",0)
-							{
-								private final JScriptEvent event=continueEvent;
-								private final int lineNum=lastLineNum;
-								private final String scope=newTarget.Name();
-								private final String varName=var;
-								private final String promptStrMsg=promptStr;
-								private final DVector lastScript=script;
-
-								@Override
-								public void showPrompt()
-								{
-									session.promptPrint(promptStrMsg);
-								}
-
-								@Override
-								public void timedOut()
-								{
-									event.executeEvent(lastScript, lineNum+1);
-								}
-
-								@Override
-								public void callBack()
-								{
-									final String value=this.input;
-									if((value.trim().length()==0)||(value.indexOf('<')>=0))
-										return;
-									setVar(scope,varName,value);
-									event.executeEvent(lastScript, lineNum+1);
-								}
-							});
-						}
-						catch(final Exception e)
-						{
-							return "";
-						}
-					}
-					 */
 				}
 				break;
 			}
 			case 76: // mpchoose
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCCCCr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CCCCCr");
+				script.setFlag(ScriptFlag.SPAWN);
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String var=varify(ctx,tt[2]);
 				final String choices=varify(ctx,tt[3]);
@@ -9775,11 +10179,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 16: // mpset
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCcr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CCcr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				final String arg2=tt[2].toUpperCase().trim();
 				String arg3=varify(ctx,tt[3]);
@@ -9920,7 +10320,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 					if(!found)
 					{
-						logError(ctx.scripted,"MPSET","Syntax","Unknown stat: "+arg2+" for "+newTarget.Name());
+						logError(ctx,"MPSET","Syntax","Unknown stat: "+arg2+" for "+newTarget.Name());
 						break;
 					}
 					if(newTarget instanceof MOB)
@@ -9929,12 +10329,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(newTarget instanceof MOB)
 					{
 						((MOB)newTarget).recoverMaxState();
+						if(arg2.equals("RACE"))
+						{
+							final Race R = ((MOB)newTarget).baseCharStats().getMyRace();
+							R.startRacing((MOB)newTarget, false);
+						}
+						else
 						if(arg2.equals("LEVEL"))
 						{
-							CMLib.leveler().fillOutMOB(((MOB)newTarget),((MOB)newTarget).basePhyStats().level());
+							CMLib.leveler().fillOutMOB(((MOB)newTarget),newTarget.basePhyStats().level());
 							((MOB)newTarget).recoverMaxState();
 							((MOB)newTarget).recoverCharStats();
-							((MOB)newTarget).recoverPhyStats();
+							newTarget.recoverPhyStats();
 							((MOB)newTarget).resetToMaxState();
 						}
 					}
@@ -9944,16 +10350,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 63: // mpargset
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final String arg1=tt[1];
 				final String arg2=tt[2];
 				if((arg1.length()!=2)||(!arg1.startsWith("$")))
 				{
-					logError(ctx.scripted,"MPARGSET","Syntax","Mangled argument var: "+arg1+" for "+ctx.scripted.Name());
+					logError(ctx,"MPARGSET","Syntax","Mangled argument var: "+arg1+" for "+ctx.scripted.Name());
 					break;
 				}
 
@@ -10040,7 +10442,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							ctx.msg=""+O;
 						break;
 					default:
-						logError(ctx.scripted, "MPARGSET", "Syntax", "Invalid argument var: " + arg1 + " for " + ctx.scripted.Name());
+						logError(ctx, "MPARGSET", "Syntax", "Invalid argument var: " + arg1 + " for " + ctx.scripted.Name());
 						break;
 					}
 				}
@@ -10049,11 +10451,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 35: // mpgset
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				final String arg2=tt[2].toUpperCase().trim();
 				String arg3=varify(ctx,tt[3]);
@@ -10215,7 +10613,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					if(!found)
 					{
-						logError(ctx.scripted,"MPGSET","Syntax","Unknown stat: "+arg2+" for "+newTarget.Name());
+						logError(ctx,"MPGSET","Syntax","Unknown stat: "+arg2+" for "+newTarget.Name());
 						break;
 					}
 					else
@@ -10229,10 +10627,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						((MOB)newTarget).recoverMaxState();
 						if(arg2.equals("LEVEL"))
 						{
-							CMLib.leveler().fillOutMOB(((MOB)newTarget),((MOB)newTarget).basePhyStats().level());
+							CMLib.leveler().fillOutMOB(((MOB)newTarget),newTarget.basePhyStats().level());
 							((MOB)newTarget).recoverMaxState();
 							((MOB)newTarget).recoverCharStats();
-							((MOB)newTarget).recoverPhyStats();
+							newTarget.recoverPhyStats();
 							((MOB)newTarget).resetToMaxState();
 						}
 					}
@@ -10242,11 +10640,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 11: // mpexp
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				final String amtStr=varify(ctx,tt[2]).trim();
 				int t=CMath.s_int(amtStr);
@@ -10272,11 +10666,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 86: // mprpexp
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				final String amtStr=varify(ctx,tt[2]).trim();
 				int t=CMath.s_int(amtStr);
@@ -10299,11 +10689,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 77: // mpmoney
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				if(newTarget==null)
 					newTarget=getArgumentItem(tt[1],ctx);
@@ -10342,11 +10728,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 59: // mpquestpoints
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String val=varify(ctx,tt[2]).trim();
 				if(newTarget instanceof MOB)
@@ -10369,30 +10751,26 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(val.startsWith("--")&&(CMath.isNumber(val.substring(2).trim())))
 						((MOB)newTarget).setQuestPoint(((MOB)newTarget).getQuestPoint()-CMath.s_int(val.substring(2).trim()));
 					else
-						logError(ctx.scripted,"QUESTPOINTS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
+						logError(ctx,"QUESTPOINTS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
 				}
 				break;
 			}
 			case 65: // MPQSET
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final String qstr=varify(ctx,tt[1]);
 				final String var=varify(ctx,tt[2]);
 				final PhysicalAgent obj=getArgumentItem(tt[3],ctx);
 				String val=varify(ctx,tt[3]);
 				final Quest Q=getQuest(qstr);
 				if(Q==null)
-					logError(ctx.scripted,"MPQSET","Syntax","Unknown quest "+qstr+" for "+ctx.scripted.Name());
+					logError(ctx,"MPQSET","Syntax","Unknown quest "+qstr+" for "+ctx.scripted.Name());
 				else
 				if(var.equalsIgnoreCase("QUESTOBJ"))
 				{
 					if(obj==null)
-						logError(ctx.scripted,"MPQSET","Syntax","Unknown object "+tt[3]+" for "+ctx.scripted.Name());
+						logError(ctx,"MPQSET","Syntax","Unknown object "+tt[3]+" for "+ctx.scripted.Name());
 					else
 					{
 						obj.basePhyStats().setDisposition(obj.basePhyStats().disposition()|PhyStats.IS_UNSAVABLE);
@@ -10422,11 +10800,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 66: // MPLOG
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CCcr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CCcr");
 				final String type=tt[1];
 				final String head=varify(ctx,tt[2]);
 				final String val=varify(ctx,tt[3]);
@@ -10439,24 +10813,20 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(type.startsWith("D"))
 					Log.debugOut("Script","["+head+"] "+val);
 				else
-					logError(ctx.scripted,"MPLOG","Syntax","Unknown log type "+type+" for "+ctx.scripted.Name());
+					logError(ctx,"MPLOG","Syntax","Unknown log type "+type+" for "+ctx.scripted.Name());
 				break;
 			}
 			case 67: // MPCHANNEL
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				String channel=varify(ctx,tt[1]);
 				final boolean sysmsg=channel.startsWith("!");
 				if(sysmsg)
 					channel=channel.substring(1);
 				final String val=varify(ctx,tt[2]);
 				if(CMLib.channels().getChannelCodeNumber(channel)<0)
-					logError(ctx.scripted,"MPCHANNEL","Syntax","Unknown channel "+channel+" for "+ctx.scripted.Name());
+					logError(ctx,"MPCHANNEL","Syntax","Unknown channel "+channel+" for "+ctx.scripted.Name());
 				else
 					CMLib.commands().postChannel(ctx.monster,channel,val,sysmsg);
 				break;
@@ -10464,14 +10834,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 68: // MPUNLOADSCRIPT
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cc");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cc");
 				String scriptname=varify(ctx,tt[1]);
 				if(!new CMFile(Resources.makeFileResourceName(scriptname),null,CMFile.FLAG_FORCEALLOW).exists())
-					logError(ctx.scripted,"MPUNLOADSCRIPT","Runtime","File does not exist: "+Resources.makeFileResourceName(scriptname));
+					logError(ctx,"MPUNLOADSCRIPT","Runtime","File does not exist: "+Resources.makeFileResourceName(scriptname));
 				else
 				{
 					final ArrayList<String> delThese=new ArrayList<String>();
@@ -10480,7 +10846,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					for(final Iterator<String> k = Resources.findResourceKeys(parmname);k.hasNext();)
 					{
 						final String key=k.next();
-						if(key.startsWith("PARSEDPRG: ")&&(key.toUpperCase().endsWith(parmname)))
+						if(key.startsWith("PARSEDPRG: ")&&(key.toUpperCase().indexOf(parmname)>=0))
 						{
 							delThese.add(key);
 						}
@@ -10494,11 +10860,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 60: // MPTRAINS
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String val=varify(ctx,tt[2]).trim();
 				if(newTarget instanceof MOB)
@@ -10512,18 +10874,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(val.startsWith("--")&&(CMath.isNumber(val.substring(2).trim())))
 						((MOB)newTarget).setTrains(((MOB)newTarget).getTrains()-CMath.s_int(val.substring(2).trim()));
 					else
-						logError(ctx.scripted,"TRAINS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
+						logError(ctx,"TRAINS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
 				}
 				break;
 			}
 			case 61: // mppracs
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String val=varify(ctx,tt[2]).trim();
 				if(newTarget instanceof MOB)
@@ -10537,18 +10895,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(val.startsWith("--")&&(CMath.isNumber(val.substring(2).trim())))
 						((MOB)newTarget).setPractices(((MOB)newTarget).getPractices()-CMath.s_int(val.substring(2).trim()));
 					else
-						logError(ctx.scripted,"PRACS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
+						logError(ctx,"PRACS","Syntax","Bad syntax "+val+" for "+ctx.scripted.Name());
 				}
 				break;
 			}
 			case 5: // mpmload
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String name=varify(ctx,tt[1]);
 				final ArrayList<Environmental> Ms=new ArrayList<Environmental>();
 				MOB m=CMClass.getMOB(name);
@@ -10557,7 +10911,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(lastKnownLocation!=null)
 				{
 					if(Ms.size()==0)
-						findSomethingCalledThis(name,ctx.monster,lastKnownLocation,Ms,true);
+						findSomethingCalledThis(name,ctx,ctx.monster,lastKnownLocation,Ms,true);
 					for(int i=0;i<Ms.size();i++)
 					{
 						if(Ms.get(i) instanceof MOB)
@@ -10595,19 +10949,27 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(addHere!=null)
 				{
 					if(tt==null)
-					{
-						tt=parseBits(script,si,"Cr");
-						if(tt==null)
-							return null;
-					}
+						tt=parseBits(ctx,"Cr");
 					this.lastLoaded = null;
-					String name=varify(ctx,tt[1]);
-					final int containerIndex=name.toUpperCase().indexOf(" INTO ");
+					String name = null;
 					Container container=null;
-					if(containerIndex>=0)
+					final int earlyContIndeX = tt[1].toUpperCase().lastIndexOf(" INTO ");
+					if((earlyContIndeX>0)&&(tt[1].substring(earlyContIndeX+6).indexOf("$")>=0))
+					{
+						final Physical P= this.getArgumentItem(tt[1].substring(earlyContIndeX+6).trim(), ctx);
+						if(P instanceof Container)
+						{
+							name = varify(ctx,tt[1].substring(0,earlyContIndeX).trim());
+							container=(Container)P;
+						}
+					}
+					if (name == null)
+						name=varify(ctx,tt[1]);
+					final int containerIndex=name.toUpperCase().indexOf(" INTO ");
+					if((containerIndex>=0)&&(container == null))
 					{
 						final ArrayList<Environmental> containers=new ArrayList<Environmental>();
-						findSomethingCalledThis(name.substring(containerIndex+6).trim(),ctx.monster,lastKnownLocation,containers,false);
+						findSomethingCalledThis(name.substring(containerIndex+6).trim(),ctx,ctx.monster,lastKnownLocation,containers,false);
 						for(int c=0;c<containers.size();c++)
 						{
 							if((containers.get(c) instanceof Container)
@@ -10631,7 +10993,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						else
 						if(addHere instanceof Room)
 							((Room)addHere).addItem(C, Expire.Monster_EQ);
-						C.putCoinsBack();
+						C.autoBundle();
 					}
 					else
 					if(lastKnownLocation!=null)
@@ -10641,7 +11003,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(m!=null)
 							Is.add(m);
 						else
-							findSomethingCalledThis(name,ctx.monster,lastKnownLocation,Is,false);
+							findSomethingCalledThis(name,ctx,ctx.monster,lastKnownLocation,Is,false);
 						for(int i=0;i<Is.size();i++)
 						{
 							if(Is.get(i) instanceof Item)
@@ -10654,16 +11016,18 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									m.recoverPhyStats();
 									m.setContainer(container);
 									if(container instanceof MOB)
-										((MOB)container.owner()).addItem(m);
+										container.owner().addItem(m);
 									else
 									if(container instanceof Room)
-										((Room)container.owner()).addItem(m,ItemPossessor.Expire.Player_Drop);
+										container.owner().addItem(m,ItemPossessor.Expire.Player_Drop);
 									else
 									if(addHere instanceof MOB)
 										((MOB)addHere).addItem(m);
 									else
 									if(addHere instanceof Room)
 										((Room)addHere).addItem(m, Expire.Monster_EQ);
+									if(CMLib.threads().isSuspended(m, -1))
+										CMLib.threads().resumeTicking(m, -1);
 									lastLoaded=m;
 								}
 							}
@@ -10683,29 +11047,41 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			{
 				final Room putRoom = lastKnownLocation;
 				if(tt==null)
+					tt=parseBits(ctx,"Cr");
+				String name = null;
+				Container container=null;
+				final int earlyContIndeX = tt[1].toUpperCase().lastIndexOf(" INTO ");
+				if((earlyContIndeX>0)&&(tt[1].substring(earlyContIndeX+6).indexOf("$")>=0))
 				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
+					final Physical P= this.getArgumentItem(tt[1].substring(earlyContIndeX+6).trim(), ctx);
+					if(P instanceof Container)
+					{
+						name = varify(ctx,tt[1].substring(0,earlyContIndeX).trim());
+						container=(Container)P;
+					}
 				}
-				String name=varify(ctx,tt[1]);
+				if(name == null)
+					name=varify(ctx,tt[1]);
 				if(putRoom!=null)
 				{
 					final ArrayList<Environmental> Is=new ArrayList<Environmental>();
 					final int containerIndex=name.toUpperCase().indexOf(" INTO ");
-					Container container=null;
-					if(containerIndex>=0)
+					if((containerIndex>=0)&&(container == null))
 					{
 						final ArrayList<Environmental> containers=new ArrayList<Environmental>();
-						findSomethingCalledThis(name.substring(containerIndex+6).trim(),null,putRoom,containers,false);
+						findSomethingCalledThis(name.substring(containerIndex+6).trim(),ctx,null,putRoom,containers,false);
 						for(int c=0;c<containers.size();c++)
 						{
-							if((containers.get(c) instanceof Container)
-							&&(((Container)containers.get(c)).capacity()>0))
+							if(containers.get(c) instanceof Container)
 							{
-								container=(Container)containers.get(c);
-								name=name.substring(0,containerIndex).trim();
-								break;
+								final Container C = (Container)containers.get(c);
+								if((C.owner()==putRoom)
+								&&(C.capacity()>0))
+								{
+									container=(Container)containers.get(c);
+									name=name.substring(0,containerIndex).trim();
+									break;
+								}
 							}
 						}
 					}
@@ -10728,11 +11104,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						}
 						else
 						{
-							findSomethingCalledThis(name,ctx.monster,putRoom,Is,false);
+							findSomethingCalledThis(name,ctx,ctx.monster,putRoom,Is,false);
 							if((container!=null)
 							&&(Is.size()==0))
 							{
-								findSomethingCalledThis(tt[1],ctx.monster,putRoom,Is,false);
+								findSomethingCalledThis(tt[1],ctx,ctx.monster,putRoom,Is,false);
 								if(Is.size()>0)
 									container=null;
 							}
@@ -10754,13 +11130,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								}
 								putRoom.addItem(I,ItemPossessor.Expire.Monster_EQ);
 								I.setContainer(container);
-								if(I instanceof Coins)
-									((Coins)I).putCoinsBack();
-								if(I instanceof RawMaterial)
-									((RawMaterial)I).rebundle();
+								if(I instanceof AutoBundler)
+									((AutoBundler)I).autoBundle();
 								if(!putRoom.isContent(I))
 									putRoom.addItem(I,ItemPossessor.Expire.Monster_EQ);
 								I.setOwner(putRoom);
+								if(CMLib.threads().isSuspended(I, -1))
+									CMLib.threads().resumeTicking(I, -1);
 								lastLoaded=I;
 							}
 						}
@@ -10781,11 +11157,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(addHere!=null)
 				{
 					if(tt==null)
-					{
-						tt=parseBits(script,si,"Cr");
-						if(tt==null)
-							return null;
-					}
+						tt=parseBits(ctx,"Cr");
 					String name=varify(ctx,tt[1]);
 					if(lastKnownLocation!=null)
 					{
@@ -10802,7 +11174,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(I!=null)
 							Is.add(I);
 						else
-							findSomethingCalledThis(name,ctx.monster,lastKnownLocation,Is,false);
+							findSomethingCalledThis(name,ctx,ctx.monster,lastKnownLocation,Is,false);
 						for(int i=0;i<Is.size();i++)
 						{
 							if(Is.get(i) instanceof Item)
@@ -10841,11 +11213,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(addHere!=null)
 				{
 					if(tt==null)
-					{
-						tt=parseBits(script,si,"Cr");
-						if(tt==null)
-							return null;
-					}
+						tt=parseBits(ctx,"Cr");
 					this.lastLoaded = null;
 					String name=varify(ctx,tt[1]);
 					int price=-1;
@@ -10863,12 +11231,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(lastKnownLocation!=null)
 					{
 						if(Ms.size()==0)
-							findSomethingCalledThis(name,ctx.monster,lastKnownLocation,Ms,true);
+							findSomethingCalledThis(name,ctx,ctx.monster,lastKnownLocation,Ms,true);
 						for(int i=0;i<Ms.size();i++)
 						{
 							if(Ms.get(i) instanceof MOB)
 							{
-								m=(MOB)((MOB)Ms.get(i)).copyOf();
+								m=(MOB)Ms.get(i).copyOf();
 								m.text();
 								m.recoverPhyStats();
 								m.recoverCharStats();
@@ -10890,11 +11258,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 42: // mphide
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				if(newTarget!=null)
 				{
@@ -10908,11 +11272,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 58: // mpreset
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String arg=varify(ctx,tt[1]);
 				if(arg.equalsIgnoreCase("area"))
 				{
@@ -10940,7 +11300,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						{
 							final Physical newTarget=getArgumentItem(arg,ctx);
 							if(newTarget == null)
-								logError(ctx.scripted,"MPRESET","Syntax","Unknown location or item: "+arg+" for "+ctx.scripted.Name());
+								logError(ctx,"MPRESET","Syntax","Unknown location or item: "+arg+" for "+ctx.scripted.Name());
 							else
 							if(newTarget instanceof Item)
 							{
@@ -10970,14 +11330,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				{
 					final String rest=CMParms.getPastBitClean(s,1);
 					if(rest.equals("item")||rest.equals("items"))
-						tt=parseBits(script,si,"Ccr");
+						tt=parseBits(ctx,"Ccr");
 					else
 					if(rest.equals("mob")||rest.equals("mobs"))
-						tt=parseBits(script,si,"Ccr");
+						tt=parseBits(ctx,"Ccr");
 					else
-						tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
+						tt=parseBits(ctx,"Cr");
 				}
 				final String next=varify(ctx,tt[1]);
 				String rest="";
@@ -11016,7 +11374,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								CMLib.threads().rejuv(e.nextElement(),tickID);
 						}
 						else
-							logError(ctx.scripted,"MPREJUV","Syntax","Unknown location: "+next+" for "+ctx.scripted.Name());
+							logError(ctx,"MPREJUV","Syntax","Unknown location: "+next+" for "+ctx.scripted.Name());
 					}
 				}
 				break;
@@ -11024,11 +11382,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 56: // mpstop
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final List<MOB> V=new ArrayList<MOB>();
 				final String who=tt[1];
 				if(who.equalsIgnoreCase("all"))
@@ -11068,11 +11422,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 43: // mpunhide
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget!=null)&&(CMath.bset(newTarget.basePhyStats().disposition(),PhyStats.IS_NOT_SEEN)))
 				{
@@ -11086,11 +11436,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 44: // mpopen
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget instanceof Exit)&&(((Exit)newTarget).hasADoor()))
 				{
@@ -11112,11 +11458,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 45: // mpclose
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget instanceof Exit)
 				&&(((Exit)newTarget).hasADoor())
@@ -11142,11 +11484,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 46: // mplock
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget instanceof Exit)
 				&&(((Exit)newTarget).hasALock()))
@@ -11170,11 +11508,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 47: // mpunlock
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget instanceof Exit)
 				&&(((Exit)newTarget).isLocked()))
@@ -11197,44 +11531,33 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 			case 48: // return
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				tickStatus=Tickable.STATUS_END;
 				return varify(ctx,tt[1]);
 			case 87: // mea
 			case 7: // mpechoat
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccp");
 				String parm=tt[1];
-				final Environmental newTarget=getArgumentMOB(parm,ctx);
-				final Room lastR=lastKnownLocation;
-				if((newTarget instanceof MOB)
-				&&(lastR!=null))
+				int msgType = CMMsg.MSG_OK_ACTION;
+				String str = varify(ctx,tt[2]);
+				if(str.startsWith("NOSOUND "))
 				{
-					if(newTarget==ctx.monster)
-						lastR.showSource(ctx.monster,null,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
-					else
-						lastR.show(ctx.monster,newTarget,null,CMMsg.MSG_OK_ACTION,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]),CMMsg.NO_EFFECT,null);
+					msgType = CMMsg.MSG_OK_VISUAL;
+					str=str.substring(8);
 				}
-				else
+				Room lastR = lastKnownLocation;
 				if((parm.equalsIgnoreCase("world"))
 				&&(lastR!=null))
 				{
 					if(lastR.numInhabitants()==0)
-						lastR.showSource(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+						lastR.showSource(ctx.monster,null,msgType,str);
 					for(final Enumeration<Room> e=CMLib.map().rooms();e.hasMoreElements();)
 					{
 						final Room R=e.nextElement();
 						if(R.numInhabitants()>0)
-							R.showOthers(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+							R.showOthers(ctx.monster,null,msgType,str);
 					}
 				}
 				else
@@ -11242,34 +11565,48 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				&&(lastR!=null))
 				{
 					if(lastR.numInhabitants()==0)
-						lastR.showSource(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+						lastR.showSource(ctx.monster,null,msgType,str);
 					for(final Enumeration<Room> e=lastR.getArea().getProperMap();e.hasMoreElements();)
 					{
 						final Room R=e.nextElement();
 						if(R.numInhabitants()>0)
-							R.showOthers(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+							R.showOthers(ctx.monster,null,msgType,str);
 					}
 				}
 				else
 				{
-					parm = this.varify(ctx, parm);
-					if(parm.trim().length()>0)
+					final Environmental newTarget = getArgumentMOB(parm,ctx);
+					lastR=CMLib.map().roomLocation(newTarget);
+					if((newTarget instanceof MOB)
+					&&(lastR!=null))
 					{
-						Room R = CMLib.map().getRoom(parm);
-						if(R!=null)
-							R.show(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+						if(newTarget==ctx.monster)
+							lastR.showSource(ctx.monster,null,null,msgType,str);
 						else
+							lastR.show(ctx.monster,newTarget,null,msgType,null,msgType,str,CMMsg.NO_EFFECT,null);
+					}
+					else
+					{
+						parm = this.varify(ctx, parm);
+						if(parm.trim().length()>0)
 						{
-							final Area A = CMLib.map().findArea(parm);
-							if(A != null)
+							Room R = CMLib.map().getRoom(parm);
+							if(R!=null)
+								R.show(ctx.monster,null,msgType,str);
+							else
 							{
-								if((lastR.numInhabitants()==0)||(!A.inMyMetroArea(lastR.getArea())))
-									lastR.showSource(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
-								for(final Enumeration<Room> e=A.getMetroMap();e.hasMoreElements();)
+								final Area A = CMLib.map().findArea(parm);
+								if(A != null)
 								{
-									R=e.nextElement();
-									if(R.numInhabitants()>0)
-										R.showOthers(ctx.monster,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+									if((lastR!=null)
+									&&((lastR.numInhabitants()==0)||(!A.inMyMetroArea(lastR.getArea()))))
+										lastR.showSource(ctx.monster,null,msgType,str);
+									for(final Enumeration<Room> e=A.getMetroMap();e.hasMoreElements();)
+									{
+										R=e.nextElement();
+										if(R.numInhabitants()>0)
+											R.showOthers(ctx.monster,null,msgType,str);
+									}
 								}
 							}
 						}
@@ -11281,32 +11618,33 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 8: // mpechoaround
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccp");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
-				final Room lastR=lastKnownLocation;
+				final Room lastR=CMLib.map().roomLocation(newTarget);
 				if((newTarget!=null)&&(newTarget instanceof MOB)&&(lastR!=null))
-					lastR.showOthers((MOB)newTarget,null,CMMsg.MSG_OK_ACTION,varify(ctx,tt[2]));
+				{
+					int msgType = CMMsg.MSG_OK_ACTION;
+					String str = varify(ctx,tt[2]);
+					if(str.startsWith("NOSOUND "))
+					{
+						msgType = CMMsg.MSG_OK_VISUAL;
+						str=str.substring(8);
+					}
+					lastR.showOthers((MOB)newTarget,null,msgType,str);
+				}
 				break;
 			}
 			case 9: // mpcast
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final String cast=varify(ctx,tt[1]);
 				final Physical newTarget=getArgumentItem(tt[2],ctx);
 				Ability A=null;
 				if(cast!=null)
 					A=findAbility(cast);
 				if((A==null)||(cast==null)||(cast.length()==0))
-					logError(ctx.scripted,"MPCAST","RunTime",cast+" is not a valid ability name.");
+					logError(ctx,"MPCAST","RunTime",cast+" is not a valid ability name.");
 				else
 				if((newTarget!=null)||(tt[2].length()==0))
 				{
@@ -11321,11 +11659,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 89: // mpcastext
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final String cast=varify(ctx,tt[1]);
 				final Physical newTarget=getArgumentItem(tt[2],ctx);
 				final String args=varify(ctx,tt[3]);
@@ -11333,9 +11667,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(cast!=null)
 					A=findAbility(cast);
 				if((A==null)||(cast==null)||(cast.length()==0))
-					logError(ctx.scripted,"MPCASTEXT","RunTime",cast+" is not a valid ability name.");
+					logError(ctx,"MPCASTEXT","RunTime",cast+" is not a valid ability name.");
 				else
-				if(newTarget!=null)
+				if((newTarget!=null)||(tt[2].length()==0))
 				{
 					A.setProficiency(100);
 					final List<String> commands = CMParms.parse(args);
@@ -11349,11 +11683,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 30: // mpaffect
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccp");
 				final String cast=varify(ctx,tt[1]);
 				final Physical newTarget=getArgumentItem(tt[2],ctx);
 				String m2=varify(ctx,tt[3]);
@@ -11369,7 +11699,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 				}
 				if((A==null)||(cast==null)||(cast.length()==0))
-					logError(ctx.scripted,"MPAFFECT","RunTime",cast+" is not a valid ability name.");
+					logError(ctx,"MPAFFECT","RunTime",cast+" is not a valid ability name.");
 				else
 				if(newTarget!=null)
 				{
@@ -11422,7 +11752,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if((ctx.monster != ctx.scripted)
 						&&(ctx.monster!=null))
 							ctx.monster.resetToMaxState();
-						A.invoke(ctx.monster,CMParms.parse(m2),newTarget,true,0);
+						final MOB casterM = ctx.monster;
+						final MOB factoryM = null; // maybe needed in the future
+						try
+						{
+							A.invoke(casterM,CMParms.parse(m2),newTarget,true,0);
+						}
+						finally
+						{
+							if(factoryM != null)
+								factoryM.destroy();
+						}
 						if(ticks > 0)
 						{
 							final Ability afA = newTarget.fetchEffect(A.ID());
@@ -11436,18 +11776,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 80: // mpspeak
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final String language=varify(ctx,tt[2]);
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				final Ability A=getAbility(language);
 				if((A instanceof Language)&&(newTarget instanceof MOB))
 				{
-					((Language)A).setProficiency(100);
-					((Language)A).autoInvocation((MOB)newTarget, false);
+					A.setProficiency(100);
+					A.autoInvocation((MOB)newTarget, false);
 					final Ability langA=((MOB)newTarget).fetchEffect(A.ID());
 					if(langA!=null)
 					{
@@ -11463,11 +11799,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 81: // mpsetclan
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final PhysicalAgent newTarget=getArgumentMOB(tt[1],ctx);
 				final String clan=varify(ctx,tt[2]);
 				final String roleStr=varify(ctx,tt[3]);
@@ -11498,11 +11830,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 31: // mpbehave
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccp");
 				String cast=varify(ctx,tt[1]);
 				final PhysicalAgent newTarget=getArgumentItem(tt[2],ctx);
 				final String m2=varify(ctx,tt[3]);
@@ -11533,17 +11861,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 72: // mpscript
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccp");
 				final PhysicalAgent newTarget=getArgumentItem(tt[1],ctx);
 				String m2=varify(ctx,tt[2]);
 				boolean proceed=true;
 				boolean savable=false;
 				boolean execute=false;
 				boolean delete=false;
+				boolean statica = false;
 				String scope=getVarScope();
 				while(proceed)
 				{
@@ -11552,6 +11877,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						savable=true;
 						m2=m2.substring(8).trim();
+						proceed=true;
+					}
+					else
+					if(m2.toUpperCase().startsWith("STATIC "))
+					{
+						statica=true;
+						m2=m2.substring(7).trim();
 						proceed=true;
 					}
 					else
@@ -11577,23 +11909,36 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						m2=m2.substring(6).trim();
 					}
 					else
-					if(m2.toUpperCase().startsWith("INDIVIDUAL ")||m2.equals("*"))
+					if(m2.toUpperCase().startsWith("INDIVIDUAL "))
 					{
 						scope="*";
 						proceed=true;
 						m2=m2.substring(10).trim();
+					}
+					else
+					if(m2.startsWith("* "))
+					{
+						scope="*";
+						proceed=true;
+						m2=m2.substring(2).trim();
 					}
 				}
 				if((newTarget!=null)&&(m2.length()>0))
 				{
 					if(delete && (!execute))
 					{
+						String m3 = m2.trim();
+						if(m3.equals("*"))
+							m3 = getScript().trim();
+						final ScriptingEngine B = (ScriptingEngine)newTarget.fetchBehavior("Scriptable");
+						if((B != null) && (B.getScript().trim().equals(m3)))
+							newTarget.delBehavior((Behavior)B);
 						for(final Enumeration<ScriptingEngine> s1= newTarget.scripts(); s1.hasMoreElements();)
 						{
 							final ScriptingEngine S=s1.nextElement();
-							if(S.getScript().trim().equalsIgnoreCase(m2.trim()))
+							if(S.getScript().trim().equalsIgnoreCase(m3))
 							{
-								Log.sysOut("Scripting",newTarget.Name()+" was DE-MPSCRIPTED: "+defaultQuestName);
+								//Log.sysOut("Scripting",newTarget.Name()+" was DE-MPSCRIPTED: "+defaultQuestName);
 								newTarget.delScript(S);
 								break;
 							}
@@ -11601,12 +11946,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					else
 					{
-						if((newTarget instanceof MOB)&&(!((MOB)newTarget).isMonster()))
-							Log.sysOut("Scripting",newTarget.Name()+" was MPSCRIPTED: "+defaultQuestName);
+						//if((newTarget instanceof MOB)&&(!((MOB)newTarget).isMonster()))
+						//	Log.sysOut("Scripting",newTarget.Name()+" was MPSCRIPTED: "+defaultQuestName);
 						final ScriptingEngine S=(ScriptingEngine)CMClass.getCommon("DefaultScriptingEngine");
 						S.setSavable(savable);
 						S.setVarScope(scope);
-						S.setScript(m2);
+						if(m2.trim().equals("*"))
+							S.setScript(getScript());
+						else
+						{
+							if(statica)
+								m2=this.parseLoads(newTarget, m2, 0, null, null);
+							S.setScript(m2);
+						}
 						if((this.questCacheObj!=null)
 						&&(defaultQuest()==this.questCacheObj))
 							S.registerDefaultQuest(defaultQuest());
@@ -11619,6 +11971,21 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							S.tick(newTarget,Tickable.TICKID_MOB);
 							for(int i=0;i<5;i++)
 								S.dequeResponses(null);
+							{
+								try
+								{
+									final Method M = S.getClass().getDeclaredMethod("getScripts", Environmental.class);
+									@SuppressWarnings("unchecked")
+									final List<SubScript> scripts = (List<SubScript>) M.invoke(S, newTarget);
+									for(final SubScript scr : scripts)
+										if(scr.isFlagSet(ScriptFlag.SPAWN))
+											script.setFlag(ScriptFlag.SPAWN);
+								}
+								catch(final Exception e)
+								{
+									Log.errOut(e);
+								}
+							}
 						}
 						if(delete)
 							newTarget.delScript(S);
@@ -11629,11 +11996,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 32: // mpunbehave
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				String cast=varify(ctx,tt[1]);
 				final PhysicalAgent newTarget=getArgumentItem(tt[2],ctx);
 				if((newTarget!=null)&&(cast!=null))
@@ -11652,11 +12015,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 33: // mptattoo
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				String tattooName=varify(ctx,tt[2]);
 				if((newTarget!=null)&&(tattooName.length()>0)&&(newTarget instanceof MOB))
@@ -11681,11 +12040,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 83: // mpacctattoo
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				String tattooName=varify(ctx,tt[2]);
 				if((newTarget!=null)
@@ -11714,11 +12069,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 92: // mpput
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Physical newTarget=getArgumentItem(tt[1],ctx);
 				if(newTarget!=null)
 				{
@@ -11741,10 +12092,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									if(((Container) newContainer).owner() != ((Item)newTarget).owner())
 									{
 										if(((Container) newContainer).owner() instanceof Room)
-											((Room)((Container) newContainer).owner()).moveItemTo((Item)newTarget);
+											((Container) newContainer).owner().moveItemTo((Item)newTarget);
 										else
 										if(((Container) newContainer).owner() instanceof MOB)
-											((MOB)((Container) newContainer).owner()).moveItemTo((Item)newTarget);
+											((Container) newContainer).owner().moveItemTo((Item)newTarget);
 
 									}
 									((Item)newTarget).setContainer((Container)newContainer);
@@ -11773,11 +12124,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 55: // mpnotrigger
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final String trigger=varify(ctx,tt[1]);
 				final String time=varify(ctx,tt[2]);
 				int triggerCode=-1;
@@ -11787,10 +12134,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						triggerCode=i+1;
 				}
 				if(triggerCode<=0)
-					logError(ctx.scripted,"MPNOTRIGGER","RunTime",trigger+" is not a valid trigger name.");
+					logError(ctx,"MPNOTRIGGER","RunTime",trigger+" is not a valid trigger name.");
 				else
 				if(!CMath.isInteger(time.trim()))
-					logError(ctx.scripted,"MPNOTRIGGER","RunTime",time+" is not a valid milisecond time.");
+					logError(ctx,"MPNOTRIGGER","RunTime",time+" is not a valid milisecond time.");
 				else
 				{
 					noTrigger.remove(Integer.valueOf(triggerCode));
@@ -11815,66 +12162,73 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 54: // mpfaction
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				final String faction=varify(ctx,tt[2]);
 				String range=varify(ctx,tt[3]).trim();
-				final Faction F=CMLib.factions().getFaction(faction);
-				if((newTarget!=null)&&(F!=null)&&(newTarget instanceof MOB))
+				if(newTarget instanceof MOB)
 				{
-					final MOB themob=(MOB)newTarget;
-					int curFaction = themob.fetchFaction(F.factionID());
-					if((curFaction == Integer.MAX_VALUE)||(curFaction == Integer.MIN_VALUE))
-						curFaction = F.findDefault(themob);
-					if((range.startsWith("--"))&&(CMath.isInteger(range.substring(2).trim())))
+					Faction F=CMLib.factions().getFaction(faction);
+					if(F == null)
 					{
-						final int amt=CMath.s_int(range.substring(2).trim());
-						if(amt < 0)
-							themob.tell(L("You gain @x1 faction with @x2.",""+(-amt),F.name()));
+						F=CMLib.factions().getFactionByName(faction);
+						if(F != null)
+							tt[2]=F.factionID();
 						else
-							themob.tell(L("You lose @x1 faction with @x2.",""+amt,F.name()));
-						range=""+(curFaction-amt);
+							logError(ctx,"MPFACTION","RunTime","Faction '"+faction+"' is unknown.");
 					}
-					else
-					if((range.startsWith("+"))&&(CMath.isInteger(range.substring(1).trim())))
+					if(F!=null)
 					{
-						final int amt=CMath.s_int(range.substring(1).trim());
-						if(amt < 0)
-							themob.tell(L("You lose @x1 faction with @x2.",""+(-amt),F.name()));
-						else
-							themob.tell(L("You gain @x1 faction with @x2.",""+amt,F.name()));
-						range=""+(curFaction+amt);
-					}
-					else
-					if(CMath.isInteger(range))
-						themob.tell(L("Your faction with @x1 is now @x2.",F.name(),""+CMath.s_int(range.trim())));
-
-					if(CMath.isInteger(range))
-						themob.addFaction(F.factionID(),CMath.s_int(range.trim()));
-					else
-					{
-						Faction.FRange FR=null;
-						final Enumeration<Faction.FRange> e=CMLib.factions().getRanges(CMLib.factions().getAlignmentID());
-						if(e!=null)
-						for(;e.hasMoreElements();)
+						final MOB themob=(MOB)newTarget;
+						int curFaction = themob.fetchFaction(F.factionID());
+						if((curFaction == Integer.MAX_VALUE)||(curFaction == Integer.MIN_VALUE))
+							curFaction = F.findDefault(themob);
+						if((range.startsWith("--"))&&(CMath.isInteger(range.substring(2).trim())))
 						{
-							final Faction.FRange FR2=e.nextElement();
-							if(FR2.name().equalsIgnoreCase(range))
-							{
-								FR = FR2;
-								break;
-							}
+							final int amt=CMath.s_int(range.substring(2).trim());
+							if(amt < 0)
+								themob.tell(L("You gain @x1 faction with @x2.",""+(-amt),F.name()));
+							else
+								themob.tell(L("You lose @x1 faction with @x2.",""+amt,F.name()));
+							range=""+(curFaction-amt);
 						}
-						if(FR==null)
-							logError(ctx.scripted,"MPFACTION","RunTime",range+" is not a valid range for "+F.name()+".");
+						else
+						if((range.startsWith("+"))&&(CMath.isInteger(range.substring(1).trim())))
+						{
+							final int amt=CMath.s_int(range.substring(1).trim());
+							if(amt < 0)
+								themob.tell(L("You lose @x1 faction with @x2.",""+(-amt),F.name()));
+							else
+								themob.tell(L("You gain @x1 faction with @x2.",""+amt,F.name()));
+							range=""+(curFaction+amt);
+						}
+						else
+						if(CMath.isInteger(range))
+							themob.tell(L("Your faction with @x1 is now @x2.",F.name(),""+CMath.s_int(range.trim())));
+
+						if(CMath.isInteger(range))
+							themob.addFaction(F.factionID(),CMath.s_int(range.trim()));
 						else
 						{
-							themob.tell(L("Your faction with @x1 is now @x2.",F.name(),FR.name()));
-							themob.addFaction(F.factionID(),FR.low()+((FR.high()-FR.low())/2));
+							Faction.FRange FR=null;
+							final Enumeration<Faction.FRange> e=CMLib.factions().getRanges(CMLib.factions().getAlignmentID());
+							if(e!=null)
+							for(;e.hasMoreElements();)
+							{
+								final Faction.FRange FR2=e.nextElement();
+								if(FR2.name().equalsIgnoreCase(range))
+								{
+									FR = FR2;
+									break;
+								}
+							}
+							if(FR==null)
+								logError(ctx,"MPFACTION","RunTime",range+" is not a valid range for "+F.name()+".");
+							else
+							{
+								themob.tell(L("Your faction with @x1 is now @x2.",F.name(),FR.name()));
+								themob.addFaction(F.factionID(),FR.low()+((FR.high()-FR.low())/2));
+							}
 						}
 					}
 				}
@@ -11883,11 +12237,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 49: // mptitle
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				String titleStr=varify(ctx, tt[2]);
 				if((newTarget!=null)&&(titleStr.length()>0)&&(newTarget instanceof MOB))
@@ -11913,11 +12263,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 10: // mpkill
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				if((newTarget!=null)
 				&&(newTarget instanceof MOB)
@@ -11928,11 +12274,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 98: // mphit
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				if((newTarget!=null)
 				&&(newTarget instanceof MOB)
@@ -11954,11 +12296,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 51: // mpsetclandata
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				String clanID=null;
 				if((newTarget!=null)&&(newTarget instanceof MOB))
@@ -11977,7 +12315,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(C!=null)
 				{
 					if(!C.isStat(clanvar))
-						logError(ctx.scripted,"MPSETCLANDATA","RunTime",clanvar+" is not a valid clan variable.");
+						logError(ctx,"MPSETCLANDATA","RunTime",clanvar+" is not a valid clan variable.");
 					else
 					{
 						C.setStat(clanvar,clanval.trim());
@@ -11990,11 +12328,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 52: // mpplayerclass
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				if((newTarget!=null)&&(newTarget instanceof MOB))
 				{
@@ -12023,14 +12357,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						final String s2=CMParms.getCleanBit(s,1).toLowerCase();
 						if(s2.equals("room"))
-							tt=parseBits(script,si,"Ccr");
+							tt=parseBits(ctx,"Ccr");
 						else
 						if(s2.equals("my"))
-							tt=parseBits(script,si,"Ccr");
+							tt=parseBits(ctx,"Ccr");
 						else
-							tt=parseBits(script,si,"Cr");
-						if(tt==null)
-							return null;
+							tt=parseBits(ctx,"Cr");
 					}
 					String s2=tt[1];
 					if(s2.equalsIgnoreCase("room"))
@@ -12074,19 +12406,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if(((MOB)E).getStartRoom()!=null)
 									((MOB)E).getStartRoom().bringMobHere((MOB)E,false);
 								if(((MOB)E).session() != null)
-									((MOB)E).session().stopSession(false,false,false);
+									((MOB)E).session().stopSession(true,false,false, false);
 							}
 							else
 							if(((MOB)E).getStartRoom()!=null)
 								((MOB)E).killMeDead(false);
 							else
-								((MOB)E).destroy();
+								E.destroy();
 						}
 						else
 						if(E instanceof Item)
 						{
 							final ItemPossessor oE=((Item)E).owner();
-							((Item)E).destroy();
+							E.destroy();
 							if(oE!=null)
 								oE.recoverPhyStats();
 						}
@@ -12098,11 +12430,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 14: // mpgoto
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String roomID=tt[1].trim();
 				if((roomID.length()>0)&&(lastKnownLocation!=null))
 				{
@@ -12135,11 +12463,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				if(lastKnownLocation!=null)
 				{
 					if(tt==null)
-					{
-						tt=parseBits(script,si,"Ccp");
-						if(tt==null)
-							return null;
-					}
+						tt=parseBits(ctx,"Ccp");
 					final Room lastPlace=lastKnownLocation;
 					final String roomName=tt[1];
 					if(roomName.length()>0)
@@ -12152,16 +12476,16 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							goHere=getRoom(varify(ctx,roomName),lastKnownLocation);
 						if(goHere!=null)
 						{
-							final SubScript subScript=new SubScriptImpl();
+							final SubScript subScript=new SubScriptImpl(script);
 							subScript.add(new ScriptLn("",null,null));
 							subScript.add(new ScriptLn(doWhat,null,null));
 							if(goHere == lastPlace)
-								execute(ctx,subScript);
+								execute(ctx.push(subScript));
 							else
 							{
 								goHere.bringMobHere(ctx.monster,true);
 								lastKnownLocation=goHere;
-								execute(ctx,subScript);
+								execute(ctx.push(subScript));
 								lastKnownLocation=lastPlace;
 								lastPlace.bringMobHere(ctx.monster,true);
 								if(!(ctx.scripted instanceof MOB))
@@ -12177,11 +12501,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 17: // mptransfer
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				String mobName=tt[1];
 				String roomName=tt[2].trim();
 				Room newRoom=null;
@@ -12324,11 +12644,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 25: // mpbeacon
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final String roomName=tt[1];
 				Room newRoom=null;
 				if((roomName.length()>0)&&(lastKnownLocation!=null))
@@ -12339,7 +12655,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if(newRoom==null)
 						newRoom=getRoom(varify(ctx,roomName),lastKnownLocation);
 					if(newRoom == null)
-						logError(ctx.scripted,"MPBEACON","RunTime",tt[1]+" is not a room.");
+						logError(ctx,"MPBEACON","RunTime",tt[1]+" is not a room.");
 					else
 					if(lastKnownLocation!=null)
 					{
@@ -12372,41 +12688,37 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 18: // mpforce
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccp");
-					if(tt==null)
-						return null;
-				}
-				final PhysicalAgent newTarget=getArgumentMOB(tt[1],ctx);
+					tt=parseBits(ctx,"Ccp");
+				final PhysicalAgent newTarget;
+				if(tt[1].equalsIgnoreCase("$GOD"))
+					newTarget=CMLib.map().deity();
+				else
+					newTarget=getArgumentMOB(tt[1],ctx);
 				final String force=varify(ctx,tt[2]).trim();
 				if(newTarget!=null)
 				{
-					final SubScript vscript=new SubScriptImpl();
+					final SubScript vscript=new SubScriptImpl(script);
 					vscript.add(new ScriptLn("FUNCTION_PROG MPFORCE_"+System.currentTimeMillis()+Math.random(),null,null));
 					vscript.add(new ScriptLn(force,null,null));
 					// this can not be permanently parsed because it is variable
-					final MPContext ctx2 = ctx.copyOf();
+					final MPContext ctx2 = ctx.push(vscript);
 					ctx2.monster = getMakeMOB(newTarget);
 					ctx2.scripted = ctx2.monster;
-					execute(ctx2, vscript);
+					execute(ctx2);
 				}
 				break;
 			}
 			case 79: // mppossess
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final PhysicalAgent newSource=getArgumentMOB(tt[1],ctx);
 				final PhysicalAgent newTarget=getArgumentMOB(tt[2],ctx);
 				if((!(newSource instanceof MOB))||(((MOB)newSource).isMonster()))
-					logError(ctx.scripted,"MPPOSSESS","RunTime",tt[1]+" is not a player.");
+					logError(ctx,"MPPOSSESS","RunTime",tt[1]+" is not a player.");
 				else
 				if((!(newTarget instanceof MOB))||(!((MOB)newTarget).isMonster())||CMSecurity.isASysOp((MOB)newTarget))
-					logError(ctx.scripted,"MPPOSSESS","RunTime",tt[2]+" is not a mob.");
+					logError(ctx,"MPPOSSESS","RunTime",tt[2]+" is not a mob.");
 				else
 				{
 					final MOB mobM=(MOB)newSource;
@@ -12422,11 +12734,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 20: // mpsetvar
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				String which=tt[1];
 				final Environmental E=getArgumentItem(which,ctx);
 				final String arg2=varify(ctx,tt[2]);
@@ -12449,14 +12757,54 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 				break;
 			}
+			case 101: // mpllm
+			{
+				if(tt==null)
+					tt=parseBits(ctx,"Cccr");
+				script.setFlag(ScriptFlag.SPAWN);
+				String which=tt[1];
+				final Environmental E=getArgumentItem(which,ctx);
+				final String arg2=varify(ctx,tt[2]);
+				String arg3=varify(ctx,tt[3]);
+				if(!which.equals("*"))
+				{
+					if(E==null)
+						which=varify(ctx,which);
+					else
+					if(E instanceof Room)
+						which=CMLib.map().getExtendedRoomID((Room)E);
+					else
+						which=E.Name();
+				}
+				if((which.length()>0)&&(arg2.length()>0))
+				{
+					if(this.llmSession == null)
+					{
+						int maxMsgs = 5;
+						String prompt = arg3;
+						if(this.miscArgVars.containsKey("LLMMAXMSGS"))
+							maxMsgs = CMath.s_int(this.miscArgVars.get("LLMMAXMSGS"));
+						if(this.miscArgVars.containsKey("LLMPROMPT"))
+							prompt = this.miscArgVars.get("LLMPROMPT").toString();
+						else
+							arg3="";
+						final String[] categories = new String[] { ProtocolLibrary.LLMCat.MOBPROG.name() };
+						this.llmSession = CMLib.protocol().createLLMSession(categories, prompt, Integer.valueOf(maxMsgs));
+					}
+					if(this.llmSession == null)
+						logError(ctx,"MPLLM","RunTime","Could not create LLM Session.");
+					else
+					if(arg3.length()>0)
+						setVar(which,arg2,llmSession.chat(arg3));
+					else
+						setVar(which,arg2,arg3);
+				}
+				break;
+			}
 			case 36: // mpsavevar
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CcR");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CcR");
 				String which=tt[1];
 				String arg2=tt[2];
 				final Environmental E=getArgumentItem(which,ctx);
@@ -12485,9 +12833,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								val="";
 						}
 						if(val.length()>0)
-							db.DBReCreatePlayerData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2,val);
+							db.DBReCreateAreaData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2,val);
 						else
-							db.DBDeletePlayerData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2);
+							db.DBDeleteAreaData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2);
 					}
 				}
 				break;
@@ -12495,17 +12843,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 39: // mploadvar
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"CcR");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"CcR");
 				String which=tt[1];
 				final String arg2=tt[2];
 				final Environmental E=getArgumentItem(which,ctx);
 				if(arg2.length()>0)
 				{
-					List<PlayerData> V=null;
+					List<PAData> V=null;
 					which=getVarHost(E,which,ctx);
 					DatabaseEngine db= CMLib.database();
 					if((E instanceof MOB) && ((MOB)E).isPlayer())
@@ -12515,13 +12859,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							db = CMLib.get(threadId)._database();
 					}
 					if(arg2.equals("*"))
-						V=db.DBReadPlayerData(which,"SCRIPTABLEVARS");
+						V=db.DBReadAreaData(which,"SCRIPTABLEVARS");
 					else
-						V=db.DBReadPlayerData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2);
+						V=db.DBReadAreaData(which,"SCRIPTABLEVARS",which.toUpperCase()+"_SCRIPTABLEVARS_"+arg2);
 					if((V!=null)&&(V.size()>0))
 					for(int v=0;v<V.size();v++)
 					{
-						final DatabaseEngine.PlayerData VAR=V.get(v);
+						final DatabaseEngine.PAData VAR=V.get(v);
 						String varName=VAR.key();
 						if(varName.startsWith(which.toUpperCase()+"_SCRIPTABLEVARS_"))
 							varName=varName.substring((which+"_SCRIPTABLEVARS_").length());
@@ -12535,11 +12879,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 40: // MPM2I2M
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final String arg1=tt[1];
 				final Environmental E=getArgumentItem(arg1,ctx);
 				if(E instanceof MOB)
@@ -12549,15 +12889,15 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final CagedAnimal caged=(CagedAnimal)CMClass.getItem("GenCaged");
 					if(caged!=null)
 					{
-						((Item)caged).basePhyStats().setAbility(1);
-						((Item)caged).recoverPhyStats();
+						caged.basePhyStats().setAbility(1);
+						caged.recoverPhyStats();
 					}
 					if((caged!=null)&&caged.cageMe((MOB)E)&&(lastKnownLocation!=null))
 					{
 						if((arg2.length()>0)&&(!arg2.equalsIgnoreCase(tt[1])))
-							((Item)caged).setName(arg2);
+							caged.setName(arg2);
 						if((arg3.length()>0)&&(!arg3.equalsIgnoreCase(tt[1])))
-							((Item)caged).setDisplayText(arg3);
+							caged.setDisplayText(arg3);
 						lastKnownLocation.addItem(caged,ItemPossessor.Expire.Player_Drop);
 						((MOB)E).killMeDead(false);
 					}
@@ -12569,21 +12909,17 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					if((M!=null)&&(lastKnownLocation!=null))
 					{
 						M.bringToLife(lastKnownLocation,true);
-						((Item)E).destroy();
+						E.destroy();
 					}
 				}
 				else
-					logError(ctx.scripted,"MPM2I2M","RunTime",arg1+" is not a mob or a caged item.");
+					logError(ctx,"MPM2I2M","RunTime",arg1+" is not a mob or a caged item.");
 				break;
 			}
 			case 28: // mpdamage
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String arg2=varify(ctx,tt[2]);
 				final String arg3=varify(ctx,tt[3]);
@@ -12614,9 +12950,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								kill=true;
 							else
 							{
-								for(int i4=0;i4<CharStats.DEFAULT_STAT_MSG_MAP.length;i4++)
+								for(int i4=0;i4<CharStats.CODES.CMMSGMAP().length;i4++)
 								{
-									final int code4=CharStats.DEFAULT_STAT_MSG_MAP[i4];
+									final int code4=CharStats.CODES.CMMSGMAP()[i4];
 									if((code4>0)&&(CMMsg.TYPE_DESCS[code4&CMMsg.MINOR_MASK].equals(s4)))
 									{
 										damageType=code4;
@@ -12679,11 +13015,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 78: // mpheal
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final Environmental newTarget=getArgumentItem(tt[1],ctx);
 				final String arg2=varify(ctx,tt[2]);
 				final String arg3=varify(ctx,tt[3]);
@@ -12729,25 +13061,21 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 90: // mplink
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final String dirWord=varify(ctx,tt[1]);
 				final int dir=CMLib.directions().getGoodDirectionCode(dirWord);
 				if(dir < 0)
-					logError(ctx.scripted,"MPLINK","RunTime",dirWord+" is not a valid direction.");
+					logError(ctx,"MPLINK","RunTime",dirWord+" is not a valid direction.");
 				else
 				{
 					final String roomID = varify(ctx,tt[2]);
 					final Room startR=(homeKnownLocation!=null)?homeKnownLocation:CMLib.map().getStartRoom(ctx.scripted);
 					final Room R=this.getRoom(roomID, lastKnownLocation);
 					if((R==null)||(lastKnownLocation==null)||(R.getArea()!=lastKnownLocation.getArea()))
-						logError(ctx.scripted,"MPLINK","RunTime",roomID+" is not a target room.");
+						logError(ctx,"MPLINK","RunTime",roomID+" is not a target room.");
 					else
 					if((startR!=null)&&(startR.getArea()!=lastKnownLocation.getArea()))
-						logError(ctx.scripted,"MPLINK","RunTime","mplink from "+roomID+" is an illegal source room.");
+						logError(ctx,"MPLINK","RunTime","mplink from "+roomID+" is an illegal source room.");
 					else
 					{
 						String exitID=varify(ctx,tt[3]);
@@ -12760,7 +13088,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						}
 						final Exit E=CMClass.getExit(exitID);
 						if(E==null)
-							logError(ctx.scripted,"MPLINK","RunTime",exitID+" is not a exit class.");
+							logError(ctx,"MPLINK","RunTime",exitID+" is not a exit class.");
 						else
 						if((lastKnownLocation.rawDoors()[dir]==null)
 						&&(lastKnownLocation.getRawExit(dir)==null))
@@ -12780,24 +13108,20 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 91: // mpunlink
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String dirWord=varify(ctx,tt[1]);
 				final int dir=CMLib.directions().getGoodDirectionCode(dirWord);
 				if(dir < 0)
-					logError(ctx.scripted,"MPLINK","RunTime",dirWord+" is not a valid direction.");
+					logError(ctx,"MPLINK","RunTime",dirWord+" is not a valid direction.");
 				else
 				if((lastKnownLocation==null)
 				||((lastKnownLocation.rawDoors()[dir]!=null)&&(lastKnownLocation.rawDoors()[dir].getArea()!=lastKnownLocation.getArea())))
-					logError(ctx.scripted,"MPLINK","RunTime",dirWord+" is a non-in-area direction.");
+					logError(ctx,"MPLINK","RunTime",dirWord+" is a non-in-area direction.");
 				else
 				if((lastKnownLocation.getRawExit(dir)!=null)
 				&&(lastKnownLocation.getRawExit(dir).isSavable()
 					||(!CMath.bset(lastKnownLocation.getRawExit(dir).basePhyStats().sensesMask(), PhyStats.SENSE_ITEMNOWISH))))
-					logError(ctx.scripted,"MPLINK","RunTime",dirWord+" is not a legal unlinkable exit.");
+					logError(ctx,"MPLINK","RunTime",dirWord+" is not a legal unlinkable exit.");
 				else
 				{
 					lastKnownLocation.setRawExit(dir, null);
@@ -12808,11 +13132,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 29: // mptrackto
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String arg1=varify(ctx,tt[1]);
 				final Ability A=CMClass.getAbility("Skill_Track");
 				if(A!=null)
@@ -12836,11 +13156,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 53: // mpwalkto
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String arg1=varify(ctx,tt[1]);
 				final Ability A=CMClass.getAbility("Skill_Track");
 				if(A!=null)
@@ -12857,11 +13173,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 21: //MPENDQUEST
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final PhysicalAgent newTarget;
 				final String q=varify(ctx,tt[1].trim());
 				final Quest Q=getQuest(q);
@@ -12910,18 +13222,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					if((!foundOne)
 					&&((defaultQuestName==null)||(!defaultQuestName.equalsIgnoreCase(q))))
-						logError(ctx.scripted,"MPENDQUEST","Unknown","Quest: "+s);
+						logError(ctx,"MPENDQUEST","Unknown","Quest: "+s);
 				}
 				break;
 			}
 			case 69: // MPSTEPQUEST
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				String qName=varify(ctx,tt[1].trim());
 				final Quest Q;
 				final int x=qName.lastIndexOf(" +");
@@ -12955,50 +13263,42 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 				}
 				else
-					logError(ctx.scripted,"MPSTEPQUEST","Unknown","Quest: "+qName);
+					logError(ctx,"MPSTEPQUEST","Unknown","Quest: "+qName);
 				break;
 			}
 			case 23: //MPSTARTQUEST
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cr");
 				final String qName=varify(ctx,tt[1].trim());
 				final Quest Q=getQuest(qName);
 				if(Q!=null)
 					Q.startQuest();
 				else
-					logError(ctx.scripted,"MPSTARTQUEST","Unknown","Quest: "+s);
+					logError(ctx,"MPSTARTQUEST","Unknown","Quest: "+s);
 				break;
 			}
 			case 64: //MPLOADQUESTOBJ
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccr");
 				final String questName=varify(ctx,tt[1].trim());
 				final Quest Q=getQuest(questName);
 				if(Q==null)
 				{
-					logError(ctx.scripted,"MPLOADQUESTOBJ","Unknown","Quest: "+questName);
+					logError(ctx,"MPLOADQUESTOBJ","Unknown","Quest: "+questName);
 					break;
 				}
 				final Object O=Q.getDesignatedObject(varify(ctx,tt[2]));
 				if(O==null)
 				{
-					logError(ctx.scripted,"MPLOADQUESTOBJ","Unknown","Unknown var "+tt[2]+" for Quest: "+questName);
+					logError(ctx,"MPLOADQUESTOBJ","Unknown","Unknown var "+tt[2]+" for Quest: "+questName);
 					break;
 				}
 				final String varArg=tt[3];
 				if((varArg.length()!=2)||(!varArg.startsWith("$")))
 				{
-					logError(ctx.scripted,"MPLOADQUESTOBJ","Syntax","Invalid argument var: "+varArg+" for "+ctx.scripted.Name());
+					logError(ctx,"MPLOADQUESTOBJ","Syntax","Invalid argument var: "+varArg+" for "+ctx.scripted.Name());
 					break;
 				}
 
@@ -13049,7 +13349,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						lastKnownLocation = (Room) O;
 					break;
 				default:
-					logError(ctx.scripted, "MPLOADQUESTOBJ", "Syntax", "Invalid argument var: " + varArg + " for " + ctx.scripted.Name());
+					logError(ctx, "MPLOADQUESTOBJ", "Syntax", "Invalid argument var: " + varArg + " for " + ctx.scripted.Name());
 					break;
 				}
 				break;
@@ -13057,11 +13357,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 22: //MPQUESTWIN
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				String whoName=varify(ctx,tt[1]);
 				MOB M=null;
 				if(lastKnownLocation!=null)
@@ -13082,26 +13378,22 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							CMLib.map().sendGlobalMessage(M, CMMsg.TYP_WINQUEST, winMsg);
 						}
 						Q.declareWinner(whoName);
-						CMLib.players().bumpPrideStat(M,AccountStats.PrideStat.QUESTS_COMPLETED, 1);
+						CMLib.players().bumpPrideStat(M,PrideStats.PrideStat.QUESTS_COMPLETED, 1);
 					}
 					else
-						logError(ctx.scripted,"MPQUESTWIN","Unknown","Quest: "+s);
+						logError(ctx,"MPQUESTWIN","Unknown","Quest: "+s);
 				}
 				break;
 			}
 			case 24: // MPCALLFUNC
 			{
 				if(tt==null)
+					tt=parseBits(ctx,"Ccr");
+				if(script.get(ctx.line).third instanceof SubScript)
 				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
-				if(script.get(si).third instanceof SubScript)
-				{
-					final MPContext ctx2 = ctx.copyOf();
+					final MPContext ctx2 = ctx.push((SubScript)script.get(ctx.line).third);
 					ctx2.msg =varify(ctx,tt[2].trim());
-					execute(ctx2, (SubScript)script.get(si).third);
+					execute(ctx2);
 				}
 				else
 				{
@@ -13110,13 +13402,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					final SubScript script2 = findFunc(ctx.scripted,named);
 					if(script2 != null)
 					{
-						script.get(si).third=script2;
-						final MPContext ctx2 = ctx.copyOf();
+						script.get(ctx.line).third=script2;
+						final MPContext ctx2 = ctx.push(script2);
 						ctx2.msg = varify(ctx,parms);
-						execute(ctx2, script2);
+						execute(ctx2);
 					}
 					else
-						logError(ctx.scripted,"MPCALLFUNC","Unknown","Function: "+named);
+						logError(ctx,"MPCALLFUNC","Unknown","Function: "+named);
 				}
 				break;
 			}
@@ -13129,7 +13421,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					String conditionStr=(s.substring(7).trim());
 					if(!conditionStr.startsWith("("))
 					{
-						logError(ctx.scripted,"MPWHILE","Syntax"," NO Starting (: "+s);
+						logError(ctx,"MPWHILE","Syntax"," NO Starting (: "+s);
 						break;
 					}
 					conditionStr=conditionStr.substring(1).trim();
@@ -13148,7 +13440,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 					if(x<0)
 					{
-						logError(ctx.scripted,"MPWHILE","Syntax"," no closing ')': "+s);
+						logError(ctx,"MPWHILE","Syntax"," no closing ')': "+s);
 						break;
 					}
 					final String DO=conditionStr.substring(x+1).trim();
@@ -13161,11 +13453,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						V.add(")");
 						V.add(DO);
 						tt=CMParms.toStringArray(V);
-						script.get(si).second=tt;
+						script.get(ctx.line).second=tt;
 					}
 					catch(final Exception e)
 					{
-						logError(ctx.scripted,"MPWHILE","Syntax",e.getMessage());
+						logError(ctx,"MPWHILE","Syntax",e.getMessage());
 						break;
 					}
 					if(tt==null)
@@ -13184,7 +13476,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 				if(evalEnd==tt.length)
 				{
-					logError(ctx.scripted,"MPWHILE","Syntax"," no closing ')': "+s);
+					logError(ctx,"MPWHILE","Syntax"," no closing ')': "+s);
 					break;
 				}
 				final String[] EVAL=new String[evalEnd-2];
@@ -13204,14 +13496,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					}
 				}
 				final String[][] EVALO={EVAL};
-				final SubScript vscript=new SubScriptImpl();
+				final SubScript vscript=new SubScriptImpl(script);
 				vscript.add(new ScriptLn("FUNCTION_PROG MPWHILE_"+Math.random(),null,null));
 				vscript.add(new ScriptLn(DO,DOT,null));
 				final long time=System.currentTimeMillis();
 				while((eval(ctx,EVALO,0))
 				&&((System.currentTimeMillis()-time)<4000)
 				&&(!ctx.scripted.amDestroyed()))
-					execute(ctx,vscript);
+					execute(ctx.push(vscript));
 				if(vscript.get(1).second!=DOT)
 				{
 					final int oldDotLen=(DOT==null)?1:DOT.length;
@@ -13223,7 +13515,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					for(int y=0;y<newDOT.length;y++)
 						newTT[end+y]=newDOT[y];
 					tt=newTT;
-					script.get(si).second=tt;
+					script.get(ctx.line).second=tt;
 				}
 				if(EVALO[0]!=EVAL)
 				{
@@ -13236,11 +13528,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					for(int i=evalEnd;i<tt.length;i++)
 						lazyV.add(tt[i]);
 					tt=CMParms.toStringArray(lazyV);
-					script.get(si).second=tt;
+					script.get(ctx.line).second=tt;
 				}
 				if((System.currentTimeMillis()-time)>=4000)
 				{
-					logError(ctx.scripted,"MPWHILE","RunTime","4 second limit exceeded: "+s);
+					logError(ctx,"MPWHILE","RunTime","4 second limit exceeded: "+s);
 					break;
 				}
 				break;
@@ -13248,24 +13540,20 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 26: // MPALARM
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccp");
 				final String time=varify(ctx,tt[1]);
 				final String parms=tt[2].trim();
 				if(CMath.s_int(time.trim())<=0)
 				{
-					logError(ctx.scripted,"MPALARM","Syntax","Bad time "+time);
+					logError(ctx,"MPALARM","Syntax","Bad time "+time);
 					break;
 				}
 				if(parms.length()==0)
 				{
-					logError(ctx.scripted,"MPALARM","Syntax","No command!");
+					logError(ctx,"MPALARM","Syntax","No command!");
 					break;
 				}
-				final SubScript vscript=new SubScriptImpl();
+				final SubScript vscript=new SubScriptImpl(script);
 				vscript.add(new ScriptLn("FUNCTION_PROG ALARM_"+time+Math.random(),null,null));
 				vscript.add(new ScriptLn(parms,null,null));
 				prequeResponse(-1,ctx,vscript,CMath.s_int(time.trim()));
@@ -13274,41 +13562,95 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 99: // MPACHIEVE
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Cccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Cccp");
 				final PhysicalAgent M = getArgumentMOB(tt[1], ctx);
 				if((!(M instanceof MOB))||(((MOB)M).isMonster()))
 				{
-					logError(ctx.scripted,"MPACHIEVE","RunTime",tt[1]+" is not a player.");
+					logError(ctx,"MPACHIEVE","RunTime",tt[1]+" is not a player.");
 					break;
 				}
 				final String achieveID=varify(ctx,tt[2]);
 				final String amt=varify(ctx,tt[3]);
+				boolean grant = false;
+				if("".equalsIgnoreCase(amt)
+				&& (ctx.scripted instanceof MOB)
+				&& (CMSecurity.isAllowedEverywhere((MOB)ctx.scripted, SecFlag.CMDPLAYERS)))
+					grant=true;
+				else
 				if((amt.length()==0)||(!CMath.isInteger(amt)))
 				{
-					logError(ctx.scripted,"MPACHIEVE","Syntax","Not an amount '"+amt+"'");
+					logError(ctx,"MPACHIEVE","Syntax","Not 'grant' or an amount '"+amt+"'");
 					break;
 				}
 				final Achievement A = CMLib.achievements().getAchievement(achieveID);
 				if((achieveID.length()==0)||(A==null))
 				{
-					logError(ctx.scripted,"MPACHIEVE","RunTime","No Achievement '"+achieveID+"'");
+					logError(ctx,"MPACHIEVE","RunTime","No Achievement '"+achieveID+"'");
 					break;
 				}
-				CMLib.achievements().bumpAchievement((MOB)M, A, CMath.s_int(amt), new Object[0]);
+				if(grant)
+					CMLib.achievements().grantAchievement((MOB)M, A);
+				else
+					CMLib.achievements().bumpAchievement((MOB)M, A, CMath.s_int(amt), new Object[0]);
+				break;
+			}
+			case 100: // MPACCUSE
+			{
+				if(tt==null)
+					tt=parseBits(ctx,"Cccp");
+				final PhysicalAgent PA = getArgumentMOB(tt[1], ctx);
+				if(!(PA instanceof MOB))
+				{
+					logError(ctx,"MPACCUSE","RunTime",tt[1]+" is not found.");
+					break;
+				}
+				PhysicalAgent WA = null;
+				if(tt[2].trim().length()>0)
+				{
+					WA = getArgumentMOB(tt[2], ctx);
+					if(!(PA instanceof MOB))
+					{
+						logError(ctx,"MPACCUSE","RunTime",tt[1]+" is not found.");
+						break;
+					}
+				}
+				final MOB M = (MOB)PA;
+				final MOB WM = (WA != null)?(MOB)WA:null;
+				if(lastKnownLocation==null)
+					confirmLastKnownLocation(ctx.monster,ctx.source);
+				final Room locR = lastKnownLocation;
+				if(locR == null)
+					break;
+				final LegalBehavior B = CMLib.law().getLegalBehavior(locR);
+				if(B == null)
+				{
+					logError(ctx,"MPACCUSE","RunTime","No law at "+CMLib.map().getExtendedRoomID(locR));
+					break;
+				}
+				final Area A = CMLib.law().getLegalObject(locR);
+				String crimeID=varify(ctx,tt[3]);
+				if(CMParms.numBits(crimeID)==1)
+				{
+					crimeID = CMParms.cleanBit(crimeID);
+					B.accuse(A, M, WM, new String[] {crimeID});
+				}
+				else
+				if(CMParms.numBits(crimeID)==Law.BIT_NUMBITS)
+				{
+					final String[] newBits=CMParms.getCleanBits(crimeID);
+					B.accuse(A, M, WM, newBits);
+				}
+				else
+				{
+					logError(ctx,"MPACCUSE","RunTime","Wrong arguments.");
+					break;
+				}
 				break;
 			}
 			case 37: // mpenable
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccccp");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccccp");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				final String cast=varify(ctx,tt[2]);
 				String p2=varify(ctx,tt[3]);
@@ -13324,7 +13666,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						final ExpertiseLibrary.ExpertiseDefinition D=CMLib.expertises().findDefinition(cast,false);
 						if(D==null)
-							logError(ctx.scripted,"MPENABLE","Syntax","Unknown skill/expertise: "+cast);
+							logError(ctx,"MPENABLE","Runtime","Unknown skill/expertise: "+cast);
 						else
 						if((newTarget!=null)&&(newTarget instanceof MOB))
 							((MOB)newTarget).addExpertise(D.ID());
@@ -13341,12 +13683,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					else
 					if(p2.trim().startsWith("--"))
 						p2=""+(A.proficiency()-CMath.s_int(p2.trim().substring(2)));
-					A.setProficiency(CMath.s_int(p2.trim()));
+					final int proficiency = CMath.s_int(p2.trim());
+					A.setProficiency(proficiency);
 					A.setMiscText(m2);
 					if(((MOB)newTarget).fetchAbility(A.ID())==null)
 					{
 						((MOB)newTarget).addAbility(A);
 						A.autoInvocation((MOB)newTarget, false);
+					}
+					if(A instanceof Language)
+					{
+						final Ability effA = ((MOB)newTarget).fetchEffect(A.ID());
+						if(effA != null)
+							effA.setProficiency(proficiency);
 					}
 				}
 				break;
@@ -13354,11 +13703,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			case 38: // mpdisable
 			{
 				if(tt==null)
-				{
-					tt=parseBits(script,si,"Ccr");
-					if(tt==null)
-						return null;
-				}
+					tt=parseBits(ctx,"Ccr");
 				final Environmental newTarget=getArgumentMOB(tt[1],ctx);
 				final String cast=varify(ctx,tt[2]);
 				if((newTarget!=null)&&(newTarget instanceof MOB))
@@ -13375,7 +13720,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				break;
 			}
 			case Integer.MIN_VALUE:
-				logError(ctx.scripted,cmd.toUpperCase(),"Syntax","Unexpected prog start -- missing '~'?");
+				logError(ctx,cmd.toUpperCase(),"Syntax","Unexpected prog start -- missing '~'?");
 				break;
 			default:
 				if(cmd.length()>0)
@@ -13387,6 +13732,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				}
 				break;
 			}
+			//if((ctx.parent!=null)&&(ctx.line==script.size()-1))
+			//	ctx = ctx.pop();
 		}
 		tickStatus=Tickable.STATUS_END;
 		return null;
@@ -13397,6 +13744,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	@Override
 	public String getScriptResourceKey()
 	{
+		if(scriptKey == null)
+			return ""+this;
 		return scriptKey;
 	}
 
@@ -13499,6 +13848,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		List<SubScript> scripts=(List<SubScript>)Resources.getResource(getScriptResourceKey());
 		if(scripts==null)
 		{
+			delayTargetTimes.clear();
+			lastTimeProgsDone.clear();
+			lastDayProgsDone.clear();
+			oncesDone.clear();
 			String scr=getScript();
 			scr=CMStrings.replaceAll(scr,"`","'");
 			scripts=parseScripts(scriptedE,scr);
@@ -13619,12 +13972,12 @@ public class DefaultScriptingEngine implements ScriptingEngine
 										Tool=defaultItem;
 									String resp=null;
 									if(msg.target() instanceof MOB)
-										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null),script);
+										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null).push(script));
 									else
 									if(msg.target() instanceof Item)
-										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str, null),script);
+										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str, null).push(script));
 									else
-										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null),script);
+										resp=execute(new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null).push(script));
 									if((resp!=null)&&(resp.equalsIgnoreCase("CANCEL")))
 										return false;
 								}
@@ -13719,14 +14072,44 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(chk)
 							{
 								str="";
-								if((msg.source().session()!=null)&&(msg.source().session().getPreviousCMD()!=null))
-									str=" "+CMParms.combine(msg.source().session().getPreviousCMD(),0).toUpperCase()+" ";
+								final Session S = msg.source().session();
+								if((S!=null)
+								&&(S.getHistory().size()>0))
+									str=" "+CMParms.combine(S.getHistory().getLast(),0).toUpperCase()+" ";
 								if((t[2].length()==0)||(t[2].equals("ALL")))
 									tryIt=true;
 								else
 								if((t[2].equals("P"))&&(t.length>3))
 								{
 									if(match(str.trim(),t[3]))
+										tryIt=true;
+								}
+								else
+								if(t[2].startsWith("=")
+								&&(t[2].length()==2)
+								&&(t.length>3)&&(t[3].indexOf('=')>0))
+								{
+									final int q = t[3].indexOf('=');
+									String val;
+									switch(t[2].charAt(1))
+									{
+									case 's': case 'S':
+										val=((msg.source()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.source(), t[3].substring(0,q)));
+										break;
+									case 't': case 'T':
+										val=((msg.target()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.target(), t[3].substring(0,q)));
+										break;
+									case 'o': case 'O':
+										val=((msg.tool()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.tool(), t[3].substring(0,q)));
+										break;
+									default:
+										val="";
+										break;
+									}
+									if(match(val.trim(),t[3].substring(q+1)))
 										tryIt=true;
 								}
 								else
@@ -13762,20 +14145,20 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						final MPContext ctx = new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null);
 						ctx.tmp[0] = msg;
-						resp=execute(ctx,script);
+						resp=execute(ctx.push(script));
 					}
 					else
 					if(msg.target() instanceof Item)
 					{
 						final MPContext ctx = new MPContext(affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str, null);
 						ctx.tmp[0] = msg;
-						resp=execute(ctx,script);
+						resp=execute(ctx.push(script));
 					}
 					else
 					{
 						final MPContext ctx = new MPContext(affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str, null);
 						ctx.tmp[0] = msg;
-						resp=execute(ctx,script);
+						resp=execute(ctx.push(script));
 					}
 					if((resp!=null)&&(resp.equalsIgnoreCase("CANCEL")))
 						return false;
@@ -13801,6 +14184,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		if(t==null)
 		{
 			t=parseBits(script,0,"CT");
+			if((t.length>2)&&(t[1].equals("Z")||t[1].equals("P")))
+				t=parseBits(script,0,"CCR");
 			dollarChecks=new boolean[t.length];
 			for(int i=1;i<t.length;i++)
 				dollarChecks[i] = t[i].indexOf('$')>=0;
@@ -13809,15 +14194,41 @@ public class DefaultScriptingEngine implements ScriptingEngine
 		else
 			dollarChecks=(boolean[])script.get(0).third;
 		final String eNameUpp=E.Name().toUpperCase();
+		final String peNameUpp=" " + E.Name().toUpperCase() + " ";
 		final String ID=E.ID().toUpperCase();
-		if((t[1].length()==0)
-		||(t[1].equals("ALL"))
-		||(t[1].equals("P")
-			&&(t.length==3)
-			&&((t[2].equalsIgnoreCase(eNameUpp))
-				||(t[2].equalsIgnoreCase("ALL")))))
+		if((t[1].length()==0)||(t[1].equals("ALL")))
 			return t[1];
 		MPContext ctx = null;
+		if(t[1].equals("P")||t[1].equals("Z"))
+		{
+			if(t.length!=3)
+				return null;
+			final String arg;
+			if (dollarChecks[2])
+			{
+				if(ctx == null)
+					ctx = new MPContext(scripted, monster, source, target, primaryItem, secondaryItem, eNameUpp, tmp);
+				arg=this.varify(ctx, t[2]);
+			}
+			else
+				arg=t[2];
+			if(t[1].equals("P"))
+			{
+				if((t[2].equalsIgnoreCase(eNameUpp))||(t[2].equalsIgnoreCase("ALL")))
+					return t[1];
+				if( arg.equalsIgnoreCase(eNameUpp)
+				|| arg.equalsIgnoreCase(ID)
+				|| arg.equalsIgnoreCase("ALL"))
+					return t[1];
+			}
+			else // "Z"
+			{
+				if(CMLib.masking().maskCheck(arg, E, true))
+					return t[1];
+			}
+			return null;
+			
+		}
 		for(int i=1;i<t.length;i++)
 		{
 			final String word;
@@ -13829,27 +14240,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 			else
 				word=t[i];
-			if(word.equals("P") && (i < t.length-1))
-			{
-				final String arg;
-				if (dollarChecks[i+1])
-				{
-					if(ctx == null)
-						ctx = new MPContext(scripted, monster, source, target, primaryItem, secondaryItem, eNameUpp, tmp);
-					arg=this.varify(ctx, t[i+1]);
-				}
-				else
-					arg=t[i+1];
-				if( arg.equalsIgnoreCase(eNameUpp)
-				|| arg.equalsIgnoreCase(ID)
-				|| arg.equalsIgnoreCase("ALL"))
-					return word;
-				i++;
-			}
-			else
-			if(((" "+eNameUpp+" ").indexOf(" "+word+" ")>=0)
+			if((word.equalsIgnoreCase("ALL"))
 			||(ID.equalsIgnoreCase(word))
-			||(word.equalsIgnoreCase("ALL")))
+			||(peNameUpp.indexOf(" "+word+" ")>=0))
 				return word;
 		}
 		return null;
@@ -13872,6 +14265,21 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return CMLib.masking().maskCheck(t1, P, false)?101:0;
 	}
 
+	protected int getBottomScriptOfType(final Environmental host, int triggerCode)
+	{
+		final List<SubScript> scripts=getScripts(host);
+		for(int v1=scripts.size()-1;v1>=0;v1--)
+		{
+			SubScript script1=scripts.get(v1);
+			if(script1.size()<1)
+				continue;
+			final int triggerCode1=script1.getTriggerCode();
+			if(triggerCode1 == triggerCode)
+				return v1;
+		}
+		return -1;
+	}
+	
 	@Override
 	public void executeMsg(final Environmental host, final CMMsg msg)
 	{
@@ -13919,7 +14327,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				{
 				case 1: // greet_prog
 					if((msg.targetMinor()==CMMsg.TYP_ENTER)
-					&&(msg.amITarget(lastKnownLocation))
+					&&(msg.amITarget(lastKnownLocation)||(affecting instanceof Area))
 					&&(!msg.amISource(eventMob))
 					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster))
 					&&canTrigger(1)
@@ -13933,7 +14341,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(CMLib.dice().rollPercentage()<prcnt)
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -13970,15 +14379,16 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									}
 								}
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
-							}
+								if(!multiTriggers)
+									return;
+						}
 						}
 					}
 					break;
 				case 2: // all_greet_prog
 					if((msg.targetMinor()==CMMsg.TYP_ENTER)&&canTrigger(2)
-					&&(msg.amITarget(lastKnownLocation))
 					&&(!msg.amISource(eventMob))
+					&&(msg.amITarget(lastKnownLocation)||(affecting instanceof Area))
 					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster))
 					&&((!(affecting instanceof MOB)) ||CMLib.flags().canActAtAll(monster)))
 					{
@@ -13990,7 +14400,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(CMLib.dice().rollPercentage()<prcnt)
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14011,7 +14422,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							{
 								noTrigger.put(Integer.valueOf(-52),Long.valueOf(System.currentTimeMillis()+CMProps.getTickMillis()));
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14051,7 +14463,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if((t[1].length()==0)||(t[1].equals("ALL")))
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 							else
 							if((t[1].equals("P"))&&(t.length>2))
@@ -14059,7 +14472,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if(match(str.trim(),t[2]))
 								{
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str,script,1, t);
-									return;
+									if(!multiTriggers)
+										return;
 								}
 							}
 							else
@@ -14069,7 +14483,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if(x>=0)
 								{
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str.substring(x).trim(),script,1, t);
-									return;
+									if(!multiTriggers)
+										return;
 								}
 							}
 						}
@@ -14112,7 +14527,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if((t[1].length()==0)||(t[1].equals("ALL")))
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 							else
 							if((t[1].equals("P"))&&(t.length>2))
@@ -14120,7 +14536,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if(match(str.trim(),t[2]))
 								{
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str,script,1, t);
-									return;
+									if(!multiTriggers)
+										return;
 								}
 							}
 							else
@@ -14130,7 +14547,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if(x>=0)
 								{
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,str.substring(x).trim(),script,1, t);
-									return;
+									if(!multiTriggers)
+										return;
 								}
 							}
 						}
@@ -14154,7 +14572,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),monster,(Item)msg.tool(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14175,7 +14594,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.tool(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14197,7 +14617,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14218,7 +14639,60 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 59: // follow_prog
+					if((msg.sourceMinor()==CMMsg.TYP_FOLLOW)
+					&&canTrigger(59)
+					&&(msg.target() instanceof MOB)
+					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
+					{
+						final String check=standardTriggerCheck(script,t,msg.source(), affecting,monster,msg.source(),msg.target(),defaultItem,null,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,check,script,1, t);
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 60: // unfollow_prog
+					if((msg.sourceMinor()==CMMsg.TYP_NOFOLLOW)
+					&&canTrigger(60)
+					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
+					{
+						final String check=standardTriggerCheck(script,t,msg.source(), affecting,monster,msg.source(),msg.target(),defaultItem,null,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,check,script,1, t);
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 61: // age_prog
+					CMLib.flags().getAgeYears(affecting); // this might be your only way to trigger
+					if((msg.sourceMinor()==CMMsg.TYP_AGE)
+					&&canTrigger(61))
+					{
+						final String check=standardTriggerCheck(script,t,msg.source(), affecting,monster,msg.source(),msg.target(),defaultItem,null,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,check,script,1, t);
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14231,7 +14705,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(check!=null)
 						{
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,null,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14322,8 +14797,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(chk)
 							{
 								String str="";
-								if((msg.source().session()!=null)&&(msg.source().session().getPreviousCMD()!=null))
-									str=" "+CMParms.combine(msg.source().session().getPreviousCMD(),0).toUpperCase()+" ";
+								final Session S = msg.source().session();
+								if((S!=null)
+								&&(S.getHistory().size()>0))
+									str=" "+CMParms.combine(S.getHistory().getLast(),0).toUpperCase()+" ";
 								boolean doIt=false;
 								if((t[2].length()==0)||(t[2].equals("ALL")))
 									doIt=true;
@@ -14331,6 +14808,34 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								if((t[2].equals("P"))&&(t.length>3))
 								{
 									if(match(str.trim(),t[3]))
+										doIt=true;
+								}
+								else
+								if(t[2].startsWith("=")
+								&&(t[2].length()==2)
+								&&(t.length>3)&&(t[3].indexOf('=')>0))
+								{
+									final int q = t[3].indexOf('=');
+									String val;
+									switch(t[2].charAt(1))
+									{
+									case 's': case 'S':
+										val=((msg.source()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.source(), t[3].substring(0,q)));
+										break;
+									case 't': case 'T':
+										val=((msg.target()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.target(), t[3].substring(0,q)));
+										break;
+									case 'o': case 'O':
+										val=((msg.tool()==null)?"":
+											CMLib.coffeeMaker().getAnyGenStat(msg.tool(), t[3].substring(0,q)));
+										break;
+									default:
+										val="";
+										break;
+									}
+									if(match(val.trim(),t[3].substring(q+1)))
 										doIt=true;
 								}
 								else
@@ -14357,7 +14862,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 										enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str,script,1, t);
 									else
 										enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str,script,1, t);
-									return;
+									if(!multiTriggers)
+										return;
 								}
 							}
 						}
@@ -14372,7 +14878,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(check!=null)
 						{
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14397,12 +14904,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),checkInE,defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
 				case 54: // getting_prog
-					if((msg.targetMinor()==CMMsg.TYP_GET)&&canTrigger(20)
+					if((msg.targetMinor()==CMMsg.TYP_GET)&&canTrigger(20)&&canTrigger(54)
 					&&(msg.amISource(monster))
 					&&(msg.target() instanceof Item)
 					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
@@ -14418,7 +14926,73 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),checkInE,defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 57: // wearing_prog
+					if(((msg.targetMinor()==CMMsg.TYP_WEAR)
+						||(msg.targetMinor()==CMMsg.TYP_HOLD)
+						||(msg.targetMinor()==CMMsg.TYP_WIELD))
+					&&canTrigger(57)&&canTrigger(23)
+					&&(msg.amISource(monster))
+					&&(msg.target() instanceof Item)
+					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
+					{
+						Item checkInE=(Item)msg.target();
+						if((msg.tool() instanceof Item)
+						&&(((Item)msg.tool()).container()==msg.target()))
+							checkInE=(Item)msg.tool();
+						final String check=standardTriggerCheck(script,t,checkInE,affecting,monster,msg.source(),msg.target(),checkInE,defaultItem,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),checkInE,defaultItem,check,script,1, t);
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 56: // riding_prog
+					if((msg.targetMinor()==CMMsg.TYP_MOUNT)
+					&&canTrigger(56)
+					&&(msg.amISource(monster))
+					&&(msg.target() instanceof Rideable)
+					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
+					{
+						final Environmental checkInE=msg.target();
+						final String check=standardTriggerCheck(script,t,checkInE,affecting,monster,msg.source(),msg.target(),defaultItem,defaultItem,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,defaultItem,check,script,1, t);
+							if(!multiTriggers)
+								return;
+						}
+					}
+					break;
+				case 55: // ride_prog
+					if((msg.targetMinor()==CMMsg.TYP_MOUNT)
+					&&canTrigger(55)
+					&&(!msg.amISource(monster))
+					&&(msg.target() instanceof Rideable)
+					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
+					{
+						final Environmental checkInE=msg.target();
+						final String check=standardTriggerCheck(script,t,checkInE,affecting,monster,msg.source(),msg.target(),defaultItem,defaultItem,t);
+						if(check!=null)
+						{
+							if(lastMsg==msg)
+								break;
+							lastMsg=msg;
+							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),defaultItem,defaultItem,check,script,1, t);
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14439,10 +15013,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							if(msg.target() instanceof Coins)
-								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)((Item)msg.target()).copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.target().copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14459,10 +15034,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							if(msg.target() instanceof Coins)
-								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)((Item)msg.target()).copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.target().copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14480,7 +15056,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(check!=null)
 						{
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14513,7 +15090,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(check!=null)
 						{
 							enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),I,defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14530,10 +15108,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						{
 							if((msg.target() == affecting)
 							&&(affecting instanceof Food))
-								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)((Item)msg.target()).copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.target().copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14555,10 +15134,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							if((msg.tool() instanceof Coins)&&(((Item)msg.target()).owner() instanceof Room))
-								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)((Item)msg.target()).copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.target().copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.tool(),check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14567,9 +15147,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					&&((msg.tool()==affecting)
 						||(affecting instanceof Room)
 						||(affecting instanceof Area)
-						||(affecting instanceof MOB))
+						||((affecting instanceof MOB)&&(msg.source()==affecting)))
 					&&(msg.tool() instanceof Item)
-					&&(!msg.amISource(monster))
 					&&(msg.target() instanceof Item)
 					&&((!(affecting instanceof MOB)) || isFreeToBeTriggered(monster)))
 					{
@@ -14580,10 +15159,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								break;
 							lastMsg=msg;
 							if((msg.tool() instanceof Coins)&&(((Item)msg.target()).owner() instanceof Room))
-								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)((Item)msg.target()).copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.target().copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),(Item)msg.target(),(Item)msg.tool(),check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14601,10 +15181,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							final Item product=makeCheapItem(msg.tool());
 							if((product instanceof Coins)
 							&&(product.owner() instanceof Room))
-								execute(new MPContext(affecting,monster,msg.source(),monster,product,(Item)product.copyOf(),check, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),monster,product,(Item)product.copyOf(),check, null).push(script));
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,product,product,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14621,10 +15202,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							final Item product=makeCheapItem(msg.tool());
 							if((product instanceof Coins)
 							&&(product.owner() instanceof Room))
-								execute(new MPContext(affecting,monster,msg.source(),monster,product,(Item)product.copyOf(),null, null),script);
+								execute(new MPContext(affecting,monster,msg.source(),msg.target(),product,(Item)product.copyOf(),null, null).push(script));
 							else
-								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,product,product,check,script,1, t);
-							return;
+								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),product,product,check,script,1, t);
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14641,7 +15223,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(check!=null)
 						{
 							enqueResponse(triggerCode,affecting,monster,msg.source(),monster,(Item)msg.target(),defaultItem,check,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14671,7 +15254,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							||(t[1].equals("ANY")))
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,(Item)msg.tool(),defaultItem,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14702,12 +15286,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									if((SB.scr==script)&&(SB.ctx.source==msg.source()))
 									{
 										if(que.remove(SB))
-											execute(SB.ctx,SB.scr);
+											execute(SB.ctx.push(SB.scr));
 										break;
 									}
 								}
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,roomID,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14736,12 +15321,13 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									if((SB.scr==script)&&(SB.ctx.source==msg.source()))
 									{
 										if(que.remove(SB))
-											execute(SB.ctx,SB.scr);
+											execute(SB.ctx.push(SB.scr));
 										break;
 									}
 								}
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,roomID,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14758,8 +15344,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							src=(MOB)msg.tool();
 						if((src==null)||(src.location()!=monster.location()))
 							src=ded;
-						execute(new MPContext(affecting,ded,src,ded,defaultItem,null,null, null),script);
-						return;
+						execute(new MPContext(affecting,ded,src,ded,defaultItem,null,null, null).push(script));
+						if(!multiTriggers)
+							return;
 					}
 					break;
 				case 44: // kill_prog
@@ -14774,8 +15361,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							src=(MOB)msg.tool();
 						if((src==null)||(src.location()!=monster.location()))
 							src=ded;
-						execute(new MPContext(affecting,ded,src,ded,defaultItem,null,null, null),script);
-						return;
+						execute(new MPContext(affecting,ded,src,ded,defaultItem,null,null, null).push(script));
+						if(!multiTriggers)
+							return;
 					}
 					break;
 				case 26: // damage_prog
@@ -14787,8 +15375,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						Item I=null;
 						if(msg.tool() instanceof Item)
 							I=(Item)msg.tool();
-						execute(new MPContext(affecting,eventMob,msg.source(),msg.target(),defaultItem,I,""+msg.value(), null),script);
-						return;
+						execute(new MPContext(affecting,eventMob,msg.source(),msg.target(),defaultItem,I,""+msg.value(), null).push(script));
+						if(!multiTriggers)
+							return;
 					}
 					break;
 				case 29: // login_prog
@@ -14809,7 +15398,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(CMLib.dice().rollPercentage()<prcnt)
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14835,8 +15425,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								final MPContext ctx = new MPContext(affecting,monster,msg.source(),monster,defaultItem,null,null, null);
 								for(int i=0;i<t.length && (i<ctx.tmp.length);i++)
 									ctx.tmp[i]=t;
-								execute(ctx,script);
-								return;
+								execute(ctx.push(script));
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14854,7 +15445,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(CMLib.dice().rollPercentage()<prcnt)
 							{
 								enqueResponse(triggerCode,affecting,monster,msg.source(),monster,defaultItem,null,null,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -14922,7 +15514,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str,script,1, t);
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -14934,7 +15527,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						if(t==null)
 							t=parseBits(script,0,"CR");
 						if((t!=null)
-						&&((Social)msg.tool()).Name().toUpperCase().startsWith(t[1]))
+						&&msg.tool().Name().toUpperCase().startsWith(t[1]))
 						{
 							final Item Tool=defaultItem;
 							if(msg.target() instanceof MOB)
@@ -14944,7 +15537,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),msg.tool().Name(),script,1, t);
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,defaultItem,msg.tool().Name(),script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -15025,7 +15619,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str,script,1, t);
 								else
 									enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str,script,1, t);
-								return;
+								if(!multiTriggers)
+									return;
 							}
 						}
 					}
@@ -15076,7 +15671,8 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,(Item)msg.target(),str,script,1, t);
 							else
 								enqueResponse(triggerCode,affecting,monster,msg.source(),msg.target(),Tool,defaultItem,str,script,1, t);
-							return;
+							if(!multiTriggers)
+								return;
 						}
 					}
 					break;
@@ -15151,7 +15747,6 @@ public class DefaultScriptingEngine implements ScriptingEngine
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
-		final Item defaultItem=(ticking instanceof Item)?(Item)ticking:null;
 		final MOB mob;
 		synchronized(this) // supposedly this will cause a sync between cpus of the object
 		{
@@ -15163,22 +15758,24 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			return true;
 		}
 		final PhysicalAgent affecting=(ticking instanceof PhysicalAgent)?((PhysicalAgent)ticking):null;
-
+		final Item defaultItem=(ticking instanceof Item)?(Item)ticking:null;
 		final List<SubScript> scripts=getScripts(affecting);
 
-		if(!runInPassiveAreas)
+		if((!runInPassiveAreas)
+		&&(!CMLib.flags().isActivityAllowedHere(ticking,lastKnownLocation)))
 		{
-			final Area A=CMLib.map().areaLocation(ticking);
-			if((A!=null)&&(A.getAreaState() != Area.State.ACTIVE))
-			{
-				return true;
-			}
+			if(this.que.size()>0)
+				this.que.clear();
+			return true;
 		}
 		if(!runWithoutPCs)
 		{
 			if((lastKnownLocation !=null)
 			&&(lastKnownLocation.numPCInhabitants()==0))
+			{
+				dequeResponses(null, true);
 				return true;
+			}
 		}
 		if(defaultItem != null)
 		{
@@ -15206,6 +15803,14 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			tickStatus=Tickable.STATUS_SCRIPT+triggerCode;
 			switch(triggerCode)
 			{
+			case 0:
+				logError(affecting, "?", "BAD_TRIGGER", script.get(0).first+"' is not a valid trigger.");
+				if(thisScriptIndex<scripts.size())
+				{
+					scripts.remove(thisScriptIndex);
+					thisScriptIndex--;
+				}
+				break;
 			case 5: // rand_Prog
 				if((!mob.amDead())&&canTrigger(5))
 				{
@@ -15217,20 +15822,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						final int prcnt=CMath.s_int(t[1]);
 						if(CMLib.dice().rollPercentage()<prcnt)
-							execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null),script);
+							execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null).push(script));
 					}
 				}
 				break;
 			case 16: // delay_prog
 				if((!mob.amDead())&&canTrigger(16))
 				{
-					int targetTick=-1;
 					final Integer thisScriptIndexI=Integer.valueOf(thisScriptIndex);
-					final int[] delayProgCounter;
 					synchronized(delayTargetTimes)
 					{
+						final int[] delayProgCounter;
 						if(delayTargetTimes.containsKey(thisScriptIndexI))
-							targetTick=delayTargetTimes.get(thisScriptIndexI).intValue();
+							delayProgCounter=delayTargetTimes.get(thisScriptIndexI);
 						else
 						{
 							if(t==null)
@@ -15241,31 +15845,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								int high=CMath.s_int(t[2]);
 								if(high<low)
 									high=low;
-								targetTick=CMLib.dice().roll(1,high-low+1,low-1);
-								delayTargetTimes.put(thisScriptIndexI,Integer.valueOf(targetTick));
+								final int targetTick=CMLib.dice().roll(1,high-low+1,low-1);
+								delayProgCounter =new int[]{targetTick};
+								delayTargetTimes.put(thisScriptIndexI,delayProgCounter);
 							}
+							else
+								delayProgCounter =new int[]{0};
 						}
-						if(delayProgCounters.containsKey(thisScriptIndexI))
-							delayProgCounter=delayProgCounters.get(thisScriptIndexI);
-						else
+						if(--delayProgCounter[0]<=0)
 						{
-							delayProgCounter=new int[]{0};
-							delayProgCounters.put(thisScriptIndexI,delayProgCounter);
+							delayTargetTimes.remove(thisScriptIndexI);
+							execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null).push(script));
 						}
 					}
-					boolean exec=false;
-					synchronized(delayProgCounter)
-					{
-						if(delayProgCounter[0]>=targetTick)
-						{
-							exec=true;
-							delayProgCounter[0]=0;
-						}
-						else
-							delayProgCounter[0]++;
-					}
-					if(exec)
-						execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null),script);
 				}
 				break;
 			case 7: // fight_Prog
@@ -15277,7 +15869,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 					{
 						final int prcnt=this.getTriggerPercent(t[1], mob);
 						if(CMLib.dice().rollPercentage()<prcnt)
-							execute(new MPContext(affecting,mob,mob.getVictim(),mob,defaultItem,null,null, null),script);
+							execute(new MPContext(affecting,mob,mob.getVictim(),mob,defaultItem,null,null, null).push(script));
 					}
 				}
 				else
@@ -15295,7 +15887,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						{
 							final MOB M=(MOB)((Item)ticking).owner();
 							if(!M.amDead())
-								execute(new MPContext(affecting,mob,M,mob.getVictim(),defaultItem,null,null, null),script);
+								execute(new MPContext(affecting,mob,M,mob.getVictim(),defaultItem,null,null, null).push(script));
 						}
 					}
 				}
@@ -15310,7 +15902,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 						final int prcnt=CMath.s_int(t[1]);
 						final int floor=(int)Math.round(CMath.mul(CMath.div(prcnt,100.0),mob.maxState().getHitPoints()));
 						if(mob.curState().getHitPoints()<=floor)
-							execute(new MPContext(affecting,mob,mob.getVictim(),mob,defaultItem,null,null, null),script);
+							execute(new MPContext(affecting,mob,mob.getVictim(),mob,defaultItem,null,null, null).push(script));
 					}
 				}
 				else
@@ -15329,18 +15921,19 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							final int prcnt=CMath.s_int(t[1]);
 							final int floor=(int)Math.round(CMath.mul(CMath.div(prcnt,100.0),M.maxState().getHitPoints()));
 							if(M.curState().getHitPoints()<=floor)
-								execute(new MPContext(affecting,mob,M,mob.getVictim(),defaultItem,null,null, null),script);
+								execute(new MPContext(affecting,mob,M,mob.getVictim(),defaultItem,null,null, null).push(script));
 						}
 					}
 				}
 				break;
 			case 6: // once_prog
-				if(!oncesDone.contains(Integer.valueOf(thisScriptIndex))&&canTrigger(6))
+				if((!oncesDone.contains(Integer.valueOf(thisScriptIndex)))
+				&&canTrigger(6))
 				{
 					if(t==null)
 						t=parseBits(script,0,"C");
 					oncesDone.add(Integer.valueOf(thisScriptIndex));
-					execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null),script);
+					execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null).push(script));
 				}
 				break;
 			case 14: // time_prog
@@ -15362,7 +15955,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(time==CMath.s_int(t[i]))
 							{
 								done=true;
-								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,""+time, null),script);
+								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,""+time, null).push(script));
 								lastTimeProgsDone.remove(Integer.valueOf(thisScriptIndex));
 								lastTimeProgsDone.put(Integer.valueOf(thisScriptIndex),Integer.valueOf(time));
 								break;
@@ -15391,7 +15984,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(day==CMath.s_int(t[i]))
 							{
 								done=true;
-								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null),script);
+								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null).push(script));
 								lastDayProgsDone.remove(Integer.valueOf(thisScriptIndex));
 								lastDayProgsDone.put(Integer.valueOf(thisScriptIndex),Integer.valueOf(day));
 								break;
@@ -15419,7 +16012,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							if(time>=Q.minsRemaining())
 							{
 								oncesDone.add(Integer.valueOf(thisScriptIndex));
-								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null),script);
+								execute(new MPContext(affecting,mob,mob,mob,defaultItem,null,null, null).push(script));
 							}
 						}
 					}
@@ -15430,7 +16023,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 			}
 		}
 		tickStatus=Tickable.STATUS_SCRIPT+100;
-		dequeResponses(null);
+		dequeResponses(null, true);
 		altStatusTickable=null;
 		return true;
 	}
@@ -15448,8 +16041,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 	protected void dupCheckClear(final ScriptableResponse resp, final String[] triggerStr)
 	{
-		if(que.size()>25)
+		if(que.size()>5)
 		{
+			double max = 25.0;
+			if(resp.ctx.scripted instanceof Area)
+				max = 150.0;
 			final int hc = resp.hashCode();
 			ScriptableResponse SB=null;
 			for(int q=que.size()-1; q >= 0; q--)
@@ -15457,37 +16053,47 @@ public class DefaultScriptingEngine implements ScriptingEngine
 				try
 				{
 					SB = que.get(q);
-					if((SB != null)
-					&&(hc == SB.hashCode()))
-						que.remove(SB);
+					if(SB != null)
+					{
+						if(hc == SB.hashCode())
+							que.remove(SB);
+						else
+						if(SB.triggerCode <0)
+							max+=0.75;
+					}
 				}
 				catch(final IndexOutOfBoundsException x)
 				{
 					continue;
 				}
 			}
-			if(que.size()>25)
+			if(que.size()>max)
 			{
 				if(triggerStr == null)
-					this.logError(resp.ctx.scripted, "UNK", "SYS", "Attempt to pre-que more than 25 events).");
+					this.logError(resp.ctx.scripted, "UNK", "SYS", "Attempt to pre-que more than "+max+" events).");
 				else
-					this.logError(resp.ctx.scripted, "UNK", "SYS", "Attempt to enque more than 25 events (last was "+CMParms.toListString(triggerStr)+" ).");
-				que.clear();
+					this.logError(resp.ctx.scripted, "UNK", "SYS", "Attempt to enque more than "+max+" events (last was "+CMParms.toListString(triggerStr)+" ).");
+				final StringBuilder rpt=new StringBuilder("Queue Log:\n\r");
+				while(que.size()>max)
+				{
+					try
+					{
+						SB = que.remove(que.size()-1);
+						if(SB != null)
+						{
+							rpt.append(CMStrings.padRight(""+que.size(),2)+") "+SB.triggerCode)
+								.append(", src="+((SB.ctx.source==null)?"null":SB.ctx.source.name()))
+								.append(", when="+new SimpleDateFormat("yyyyMMdd.HHmm.ss").format(Long.valueOf(SB.queuedAt)))
+								.append("\n\r");
+						}
+					}
+					catch(final IndexOutOfBoundsException x)
+					{
+						continue;
+					}
+				}
+				//Log.debugOut(rpt.toString());
 			}
-		}
-	}
-
-	public void enqueResponse(final int triggerCode, final MPContext ctx, final SubScript script, final int ticks, final String[] triggerStr)
-	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
-			return;
-		if(noDelay)
-			execute(ctx,script);
-		else
-		{
-			final ScriptableResponse resp = new ScriptableResponse(triggerCode,ctx,script,ticks);
-			dupCheckClear(resp,triggerStr);
-			que.add(resp);
 		}
 	}
 
@@ -15503,15 +16109,24 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							  final int ticks,
 							  final String[] triggerStr)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return;
 		final MPContext ctx = new MPContext(scripted,monster,source,target,primaryItem,secondaryItem,msg, null);
-		enqueResponse(triggerCode,ctx,script,ticks,triggerStr);
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
+			return;
+		if(noDelay)
+			execute(ctx.push(script));
+		else
+		{
+			final ScriptableResponse resp = new ScriptableResponse(triggerCode,ctx,script,ticks);
+			dupCheckClear(resp,triggerStr);
+			que.add(resp);
+		}
 	}
 
 	public void prequeResponse(final int triggerCode, final MPContext ctx, final SubScript script, final int ticks)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return;
 		final ScriptableResponse resp = new ScriptableResponse(triggerCode,ctx,script,ticks);
 		dupCheckClear(resp,null);
@@ -15520,6 +16135,11 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 	@Override
 	public void dequeResponses(final Object[] objects)
+	{
+		dequeResponses(objects,false);
+	}
+
+	protected void dequeResponses(final Object[] objects, final boolean spawnOk)
 	{
 		try
 		{
@@ -15538,7 +16158,23 @@ public class DefaultScriptingEngine implements ScriptingEngine
 							for(int i=0;i<objects.length && i<SB.ctx.tmp.length;i++)
 								SB.ctx.tmp[i] = objects[i];
  						}
-						execute(SB.ctx,SB.scr);
+						SB.ctx.script = SB.scr;
+						SB.ctx.line = 1;
+						if(spawnOk && SB.scr.isFlagSet(ScriptFlag.SPAWN))
+						{
+							final MPContext context = SB.ctx;
+							CMLib.threads().executeRunnable(new Runnable()
+							{
+								public MPContext ctx = context;
+								@Override
+								public void run()
+								{
+									execute(ctx);
+								}
+							});
+						}
+						else
+							execute(SB.ctx);
 						que.remove(SB);
 					}
 				}
@@ -15558,7 +16194,7 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	protected static class JScriptEvent extends ScriptableObject
@@ -15671,10 +16307,10 @@ public class DefaultScriptingEngine implements ScriptingEngine
 								else
 									strb.append(" ").append("'"+String.valueOf(args[i])+"'");
 							}
-							final SubScript DV=new SubScriptImpl();
+							final SubScript DV=new SubScriptImpl(null);
 							DV.add(new ScriptLn("JS_PROG",null,null));
 							DV.add(new ScriptLn(strb.toString(),null,null));
-							return c.execute(ctx,DV);
+							return c.execute(ctx.push(DV));
 						}
 						if(name.endsWith("$"))
 						{
@@ -15804,7 +16440,9 @@ public class DefaultScriptingEngine implements ScriptingEngine
 
 		public void executeEvent(final SubScript script, final int lineNum)
 		{
-			c.execute(ctx, script, lineNum);
+			final MPContext ctx = this.ctx.push(script);
+			ctx.line = lineNum;
+			c.execute(ctx);
 		}
 
 		public JScriptEvent(final DefaultScriptingEngine scrpt, final MPContext ctx)

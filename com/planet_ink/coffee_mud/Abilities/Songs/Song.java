@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -555,6 +555,17 @@ public class Song extends StdAbility
 			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> hit(s) a foul note on @x1 due to <S-HIS-HER> armor!",name()));
 			return false;
 		}
+		
+		if((mob.fetchAbility(ID())!=null)
+		&&(mob.fetchAbility("Song_Nothing")==null))
+		{
+			final Ability A = CMClass.getAbility("Song_Nothing");
+			A.setProficiency(100);
+			A.setSavable(false);
+			A.setProficiency(proficiency);
+			A.setMiscText("");
+			mob.addAbility(A);
+		}
 
 		if(skipStandardSongInvoke())
 			return true;
@@ -599,6 +610,8 @@ public class Song extends StdAbility
 					{
 						final MOB follower=(MOB)element;
 						final Room R2=follower.location();
+						if(R2==null)
+							continue;
 
 						// malicious songs must not affect the invoker!
 						int affectType=CMMsg.MSG_CAST_VERBAL_SPELL;
@@ -617,9 +630,9 @@ public class Song extends StdAbility
 							final CMMsg msg3=msg2;
 							if((mindAttack())&&(follower!=mob))
 								msg2=CMClass.getMsg(mob,follower,this,CMMsg.MSK_CAST_MALICIOUS_VERBAL|CMMsg.TYP_MIND|(auto?CMMsg.MASK_ALWAYS:0),null);
-							if((R.okMessage(mob,msg2))&&(R.okMessage(mob,msg3)))
+							if((R.okMessage(mob,msg2))&&(R2.okMessage(mob,msg3)))
 							{
-								R2.send(follower,msg2);
+								R.send(follower,msg2);
 								if(msg2.value()<=0)
 								{
 									R2.send(follower,msg3);
@@ -630,6 +643,7 @@ public class Song extends StdAbility
 											follower.addEffect((Ability)newOne.copyOf());
 										else
 											follower.addEffect(newOne);
+										gmcpAddNotify(follower);
 									}
 								}
 							}

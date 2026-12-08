@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -96,6 +96,12 @@ public class Spell_MinorImage extends Spell
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Player Name/colh=Player).. ])";
+	}
+
+	@Override
 	public void unInvoke()
 	{
 		final MOB mob=(MOB)affected;
@@ -149,7 +155,7 @@ public class Spell_MinorImage extends Spell
 			final MOB simulacruM=(MOB)affected;
 			if(msg.amISource(simulacruM) && (!CMath.bset(msg.sourceMajor(), CMMsg.MASK_ALWAYS)))
 			{
-				msg.source().tell("You can't do anything, you're just a stationary illusion!");
+				msg.source().tell(L("You can't do anything, you're just a stationary illusion!"));
 				return false;
 			}
 			else
@@ -213,7 +219,7 @@ public class Spell_MinorImage extends Spell
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
-				final MOB M=determineMonster(target,target.location(),target.phyStats().level());
+				final MOB M=determineMonster(mob,target,target.location(),target.phyStats().level());
 				final Spell_MinorImage A = (Spell_MinorImage)beneficialAffect(mob,M,asLevel,getDuration(mob,asLevel));
 				if(A!=null)
 				{
@@ -369,7 +375,7 @@ public class Spell_MinorImage extends Spell
 		return seenTatts;
 	}
 
-	public MOB determineMonster(final MOB target, final Room R, final int level)
+	public MOB determineMonster(final MOB caster, final MOB target, final Room R, final int level)
 	{
 
 		final MOB newMOB=CMClass.getMOB("GenMob");
@@ -389,6 +395,7 @@ public class Spell_MinorImage extends Spell
 		newMOB.setDescription(target.description());
 		newMOB.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		newMOB.recoverCharStats();
 		newMOB.recoverPhyStats();
 		newMOB.recoverMaxState();
@@ -412,7 +419,7 @@ public class Spell_MinorImage extends Spell
 				eqI.setRawLogicalAnd(e.first.rawLogicalAnd());
 				eqI.basePhyStats().setDisposition(e.first.phyStats().disposition());
 				eqI.basePhyStats().setSensesMask(e.first.phyStats().sensesMask());
-				eqI.setDescription("You can see through it!");
+				eqI.setDescription(L("You can see through it!"));
 				eqI.setMaterial(RawMaterial.RESOURCE_NOTHING);
 				eqI.basePhyStats().setWeight(0);
 				eqI.recoverPhyStats();

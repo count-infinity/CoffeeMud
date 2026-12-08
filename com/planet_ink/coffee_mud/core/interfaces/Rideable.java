@@ -19,7 +19,7 @@ import java.util.Enumeration;
 import java.util.Set;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,8 @@ public interface Rideable extends Rider
 		FURNITURE_TABLE,
 		ENTER_IN,
 		LADDER,
-		WAGON
+		WAGON,
+		FURNITURE_HOOK
 		;
 		private final String friendlyCodeName;
 		private static String[] friendlyCodeNames = null;

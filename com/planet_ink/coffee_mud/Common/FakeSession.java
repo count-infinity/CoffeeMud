@@ -6,6 +6,7 @@ import java.net.Socket;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -15,22 +16,28 @@ import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount;
 import com.planet_ink.coffee_mud.Common.interfaces.Session;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionFilter;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionStatus;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CharCreationLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.ColorState;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB;
 import com.planet_ink.coffee_mud.core.CMClass;
 import com.planet_ink.coffee_mud.core.CMFile;
 import com.planet_ink.coffee_mud.core.CMLib;
 import com.planet_ink.coffee_mud.core.CMStrings;
+import com.planet_ink.coffee_mud.core.CMath;
 import com.planet_ink.coffee_mud.core.Log;
+import com.planet_ink.coffee_mud.core.MiniJSON;
+import com.planet_ink.coffee_mud.core.collections.XLinkedList;
 import com.planet_ink.coffee_mud.core.collections.XVector;
 import com.planet_ink.coffee_mud.core.interfaces.CMObject;
 import com.planet_ink.coffee_mud.core.interfaces.Environmental;
 import com.planet_ink.coffee_mud.core.interfaces.Physical;
 import com.planet_ink.coffee_mud.core.interfaces.Tickable;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,8 +58,10 @@ public class FakeSession implements Session
 	protected MOB					mob			= null;
 	protected boolean				stripSnoop	= false;
 	protected boolean				stripCRLF	= false;
-	protected Vector<String>		inputV		= new Vector<String>();
+	protected boolean				isFake		= true;
 	protected Set<Integer>			telnet		= new HashSet<Integer>();
+
+	protected LinkedList<List<String>>inputV	= new XLinkedList<List<String>>(new Vector<String>());
 
 	protected final static char[]	COLOR_CRLF	= new char[] { '\n', '\r' };
 	protected String 				stripStr	= null;
@@ -112,13 +121,18 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public void initializeSession(final Socket s, final String groupName, final String introTextStr)
+	public boolean initialize(final Socket s, final String groupName)
 	{
-		if (introTextStr.equalsIgnoreCase("MEMORY"))
+		if (groupName.equalsIgnoreCase("MEMORY"))
 			bout = new ByteArrayOutputStream();
 		else
-			theFile = new CMFile(introTextStr, null, CMFile.FLAG_LOGERRORS);
+			theFile = new CMFile(groupName, mob, CMFile.FLAG_LOGERRORS);
+		return true;
 	}
+
+	@Override
+	public void handshake(final String introText)
+	{}
 
 	@Override
 	public String getGroupName()
@@ -183,6 +197,12 @@ public class FakeSession implements Session
 	}
 
 	@Override
+	public boolean setLoggedInState(final CharCreationLibrary.LoginResult loginResult)
+	{
+		return true;
+	}
+
+	@Override
 	public String getTerminalType()
 	{
 		return "Fake";
@@ -194,15 +214,9 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public boolean isAllowedMxp(final String tag)
-	{
-		return false;
-	}
-
-	@Override
 	public boolean isFake()
 	{
-		return true;
+		return isFake;
 	}
 
 	@Override
@@ -211,15 +225,15 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public boolean sendGMCPEvent(final String eventName, final String json)
+	public void setFakeInput(final String input)
 	{
-		return false;
+		inputV.getLast().add(input);
 	}
 
 	@Override
-	public void setFakeInput(final String input)
+	public void doPing(final SessionPing ping, final Object obj)
 	{
-		inputV.add(input);
+
 	}
 
 	@Override
@@ -415,7 +429,7 @@ public class FakeSession implements Session
 	public String prompt(final String Message, final String Default)
 	{
 		onlyPrint(Message, false);
-		final String msg = readlineContinue();
+		final String msg = readlineContinue(0);
 		if (msg.length() == 0)
 			return Default;
 		return msg;
@@ -425,7 +439,7 @@ public class FakeSession implements Session
 	public void prompt(final InputCallback callBack)
 	{
 		callBack.showPrompt();
-		callBack.setInput(readlineContinue());
+		callBack.setInput(readlineContinue(0));
 		callBack.callBack();
 	}
 
@@ -466,7 +480,7 @@ public class FakeSession implements Session
 	public String choose(final String Message, final String Choices, final String Default)
 	{
 		onlyPrint(Message, false);
-		final String msg = readlineContinue();
+		final String msg = readlineContinue(0);
 		if (msg.length() == 0)
 			return Default;
 		if (Choices.toUpperCase().indexOf(msg.toUpperCase().trim()) >= 0)
@@ -489,18 +503,18 @@ public class FakeSession implements Session
 	@Override
 	public String blockingIn(final long timeoutMillis, final boolean filter)
 	{
-		return readlineContinue();
+		return readlineContinue(timeoutMillis);
 	}
 
 	@Override
-	public String readlineContinue()
+	public String readlineContinue(final long timeout)
 	{
 		synchronized (inputV)
 		{
-			if (inputV.size() == 0)
+			if((inputV.size() == 0)||(inputV.getLast().size()==0))
 				return "";
-			final String input = inputV.firstElement();
-			inputV.removeElementAt(0);
+			final String input = inputV.getLast().get(0);
+			inputV.getLast().remove(0);
 			return input;
 		}
 	}
@@ -527,7 +541,7 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public void stopSession(final boolean t1, final boolean t2, final boolean t3)
+	public void stopSession(final boolean disconnect, final boolean t1, final boolean t2, final boolean t3)
 	{
 	}
 
@@ -562,15 +576,9 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public List<String> getPreviousCMD()
+	public LinkedList<List<String>> getHistory()
 	{
 		return inputV;
-	}
-
-	@Override
-	public Enumeration<List<String>> getHistory()
-	{
-		return new XVector<List<String>>(inputV).elements();
 	}
 
 	@Override
@@ -794,10 +802,13 @@ public class FakeSession implements Session
 		if(code != null)
 		{
 			if(code.equalsIgnoreCase("STRIPSNOOP"))
-				this.stripSnoop=true;
+				this.stripSnoop=CMath.s_bool(val);
 			else
 			if(code.equalsIgnoreCase("STRIPCRLF"))
-				this.stripCRLF=true;
+				this.stripCRLF=CMath.s_bool(val);
+			else
+			if(code.equalsIgnoreCase("FAKE"))
+				this.isFake=CMath.s_bool(val);
 		}
 	}
 
@@ -808,19 +819,37 @@ public class FakeSession implements Session
 	}
 
 	@Override
-	public boolean isAllowedMcp(final String packageName, final float version)
+	public boolean isReconnectSession()
 	{
 		return false;
 	}
 
 	@Override
-	public boolean sendMcpCommand(final String packageCommand, final String parms)
+	public boolean isInlineAllowed(final InProto protocol, final String packageName, final float version)
+	{
+		return false;
+	}
+
+	@Override
+	public boolean sendInlineCommand(final InProto protocol, final String packageCommand, final String parms)
 	{
 		return false;
 	}
 
 	@Override
 	public boolean autoLogin(final String name, final String password)
+	{
+		return false;
+	}
+
+	@Override
+	public boolean isMTTS()
+	{
+		return false;
+	}
+
+	@Override
+	public boolean getMTTS(final int bitmap)
 	{
 		return false;
 	}

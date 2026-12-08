@@ -7,7 +7,7 @@ import com.planet_ink.coffee_mud.core.interfaces.CMObject;
 import com.planet_ink.coffee_mud.core.interfaces.Modifiable;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -21,10 +21,22 @@ import com.planet_ink.coffee_mud.core.interfaces.Modifiable;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+/**
+ * A simple wrapper around a Map&lt;String,String&gt; that implements the Modifiable
+ * interface.
+ *
+ * @author Bo Zimmerman
+ *
+ */
 public class CModifiableStringMap implements Map<String, String>, Modifiable
 {
 	final Map<String,String> baseMap;
 
+	/**
+	 * Construct a new CModifiableStringMap, wrapping the given base map.
+	 *
+	 * @param baseMap the map to wrap
+	 */
 	public CModifiableStringMap(final Map<String,String> baseMap)
 	{
 		this.baseMap=baseMap;

@@ -24,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -120,6 +120,36 @@ public class ScrimShaw extends EnhancedCraftingSkill implements ItemCraftor, Men
 	}
 
 	@Override
+	protected boolean deconstructRecipeInto(final MOB mob, final Item I, final RecipesBook R)
+	{
+		if((I==null)||(R==null))
+			return false;
+		if(!(this instanceof ItemCraftor))
+			return false;
+		final ItemCraftor C=(ItemCraftor)this;
+		if(!C.supportsDeconstruction())
+			return false;
+		final long oldWearMap = I.rawProperLocationBitmap();
+		if((oldWearMap & Wearable.WORN_FLOATING_NEARBY) == 0)
+			return super.deconstructRecipeInto(mob, I, R);
+		final String oldName = I.Name();
+		final String newName = CMLib.english().startWithAorAn(L(
+			"inert @x1",CMLib.english().removeArticleLead(oldName)
+		));
+		try
+		{
+			I.setName(newName);
+			I.setRawProperLocationBitmap(oldWearMap & ~Wearable.WORN_FLOATING_NEARBY);
+			return super.deconstructRecipeInto(mob, I, R);
+		}
+		finally
+		{
+			I.setRawProperLocationBitmap(oldWearMap);
+			I.setName(oldName);
+		}
+	}
+	
+	@Override
 	public void unInvoke()
 	{
 		if(canBeUninvoked())
@@ -201,6 +231,7 @@ public class ScrimShaw extends EnhancedCraftingSkill implements ItemCraftor, Men
 			case FURNITURE_SLEEP:
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 				return true;
 			default:
 				return false;
@@ -409,7 +440,7 @@ public class ScrimShaw extends EnhancedCraftingSkill implements ItemCraftor, Men
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to scrim a '@x1'.  Try \"scrim list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to scrim a '@x1'.  Try \"scrim list\" for a list.",recipeName);
 				return false;
 			}
 
@@ -492,7 +523,7 @@ public class ScrimShaw extends EnhancedCraftingSkill implements ItemCraftor, Men
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);

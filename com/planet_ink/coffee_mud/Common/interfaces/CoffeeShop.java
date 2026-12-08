@@ -8,6 +8,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShopProvider;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
@@ -15,11 +16,14 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -143,12 +147,17 @@ public interface CoffeeShop extends CMCommon
 	 * base inventory for historical reasons.  The method is called when multiple items
 	 * need to be added, or if the price is available.  This method is usually used to
 	 * build an original shop inventory.
+	 * Price Code is encoded as follows:
+	 *      -1 means to use the products native value
+	 *      just less than -100 is a quest point price
+	 *      just less than -1000 is an experience point price
+	 *
 	 * @param thisThang the item/mob/ability to sell
 	 * @param number the number of items to sell
-	 * @param price the price of the item (in base currency) or -1 to have it determined
+	 * @param priceCode the price code of the item or -1 to have it determined
 	 * @return the actual object stored in the inventory
 	 */
-	public Environmental addStoreInventory(Environmental thisThang, int number, int price);
+	public Environmental addStoreInventory(Environmental thisThang, int number, int priceCode);
 
 	/**
 	 * Total weight, in pounds, of all items in the store inventory, taking number in
@@ -173,6 +182,16 @@ public interface CoffeeShop extends CMCommon
 	public void delAllStoreInventory(Environmental thisThang);
 
 	/**
+	 * Composes the inventory as players will see it when they list it, which may
+	 * include temporary or ephemeral items not part of the base inventory.
+	 *
+	 * @param buyer the buyer whose view matters
+	 * @param shopHomeRoom the home room of the shopkeeper
+	 * @return the final list to show
+	 */
+	public List<Environmental> createListInventory(final MOB buyer, final Room shopHomeRoom);
+
+	/**
 	 * Returns whether an item with the given name is presently in this stores
 	 * stock inventory, and available for sale.
 	 * @see com.planet_ink.coffee_mud.core.interfaces.ShopKeeper#isSold(int)
@@ -186,21 +205,40 @@ public interface CoffeeShop extends CMCommon
 	 * Returns the base stock price (not the final price by any means) that the shop
 	 * will use as a foundation for determining the given items price.  -1 would mean
 	 * that the shopkeeper uses the valuation of the item as a basis, whereas another
-	 * value is in base gold.  Best to get likeThis item from the getStoreInventory()
+	 * value is in base gold.  Best to get likeThis item from the getStoreInventory(),
+	 * as this only includes price codes for native stock.
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop#getStoreInventory()
+	 *
+	 *  -1 means to use the products native value
+	 *  just less than -100 is a quest point price
+	 *  just less than -1000 is an experience point price
+	 *
 	 * @param likeThis the item like which to compare
-	 * @return the stock price of the item given.
+	 * @return the stock price code of the item given.
 	 */
-	public int stockPrice(Environmental likeThis);
+	public int stockPriceCode(Environmental likeThis);
+
+	/**
+	 * Returns the shelf product  that the shop
+	 * will use as a foundation for determining the given items price.
+	 *
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop#getStoreInventory()
+	 *
+	 * @param forMob the buyer or viewer of the item
+	 * @param likeThis the item like which to compare
+	 * @return the stock shelf object for the item given.
+	 */
+	public ShelfProduct getShelfStock(final MOB forMob, final Environmental likeThis);
 
 	/**
 	 * Returns the number of items like the one given that the shopkeeper presently
 	 * has in stock and available for sale.
-	 * @see com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop#getStoreInventory()
+	 * @param buyerM null, or the person interested in the stock
 	 * @param likeThis the item like which to compare
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop#getStoreInventory()
 	 * @return the number currently in stock.
 	 */
-	public int numberInStock(Environmental likeThis);
+	public int numberInStock(MOB buyerM, Environmental likeThis);
 
 	/**
 	 * Searches this shops stock of items for sale for one matching the given name.
@@ -282,6 +320,68 @@ public interface CoffeeShop extends CMCommon
 	public ShopKeeper shopKeeper();
 
 	/**
+	 * Returns whether this shop has the built-in shop
+	 * provider of the given ID.
+	 *
+	 * @see CoffeeShop#addShopProvider(ShopProvider)
+	 * @see CoffeeShop#delShopProvider(ShopProvider)
+	 * @see ShopProvider#claim(Environmental, MOB, CoffeeShop, Room)
+	 *
+	 * @param ID the unique if of the provider
+	 * @return true if the ID exists in this shop
+	 */
+	public boolean hasShopProvider(final String ID);
+
+	/**
+	 * Adds a new provider of temporary stock to this shop.
+	 * @see CoffeeShop#hasShopProvider(String)
+	 * @see CoffeeShop#delShopProvider(ShopProvider)
+	 *
+	 * @param provider the provider of stock
+	 */
+	public void addShopProvider(final ShopProvider provider);
+
+	/**
+	 * Removes an old provider of temporary stock from this shop.
+	 * @see CoffeeShop#hasShopProvider(String)
+	 * @see CoffeeShop#addShopProvider(ShopProvider)
+	 *
+	 * @param provider the provider of stock
+	 */
+	public void delShopProvider(final ShopProvider provider);
+
+	/**
+	 * Returns whether this shop has the built-in shelf
+	 * adjuster of the given ID.
+	 *
+	 * @see CoffeeShop#addShelfAdjuster(ShelfAdjuster)
+	 * @see CoffeeShop#delShelfAdjuster(ShelfAdjuster)
+	 * @see ShelfAdjuster#adjustShelf(ShelfProduct, MOB, CoffeeShop, Room)
+	 *
+	 * @param ID the unique if of the adjuster
+	 * @return true if the ID exists in this shop
+	 */
+	public boolean hasShelfAdjuster(final String ID);
+
+	/**
+	 * Adds a new provider of temporary stock to this shop.
+	 * @see CoffeeShop#hasShelfAdjuster(String)
+	 * @see CoffeeShop#delShelfAdjuster(ShelfAdjuster)
+	 *
+	 * @param adjuster the adjuster of items
+	 */
+	public void addShelfAdjuster(final ShelfAdjuster adjuster);
+
+	/**
+	 * Removes an old provider of temporary stock from this shop.
+	 * @see CoffeeShop#hasShelfAdjuster(String)
+	 * @see CoffeeShop#addShelfAdjuster(ShelfAdjuster)
+	 *
+	 * @param adjuster the adjuster of items
+	 */
+	public void delShelfAdjuster(final ShelfAdjuster adjuster);
+
+	/**
 	 * Returns a thin copy with independent lists, but the
 	 * same items as the original host.
 	 * @return the thin copy
@@ -297,26 +397,145 @@ public interface CoffeeShop extends CMCommon
 	public boolean isSold(int code);
 
 	/**
+	 * Some products, by their nature, are exempt from various influences
+	 * on the price of goods.  These flags exist to signal which products
+	 * are of that sort.
+	 */
+	public static enum ShelfPriceFlag
+	{
+		/**
+		 * Exempt from Charisma lowering a price.
+		 */
+		NO_CHARISMA,
+		/**
+		 * Exempt from property taxes.
+		 */
+		NO_TAXES,
+		/**
+		 * Exempt from ShopKeepr or area prejudices.
+		 */
+		NO_PREJUDICE,
+		/**
+		 * Discount for magic aura buying magic items
+		 */
+		NO_MAGIC_DISCOUNT,
+		/**
+		 * No depreciation due to stock
+		 */
+		NO_DEPRECIATION,
+		/**
+		 * Best price
+		 */
+		BEST_PRICE
+	}
+
+	/**
 	 * Class for representing a shelf product, holding
 	 * an item prototype, the number in stock, and the
 	 * price.  A price of -1 means to use the items
 	 * calculated value (common).
 	 * @author Bo Zimmerman
 	 */
-	public static class ShelfProduct
+	public static interface ShelfProduct extends Cost
 	{
-		public Environmental product;
-		public int number;
-		public int price;
-		public ShelfProduct(final Environmental E, final int number, final int price)
-		{
-			this.product=E;this.number=number;this.price=price;
-		}
-		@Override
-		public int hashCode()
-		{
-			return product.hashCode() ^ number ^ price;
-		}
+		/**
+		 * The product on the shelf
+		 * @return the product on the shelf
+		 */
+		public Environmental product();
+
+		/**
+		 * The number of items on the shelf
+		 * @return the number of items on the shelf
+		 */
+		public int number();
+
+		/**
+		 * Encoded price integer, where:
+		 *  greater than or equal to 0 is a money price in shop currency
+		 *  -1 means to use the products native value
+		 *  just less than -100 is a quest point price
+		 *  just less than -1000 is an experience point price
+		 * @return the price code
+		 */
+		public int priceCode();
+
+		/**
+		 * Adjusts the number of items.
+		 *
+		 * @param adj the adjustment up or down or 0
+		 */
+		public void adjNumber(int adj);
+
+		/**
+		 * Sets a new price code.
+		 * @param priceCode the new price code (see {@link #priceCode()})
+		 */
+		public void setPriceCode(final int priceCode);
+
+		/**
+		 * Replaces the existing product with this new one.
+		 * @param product the new product
+		 */
+		public void replaceProduct(final Environmental product);
+
+		/**
+		 * Returns a writeable set of shelf flags that may be set
+		 * on a product-by-product basis to remove influences.
+		 * @see ShelfPriceFlag
+		 *
+		 * @return the set of shelf flags
+		 */
+		public Set<ShelfPriceFlag> shelfFlags();
+	}
+
+	/**
+	 * Interface that provides items to a shop
+	 * for just-in-time availability, meaning they
+	 * aren't a part of the permanent stock.
+	 */
+	public static interface ShopProvider extends CMObject
+	{
+		/**
+		 * Returns the stock that this provider
+		 * provides.
+		 *
+		 * @param buyer the buyer interested
+		 * @param shop the shop contents of the shopkeeper selling
+		 * @param myRoom the room this all takes place in
+		 * @return the collection of new things to put on the temporary list
+		 */
+		public Collection<ShelfProduct> getStock(final MOB buyer, final CoffeeShop shop, final Room myRoom);
+
+		/**
+		 * If the given item can be claimed as having been provided by this provider, it should
+		 * return a shelfProduct for that item, or null otherwise.
+		 *
+		 * @param product the product to inspect
+		 * @param buyer the buyer mob
+		 * @param shop the shop thats curious
+		 * @param myRoom the room all this takes place in
+		 * @return null if unrelated, or a new shelfProduct for the given item
+		 */
+		public ShelfProduct claim(final Environmental product, final MOB buyer, final CoffeeShop shop, final Room myRoom);
+	}
+
+	/**
+	 * Interface that can alter or flag prices or items on particular
+	 * items at particular times by altering it's ShelfProduct.  
+	 * Such adjusters are generally very temporary.
+	 */
+	public static interface ShelfAdjuster extends CMObject
+	{
+		/**
+		 * Returns a new shelf item for the given item, or null to do nothing.
+		 * @param old the previous shelf item
+		 * @param buyer the buyer mob
+		 * @param shop the shop thats curious
+		 * @param myRoom the room all this takes place in
+		 * @return null if no modification, or a new ShelfProduct, or just a slightly altered one.
+		 */
+		public ShelfProduct adjustShelf(final ShelfProduct old, final MOB buyer, final CoffeeShop shop, final Room myRoom);
 	}
 
 	/**

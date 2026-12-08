@@ -10,14 +10,14 @@
 	<meta name="ROBOTS" content="NOINDEX, NOFOLLOW">
  	<link rel="grinder icon" href="/images/grinder.ico" >
 	<link rel="STYLESHEET" TYPE="TEXT/CSS" HREF="/grinder/grinder.css">
-	<title>CoffeeMud MUDGrinder</title>
+	<title>@MudName@ MUDGrinder</title>
 </head>
 <BODY>
 <TABLE WIDTH=90% CELLSPACING=0 CELLPADDING=0 BORDER=0>
 <TR>
 <TD WIDTH=100% ALIGN=CENTER>
 	<FORM  ACCEPT-CHARSET="UTF-8" NAME=AREAEDIT TARGET=_top METHOD=POST ACTION="/grinder/player.cmvp">
-	<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+	
 	<INPUT TYPE=HIDDEN NAME=PLAYER VALUE="@PlayerID@">
 	<INPUT TYPE=HIDDEN NAME=FUNCTION VALUE="EDIT">
 	<INPUT TYPE=HIDDEN NAME=ACTION VALUE="FIRSTTIME">

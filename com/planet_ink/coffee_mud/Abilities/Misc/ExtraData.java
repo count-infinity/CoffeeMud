@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,6 +80,12 @@ public class ExtraData extends ThinAbility
 	public String text()
 	{
 		return CMLib.xml().toXML(this.data);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Extra key-value data (XML)/colh=XML)...])";
 	}
 
 	@Override
@@ -185,7 +191,7 @@ public class ExtraData extends ThinAbility
 	@Override
 	public boolean sameAs(final Environmental E)
 	{
-		if(!(E instanceof ThinAbility))
+		if(!(E instanceof ExtraData))
 			return false;
 		final String[] CODES=this.getStatCodes();
 		for(int i=0;i<CODES.length;i++)

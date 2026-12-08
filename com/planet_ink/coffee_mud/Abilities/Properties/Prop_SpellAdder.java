@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -106,6 +106,23 @@ public class Prop_SpellAdder extends Property implements AbilityContainer, Trigg
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"[CHECK(name=NOUNINVOKE/prompt=No-Uninvoke/colh=NoUnv)]/"
+				+"[CHECK(name=ONCLOSED/prompt=On Closed/colh=OnClose)]/"
+				+"(LEVEL=[NUMBER(prompt=Level/colh=Lvl)])/"
+				+"(MAXTICKS=[NUMBER(prompt=MaxTicks/colh=MxTk)])/"
+				+"(TICKS=[NUMBER(prompt=Ticks/colh=Ticks)])/"
+				+"([NUMBER(prompt=Chance%/colh=Chance%)]% )"
+				+"([ABILITY_ID(prompt=Ability/colh=Able)]"
+				+"(\\([STRING(prompt=Parameters/colh=Parms)..\\)]\\)   ))"
+				+")..;)(;)"
+				+"(MASK=[ZAPPERMASK(prompt=Player Mask/colh=Mask).. ])"
+				;
+	}
+
+	@Override
 	public void setMiscText(final String newText)
 	{
 		super.setMiscText(newText);
@@ -166,6 +183,19 @@ public class Prop_SpellAdder extends Property implements AbilityContainer, Trigg
 			}
 			if(setOtherField(thisOne))
 				continue;
+			//TODO: RESTORE THE COMMENTED OVER THE BELOW:
+			/**
+			final int pctDex=thisOne.indexOf("% ");
+			if((pctDex>0) && (pctDex<5) && (thisOne.substring(pctDex+1).trim().length()>0))
+				thisOne=thisOne.substring(pctDex+1).trim();
+			final List<Ability> aList=CMLib.coffeeMaker().getCodedEffects(thisOne, null);
+			if(aList.size()>0)
+			{
+				final Ability A=aList.get(0);
+				if((A.classificationCode()&Ability.ALL_DOMAINS)!=Ability.DOMAIN_ARCHON)
+					spellV.add(A, ticks);
+			}
+			 */
 			final int pctDex=thisOne.indexOf("% ");
 			if((pctDex>0) && (thisOne.substring(pctDex+1).trim().length()>0))
 				thisOne=thisOne.substring(pctDex+1).trim();
@@ -332,6 +362,8 @@ public class Prop_SpellAdder extends Property implements AbilityContainer, Trigg
 			// which means they dont go away when item is removed.
 			if(EA!=null)
 			{
+				if(EA.invoker() == null)
+					EA.setInvoker(qualMOB);
 				if((maxTicks>0)
 				&&(maxTicks<Short.MAX_VALUE)
 				&&(CMath.s_int(EA.getStat("TICKDOWN"))>maxTicks))

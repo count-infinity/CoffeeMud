@@ -13,12 +13,13 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ListingLibrary;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
+import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -83,7 +84,7 @@ public class Who extends StdCommand
 		for(int i=1;i<=2;i++)
 			width+=colWidths[i]+1;
 		final StringBuilder tail=new StringBuilder("");
-		tail.append(L("^x["+CMStrings.padRight(L("Total "+word+" online"),width)+"]^.^N @x1\n\r",""+amt));
+		tail.append("^x["+CMStrings.padRight(L("Total @x1 online",word),width)+"]^.^N "+amt+"\n\r");
 		return tail.toString();
 	}
 
@@ -131,6 +132,8 @@ public class Who extends StdCommand
 		msg.append("^x[").append(CMStrings.padRight(L("Name"),colWidths[headCol])).append("]^.^N ");
 		msg.append(CMStrings.limit(name,datWidth));
 		msg.append("\n\r");
+		if(who.isAttributeSet(Attrib.LFG))
+			msg.append(L("\n\r^g* Looking for Group^?\n\r"));
 		return msg;
 	}
 
@@ -165,7 +168,10 @@ public class Who extends StdCommand
 				msg.append(CMStrings.padRight(levelStr,colWidths[2]));
 		}
 		final String name=getWhoName(who, viewerM);
-		msg.append("] "+CMStrings.padRight(name,colWidths[3]));
+		final int namelen = who.isAttributeSet(Attrib.LFG)?colWidths[3]-5:colWidths[3];
+		msg.append("] "+CMStrings.padRight(name,namelen));
+		if(who.isAttributeSet(Attrib.LFG))
+			msg.append(L("^g[LFG]^?"));
 		msg.append("\n\r");
 		return msg;
 	}
@@ -260,11 +266,10 @@ public class Who extends StdCommand
 		&&(mob!=null)
 		&&(mobName.startsWith("@")))
 		{
-			if((!(CMLib.intermud().i3online()))
-			&&(!CMLib.intermud().imc2online()))
+			if(!CMLib.intermud().isAnyNonCM1Online())
 				mob.tell(L("Intermud is unavailable."));
 			else
-				CMLib.intermud().i3who(mob,mobName.substring(1));
+				CMLib.intermud().imudWho(mob,mobName.substring(1));
 			return false;
 		}
 
@@ -396,10 +401,13 @@ public class Who extends StdCommand
 					final String accountName = (pStats2 != null) && (pStats2.getAccount() != null) ? pStats2.getAccount().getAccountName() : "?!?";
 					msg.append("["+CMStrings.padRight(accountName,colWidths[0]));
 					final String name=getPlainWhoName(mob2);
-					msg.append("] "+CMStrings.padRight(name,colWidths[1]));
+					final int namelen = mob2.isAttributeSet(Attrib.LFG)?colWidths[1]-5:colWidths[1];
+					msg.append("] "+CMStrings.padRight(name,namelen));
+					if(mob2.isAttributeSet(Attrib.LFG))
+						msg.append("^g[LFG]^?");
 					msg.append("\n\r");
 				}
-				//msg.append(L("^x["+CMStrings.padRight("Total Characters",colWidths[0])+"]^.^N @x1\n\r",""+mobs.size()));
+				//msg.append("^x["+CMStrings.padRight(L("Total Characters"),colWidths[0])+"]^.^N "+mobs.size()+"\n\r"));
 				mob.tell(msg.toString());
 				return false;
 			}

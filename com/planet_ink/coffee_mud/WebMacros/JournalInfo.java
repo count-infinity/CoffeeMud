@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.WebMacros.AreaScriptNext.AreaScriptInstance;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,14 +90,15 @@ public class JournalInfo extends StdWebMacro
 		else
 		if(parent.equals("*"))
 			parent=null;
-		else
-		if(parent.length()>0)
+		if((parent!=null)&&(parent.length()>0))
 		{
 			page=mpage;
 			dbsearch=null;
 		}
 		if(page!=null)
 		{
+			if(page.endsWith(","))
+				page=page.substring(0,page.length()-1);
 			if(page.length()==0)
 				page="0";
 			else
@@ -254,7 +255,7 @@ public class JournalInfo extends StdWebMacro
 			}
 		}
 
-		final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		if((CMLib.journals().isArchonJournalName(journalName))&&((M==null)||(!CMSecurity.isASysOp(M))))
 			return " @break@";
 
@@ -280,7 +281,7 @@ public class JournalInfo extends StdWebMacro
 		else
 		{
 			final String page=httpReq.getUrlParameter("JOURNALPAGE");
-			final String mpage=httpReq.getUrlParameter("MESSAGEPAGE");
+			String mpage=httpReq.getUrlParameter("MESSAGEPAGE");
 			final String parent=httpReq.getUrlParameter("JOURNALPARENT");
 			final String dbsearch=httpReq.getUrlParameter("DBSEARCH");
 			int pageLimit;
@@ -290,6 +291,8 @@ public class JournalInfo extends StdWebMacro
 				pageLimit = CMProps.getIntVar(CMProps.Int.JOURNALLIMIT);
 			if(pageLimit <= 0)
 				pageLimit=Integer.MAX_VALUE;
+			if(mpage == null)
+				mpage="0";
 			if((page!=null)&&(page.length()>0))
 			{
 				final List<JournalEntry> msgs=JournalInfo.getMessages(journalName,journal,page,mpage,parent,dbsearch,pageLimit, httpReq.getRequestObjects());
@@ -485,6 +488,18 @@ public class JournalInfo extends StdWebMacro
 			if(parms.containsKey("MESSAGE"))
 			{
 				String s=entry.msg();
+				if(parms.containsKey("SMARTTAGS"))
+				{
+					final boolean forum = CMLib.journals().getForumJournal(journalName) != null;
+					if(!forum)
+					{
+						s=CMStrings.replaceAll(s,"&","&amp;");
+						s=CMStrings.replaceAll(s,"<","&lt;");
+						s=CMStrings.replaceAll(s,">","&gt;");
+						s=CMStrings.replaceAll(s,JournalsLibrary.JOURNAL_BOUNDARY,"\n<HR>");
+						s=CMStrings.replaceAll(s,"%0D","<BR>");
+					}
+				}
 				if(parms.containsKey("NOREPLIES"))
 				{
 					final int x=s.indexOf(JournalsLibrary.JOURNAL_BOUNDARY);

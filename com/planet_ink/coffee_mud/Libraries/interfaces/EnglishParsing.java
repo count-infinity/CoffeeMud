@@ -18,9 +18,10 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -203,6 +204,14 @@ public interface EnglishParsing extends CMLibrary
 	 * @return the word, pluralized, hopefuly
 	 */
 	public String makePlural(String str);
+
+	/**
+	 * Attempts to make the given noun possessive.
+	 *
+	 * @param str the string to make possessive
+	 * @return the possessive version of the string.
+	 */
+	public String makePossessive(final String str);
 
 	/**
 	 * Attempts to de-pluralize a given word.
@@ -900,6 +909,17 @@ public interface EnglishParsing extends CMLibrary
 	public Triad<String, Double, Long> parseMoneyStringSDL(MOB mob, String moneyStr, String correctCurrency);
 
 	/**
+	 * For cases when a string input probably contains an amount of money,
+	 * this method is used to determine the currency, denomination, and
+	 * number of units of that currency.
+	 *
+	 * @param currency the type of currency to prefer
+	 * @param moneyStr the parsable user input
+	 * @return the currency, denomination, and amount as a triad
+	 */
+	public Triad<String, Double, Long> parseMoneyStringSDL(String currency, String moneyStr);
+
+	/**
 	 * For cases when a string input must contain an amount of money,
 	 * this method is used to determine the currency id reflect by
 	 * the whole denomination specified by the given user input.
@@ -1099,5 +1119,14 @@ public interface EnglishParsing extends CMLibrary
 	 * @param dist the user-entered string
 	 * @return the distance in decameters
 	 */
-	public Long parseSpaceDistance(String dist);
+	public BigDecimal parseSpaceDistance(String dist);
+
+	/**
+	 * Returns a speed in decameters/second represented by the given
+	 * parsable user-entered string.
+	 *
+	 * @param speed the user-entered string
+	 * @return the speed in decameters/sec or null
+	 */
+	public BigDecimal parseSpaceSpeed(String speed);
 }

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -146,6 +146,7 @@ public class Hobbit extends StdRace
 		affectableStats.adjStat(CharStats.STAT_DEXTERITY,1);
 		affectableStats.adjStat(CharStats.STAT_STRENGTH,-1);
 		affectableStats.setStat(CharStats.STAT_SAVE_PARALYSIS,affectableStats.getStat(CharStats.STAT_SAVE_PARALYSIS)+10);
+		affectableStats.setStat(CharStats.STAT_SAVE_POLYMORPH,affectableStats.getStat(CharStats.STAT_SAVE_POLYMORPH)+10);
 		affectableStats.setStat(CharStats.STAT_SAVE_DETECTION,affectableStats.getStat(CharStats.STAT_SAVE_DETECTION)+10);
 	}
 
@@ -156,6 +157,7 @@ public class Hobbit extends StdRace
 		affectableStats.adjStat(CharStats.STAT_DEXTERITY,-1);
 		affectableStats.adjStat(CharStats.STAT_STRENGTH,+1);
 		affectableStats.setStat(CharStats.STAT_SAVE_PARALYSIS,affectableStats.getStat(CharStats.STAT_SAVE_PARALYSIS)-10);
+		affectableStats.setStat(CharStats.STAT_SAVE_POLYMORPH,affectableStats.getStat(CharStats.STAT_SAVE_POLYMORPH)-10);
 		affectableStats.setStat(CharStats.STAT_SAVE_DETECTION,affectableStats.getStat(CharStats.STAT_SAVE_DETECTION)-10);
 	}
 

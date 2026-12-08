@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Items.Basic;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Rideable.Basis;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -18,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,6 +50,28 @@ public class StdRideable extends StdContainer implements Rideable
 	protected String		stateSubjectStr	= "";
 	protected String		mountString		= "";
 	protected String		dismountString	= "";
+
+	private static String DEFAULT_RIDE_STRING = CMLib.lang().L("ride(s)");
+	private static String DEFAULT_BEING_RIDDEN_BY_STRING = CMLib.lang().L("being ridden by");
+	private static String DEFAULT_ON_STRING = CMLib.lang().L("on");
+	private static String DEFAULT_IN_STRING = CMLib.lang().L("in");
+	private static String DEFAULT_AT_STRING = CMLib.lang().L("at");
+	private static String DEFAULT_RIDING_IN_STRING = CMLib.lang().L("riding in");
+	private static String DEFAULT_CLIMBING_ON_STRING = CMLib.lang().L("climbing on");
+	private static String DEFAULT_BOARDS_STRING = CMLib.lang().L("board(s)");
+	private static String DEFAULT_SITS_ON_STRING = CMLib.lang().L("sit(s) on");
+	private static String DEFAULT_SITS_AT_STRING = CMLib.lang().L("sit(s) at");
+	private static String DEFAULT_GETS_INTO_STRING = CMLib.lang().L("get(s) into");
+	private static String DEFAULT_CLIMBS_ONTO_STRING = CMLib.lang().L("climb(s) onto");
+	private static String DEFAULT_SITS_DOWN_ON_STRING = CMLib.lang().L("sit(s) down on");
+	private static String DEFAULT_LIES_DOWN_ON_STRING = CMLib.lang().L("lie(s) down on");
+	private static String DEFAULT_DISEMBARKS_FROM_STRING = CMLib.lang().L("disembark(s) from");
+	private static String DEFAULT_GETS_UP_FROM_STRING = CMLib.lang().L("get(s) up from");
+	private static String DEFAULT_GETS_OFF_OF_STRING = CMLib.lang().L("get(s) off of");
+	private static String DEFAULT_GETS_OUT_OF_STRING = CMLib.lang().L("get(s) out of");
+	private static String DEFAULT_REMOVES_THEMSELVES_FROM_STRING = CMLib.lang().L("remove(s) themselves from");
+	private static String DEFAULT_OCCUPIED_BY_STRING = CMLib.lang().L("occupied by");
+	private static String DEFAULT_HOLDING_STRING = CMLib.lang().L("holding");
 
 	public StdRideable()
 	{
@@ -117,6 +140,7 @@ public class StdRideable extends StdContainer implements Rideable
 		{
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 			case ENTER_IN:
 			case FURNITURE_SLEEP:
 			case LADDER:
@@ -165,7 +189,7 @@ public class StdRideable extends StdContainer implements Rideable
 		{
 			return riders.get(which);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException e)
+		catch (final IndexOutOfBoundsException e)
 		{
 		}
 		return null;
@@ -234,6 +258,8 @@ public class StdRideable extends StdContainer implements Rideable
 			return L("a bed");
 		case FURNITURE_TABLE:
 			return L("a table");
+		case FURNITURE_HOOK:
+			return L("a hook");
 		case ENTER_IN:
 			return L("a thing to get in");
 		case LADDER:
@@ -272,19 +298,20 @@ public class StdRideable extends StdContainer implements Rideable
 			case LAND_BASED:
 			case WAGON:
 			case WATER_BASED:
-				return "riding in";
+				return DEFAULT_RIDING_IN_STRING;
 			case ENTER_IN:
-				return "in";
+				return DEFAULT_IN_STRING;
 			case FURNITURE_SIT:
-				return "on";
+				return DEFAULT_ON_STRING;
 			case FURNITURE_TABLE:
-				return "at";
+				return DEFAULT_AT_STRING;
 			case LADDER:
-				return "climbing on";
+				return DEFAULT_CLIMBING_ON_STRING;
 			case FURNITURE_SLEEP:
-				return "on";
+			case FURNITURE_HOOK:
+				return DEFAULT_ON_STRING;
 			}
-			return "riding in";
+			return DEFAULT_RIDING_IN_STRING;
 		}
 		return stateString;
 	}
@@ -322,13 +349,14 @@ public class StdRideable extends StdContainer implements Rideable
 			case WATER_BASED:
 			case FURNITURE_SLEEP:
 			case ENTER_IN:
-				return "in";
+				return DEFAULT_IN_STRING;
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 			case LADDER:
-				return "on";
+				return DEFAULT_ON_STRING;
 			}
-			return "in";
+			return DEFAULT_IN_STRING;
 		}
 		return putString;
 	}
@@ -357,7 +385,7 @@ public class StdRideable extends StdContainer implements Rideable
 	public String rideString(final Rider R)
 	{
 		if((R==null)||(rideString.length()==0))
-			return "ride(s)";
+			return DEFAULT_RIDE_STRING;
 		return rideString;
 	}
 
@@ -398,21 +426,22 @@ public class StdRideable extends StdContainer implements Rideable
 			case LAND_BASED:
 			case WAGON:
 			case WATER_BASED:
-				return "board(s)";
+				return DEFAULT_BOARDS_STRING;
 			case FURNITURE_SIT:
-				return "sit(s) on";
+				return DEFAULT_SITS_ON_STRING;
 			case FURNITURE_TABLE:
-				return "sit(s) at";
+				return DEFAULT_SITS_AT_STRING;
 			case ENTER_IN:
-				return "get(s) into";
+				return DEFAULT_GETS_INTO_STRING;
 			case LADDER:
-				return "climb(s) onto";
+			case FURNITURE_HOOK:
+				return DEFAULT_CLIMBS_ONTO_STRING;
 			case FURNITURE_SLEEP:
 				if(commandType==CMMsg.TYP_SIT)
-					return "sit(s) down on";
-				return "lie(s) down on";
+					return DEFAULT_SITS_DOWN_ON_STRING;
+				return DEFAULT_LIES_DOWN_ON_STRING;
 			}
-			return "board(s)";
+			return DEFAULT_BOARDS_STRING;
 		}
 		return mountString;
 	}
@@ -441,18 +470,20 @@ public class StdRideable extends StdContainer implements Rideable
 			case AIR_FLYING:
 			case LAND_BASED:
 			case WATER_BASED:
-				return "disembark(s) from";
+				return DEFAULT_DISEMBARKS_FROM_STRING;
 			case FURNITURE_TABLE:
-				return "get(s) up from";
+				return DEFAULT_GETS_UP_FROM_STRING;
 			case FURNITURE_SIT:
 			case FURNITURE_SLEEP:
 			case WAGON:
 			case LADDER:
-				return "get(s) off of";
+				return DEFAULT_GETS_OFF_OF_STRING;
 			case ENTER_IN:
-				return "get(s) out of";
+				return DEFAULT_GETS_OUT_OF_STRING;
+			case FURNITURE_HOOK:
+				return DEFAULT_REMOVES_THEMSELVES_FROM_STRING;
 			}
-			return "disembark(s) from";
+			return DEFAULT_DISEMBARKS_FROM_STRING;
 		}
 		return dismountString;
 	}
@@ -488,17 +519,19 @@ public class StdRideable extends StdContainer implements Rideable
 			case LAND_BASED:
 			case WATER_BASED:
 			case WAGON:
-				return "being ridden by";
+				return DEFAULT_BEING_RIDDEN_BY_STRING;
 			case FURNITURE_TABLE:
-				return "occupied by";
+				return DEFAULT_OCCUPIED_BY_STRING;
 			case FURNITURE_SIT:
 				return "";
 			case FURNITURE_SLEEP:
 				return "";
 			case ENTER_IN:
-				return "occupied by";
+				return DEFAULT_OCCUPIED_BY_STRING;
 			case LADDER:
-				return "occupied by";
+				return DEFAULT_OCCUPIED_BY_STRING;
+			case FURNITURE_HOOK:
+				return DEFAULT_HOLDING_STRING;
 			}
 			return "";
 		}
@@ -597,6 +630,36 @@ public class StdRideable extends StdContainer implements Rideable
 			}
 			return sendBack.toString();
 		}
+ 		else
+ 		if((rideBasis()==Basis.FURNITURE_HOOK)
+ 		&&(stateStringSubject(this).length()>0)
+ 		&&(displayText!=null)
+ 		&&(displayText.length()>0)
+ 		&&CMLib.flags().isWithSeenContents(this))
+ 		{
+ 			final List<Item> contents =this.getContents();
+ 	 		if(contents.size()>0)
+ 	 		{
+ 				final StringBuffer sendBack=new StringBuffer(name(mob));
+ 				sendBack.append(" "+stateStringSubject(this)+" ");
+ 				for(int r=0;r<contents.size();r++)
+ 				{
+ 					final Item I = contents.get(r);
+ 					if(I!=null)
+ 					{
+ 						if(r>0)
+ 						{
+ 							sendBack.append(", ");
+ 							if(r==numRiders()-1)
+ 								sendBack.append("and ");
+ 						}
+ 						sendBack.append(I.name(mob));
+ 					}
+
+ 				}
+ 				return sendBack.toString();
+ 	 		}
+ 		}
 		return super.displayText(mob);
 	}
 
@@ -635,6 +698,18 @@ public class StdRideable extends StdContainer implements Rideable
 			{
 				msg.source().tell(L("You cannot retreat while @x1 @x2!",stateString(msg.source()),name(msg.source())));
 				return false;
+			}
+			break;
+		case CMMsg.TYP_PUT:
+			if((msg.tool() instanceof Item)
+			&&(msg.target()==this))
+			{
+				if((rideBasis == Rideable.Basis.FURNITURE_HOOK)
+				&&(getContents().size()>=this.riderCapacity()))
+				{
+					msg.source().tell(L("@x1 can't hold any more.",name(msg.source())));
+					return false;
+				}
 			}
 			break;
 		case CMMsg.TYP_DISMOUNT:
@@ -678,6 +753,9 @@ public class StdRideable extends StdContainer implements Rideable
 					if(CMLib.flags().isSleeping(msg.source()))
 						return true;
 					break;
+				case FURNITURE_HOOK:
+					msg.source().tell(L("You can't do that to @x1.",name(msg.source())));
+					return false;
 				default:
 					break;
 				}
@@ -778,6 +856,12 @@ public class StdRideable extends StdContainer implements Rideable
 			&&(((Item)msg.tool()).container() != container()))
 			{
 				msg.source().tell(null,msg.tool(),null,L("<T-NAME> can't be mounted to @x1 from where it is!",name(msg.source())));
+				return false;
+			}
+			else
+			if(rideBasis()==Basis.FURNITURE_HOOK)
+			{
+				msg.source().tell(L("You can't do that to @x1.",name(msg.source())));
 				return false;
 			}
 			else

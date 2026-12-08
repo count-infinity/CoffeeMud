@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,11 +55,24 @@ public class Poison_Alcohol extends Poison
 	}
 
 	private static final String[] triggerStrings = I(new String[] { "POISONALCOHOL" });
+	private final static String localizedDisplay1 = CMLib.lang().L("(Holding your own)");
+	private final static String localizedDisplay2 = CMLib.lang().L("(Tipsy)");
+	private final static String localizedDisplay3 = CMLib.lang().L("(Drunk)");
+	private final static String localizedDisplay4 = CMLib.lang().L("(Smashed)");
 
 	@Override
 	public String displayText()
 	{
-		return (drunkness <= 0) ? "(Holding your own)" : (drunkness <= 3) ? "(Tipsy)" : ((drunkness < 10) ? "(Drunk)" : "(Smashed)");
+		if(drunkness <= 0)
+			return localizedDisplay1;
+		else
+		if(drunkness <= 3)
+			return localizedDisplay2;
+		else
+		if(drunkness < 10)
+			return localizedDisplay3;
+		else
+			return localizedDisplay4;
 	}
 
 	@Override
@@ -89,13 +102,13 @@ public class Poison_Alcohol extends Poison
 	@Override
 	protected String POISON_DONE()
 	{
-		return "You feel sober again.";
+		return L("You feel sober again.");
 	}
 
 	@Override
 	protected String POISON_START()
 	{
-		return "^G<S-NAME> burp(s)!^?";
+		return L("^G<S-NAME> burp(s)!^?");
 	}
 
 	@Override
@@ -107,13 +120,13 @@ public class Poison_Alcohol extends Poison
 	@Override
 	protected String POISON_CAST()
 	{
-		return "^F^<FIGHT^><S-NAME> inebriate(s) <T-NAMESELF>!^</FIGHT^>^?";
+		return L("^F^<FIGHT^><S-NAME> inebriate(s) <T-NAMESELF>!^</FIGHT^>^?");
 	}
 
 	@Override
 	protected String POISON_FAIL()
 	{
-		return "<S-NAME> attempt(s) to inebriate <T-NAMESELF>, but fail(s).";
+		return L("<S-NAME> attempt(s) to inebriate <T-NAMESELF>, but fail(s).");
 	}
 
 	@Override
@@ -126,12 +139,12 @@ public class Poison_Alcohol extends Poison
 
 	protected int alcoholContribution()
 	{
-		return 1;
+		return (int)Math.round(rank);
 	}
 
-	protected int level()
+	protected int alchoholLevel()
 	{
-		return 1;
+		return (int)Math.round(rank);
 	}
 
 	protected int drunkness = 5;
@@ -176,13 +189,15 @@ public class Poison_Alcohol extends Poison
 	@Override
 	public void affectPhyStats(final Physical affected, final PhyStats affectableStats)
 	{
+		super.affectPhyStats(affected, affectableStats);
 		if((affected instanceof MOB)&&(drunkness>0))
-			affectableStats.setAttackAdjustment(affectableStats.attackAdjustment()-(drunkness+((MOB)affected).phyStats().level()));
+			affectableStats.setAttackAdjustment(affectableStats.attackAdjustment()-(drunkness+affected.phyStats().level()));
 	}
 
 	@Override
 	public void affectCharStats(final MOB affected, final CharStats affectableStats)
 	{
+		super.affectCharStats(affected, affectableStats);
 		affectableStats.setStat(CharStats.STAT_DEXTERITY,(affectableStats.getStat(CharStats.STAT_DEXTERITY)-drunkness));
 		if(affectableStats.getStat(CharStats.STAT_DEXTERITY)<=0)
 			affectableStats.setStat(CharStats.STAT_DEXTERITY,1);
@@ -419,7 +434,7 @@ public class Poison_Alcohol extends Poison
 				if(A instanceof Poison_Alcohol)
 				{
 					largest+=((Poison_Alcohol)A).drunkness;
-					if(((Poison_Alcohol)A).level()>=level())
+					if(((Poison_Alcohol)A).alchoholLevel()>=alchoholLevel())
 						found.addElement(A);
 					else
 						remove.addElement(A);

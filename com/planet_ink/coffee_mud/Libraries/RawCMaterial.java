@@ -21,7 +21,7 @@ import java.util.*;
 import java.util.regex.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -64,10 +64,10 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 			return false;
 		final ItemPossessor O=I.owner();
 		if(O instanceof MOB)
-			((MOB)O).delItem(I);
+			O.delItem(I);
 		else
 		if(O instanceof Room)
-			((Room)O).delItem(I);
+			O.delItem(I);
 		I.setOwner(null);
 		I.destroy();
 		return true;
@@ -213,6 +213,7 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 			((MOB)owner).moveItemTo(bundle);
 			bundle.setContainer(C);
 		}
+		bundle.recoverPhyStats();
 		final Room R=CMLib.map().roomLocation(bundle);
 		if(R!=null)
 			R.recoverRoomStats();
@@ -433,6 +434,53 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 			}
 			else
 				return new XVector<Item>(I);
+		}
+		else
+		if((I instanceof AutoBundler)
+		&&(I.container()==C)
+		&&(!CMLib.flags().isOnFire(I)))
+		{
+			final AutoBundler pkg=(AutoBundler)I;
+			if(number<=0)
+				number=pkg.getBundleSize();
+			if(number<=0)
+				number=1;
+			if(number>pkg.getBundleSize())
+				number=pkg.getBundleSize();
+			final Environmental owner=I.owner();
+			final List<Item> bundle = new Vector<Item>();
+			for(int n=0;n<number;n++)
+			{
+				if(pkg.getBundleSize()<=bundleSize)
+				{
+					bundle.add((Item)pkg);
+					break;
+				}
+				final AutoBundler newBundle = (AutoBundler)pkg.copyOf();
+				newBundle.setBundleSize(bundleSize);
+				pkg.setBundleSize(pkg.getBundleSize()-bundleSize);
+				I = (Item)newBundle;
+				if(owner instanceof Room)
+					((Room)owner).addItem(I,ItemPossessor.Expire.Player_Drop);
+				else
+				if(owner instanceof MOB)
+					((MOB)owner).addItem(I);
+				I.setContainer(C);
+				bundle.add(I);
+				// now move it to the end!
+				if(owner instanceof Room)
+				{
+					((Room)owner).delItem((Item)pkg);
+					((Room)owner).addItem((Item)pkg,ItemPossessor.Expire.Player_Drop);
+				}
+				else
+				if(owner instanceof MOB)
+				{
+					((MOB)owner).delItem((Item)pkg);
+					((MOB)owner).addItem((Item)pkg);
+				}
+			}
+			return bundle;
 		}
 		return null;
 	}
@@ -743,6 +791,8 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 			return CMStrings.capitalizeAndLower(getMaterialDesc(I.material()));
 		if(I instanceof Weapon)
 			return "weapons";
+		if(I instanceof FalseLimb)
+			return "body part";
 		if(I instanceof Armor)
 			return "armor";
 		if(I instanceof Coins)
@@ -841,6 +891,25 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 	}
 
 	@Override
+	public String makeResourceWord(final int rscCode, String subType)
+	{
+		String name=RawMaterial.CODES.NAME(rscCode).toLowerCase();
+		final int iMat = rscCode&RawMaterial.MATERIAL_MASK;
+		if((subType!=null)&&(subType.length()>0))
+		{
+			subType = subType.toLowerCase();
+			if(subType.equals(name)
+			&& ((iMat==RawMaterial.MATERIAL_CLOTH)||(iMat==RawMaterial.MATERIAL_PAPER)))
+			{
+
+			}
+			else
+				name=subType;
+		}
+		return name;
+	}
+
+	@Override
 	public void adjustResourceName(final Item I)
 	{
 		String name=RawMaterial.CODES.NAME(I.material()).toLowerCase();
@@ -899,9 +968,9 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 		else
 		{
 			if(I instanceof Drink)
-				I.setName(L(CMLib.english().startWithAorAn(L("@x1# pool of @x2",""+I.basePhyStats().weight(), name))));
+				I.setName(CMLib.english().startWithAorAn(L("@x1# pool of @x2",""+I.basePhyStats().weight(), name)));
 			else
-				I.setName(L(CMLib.english().startWithAorAn(L("@x1# @x2 bundle",""+I.basePhyStats().weight(), name))));
+				I.setName(CMLib.english().startWithAorAn(L("@x1# @x2 bundle",""+I.basePhyStats().weight(), name)));
 			I.setDisplayText(L("@x1 is here.",I.name()));
 		}
 	}
@@ -1179,11 +1248,13 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 	protected RawMaterial findFirstResource(final List<Item> V, final int resource, final Container C, final String subType)
 	{
 		final CMFlagLibrary flags=CMLib.flags();
+		final int maskedResource = resource&RawMaterial.RESOURCE_MASK;
 		for(int i=0;i<V.size();i++)
 		{
 			final Item I=V.get(i);
 			if((I instanceof RawMaterial)
-			&&(I.material()==resource)
+			&&((I.material()==resource)
+				||((I.material()&RawMaterial.RESOURCE_MASK)==maskedResource))
 			&&((subType==null)||(((RawMaterial)I).getSubType().equalsIgnoreCase(subType)))
 			&&(I.container()==C)
 			&&(!flags.isOnFire(I))
@@ -1351,7 +1422,7 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 				I=R.getItem(r);
 				if(I instanceof RawMaterial)
 				{
-					final int rawMaterialCode=((RawMaterial)I).material();
+					final int rawMaterialCode=I.material();
 					final int subHashCode = ((RawMaterial)I).getSubType().hashCode();
 					if((material1 > 0)
 					&&(material1==rawMaterialCode)
@@ -1382,7 +1453,7 @@ public class RawCMaterial extends StdLibrary implements MaterialLibrary
 				I=R.getItem(r);
 				if(I instanceof RawMaterial)
 				{
-					final int rawMaterialCode=((RawMaterial)I).material();
+					final int rawMaterialCode=I.material();
 					if((material1 > 0)
 					&&(material1==rawMaterialCode))
 						V.add(I);

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -152,6 +152,12 @@ public class Fighter_AnkleLock extends FighterGrappleSkill
 	}
 
 	@Override
+	protected boolean requiresStanding()
+	{
+		return false;
+	}
+
+	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
 		final MOB target=this.getTarget(mob,commands,givenTarget);
@@ -181,9 +187,14 @@ public class Fighter_AnkleLock extends FighterGrappleSkill
 		if(success)
 		{
 			invoker=mob;
-			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSK_MALICIOUS_MOVE|CMMsg.TYP_JUSTICE|(auto?CMMsg.MASK_ALWAYS:0),
-					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a(n) "+name().toLowerCase()+"!"):
-						L("^F^<FIGHT^><S-NAME> put(s) <T-NAME> in a "+name().toLowerCase()+"!^</FIGHT^>^?"));
+			int msgCode = CMMsg.TYP_JUSTICE|(auto?CMMsg.MASK_ALWAYS:0);
+			if(CMLib.flags().isSitting(mob))
+				msgCode = msgCode | CMMsg.MASK_HANDS | CMMsg.MASK_MALICIOUS | CMMsg.MASK_SOUND;
+			else
+				msgCode = msgCode | CMMsg.MSK_MALICIOUS_MOVE;
+			final CMMsg msg=CMClass.getMsg(mob,target,this,msgCode,
+					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a(n) @x1!",name().toLowerCase()):
+						L("^F^<FIGHT^><S-NAME> put(s) <T-NAME> in a @x1!^</FIGHT^>^?",name().toLowerCase()));
 			CMLib.color().fixSourceFightColor(msg);
 			if(mob.location().okMessage(mob,msg))
 			{
@@ -195,7 +206,7 @@ public class Fighter_AnkleLock extends FighterGrappleSkill
 			}
 		}
 		else
-			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to put <T-NAME> in a "+name()+", but fail(s)."));
+			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to put <T-NAME> in a @x1, but fail(s).",name()));
 
 		// return whether it worked
 		return success;

@@ -4,6 +4,7 @@ import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMClass.CMObjectType;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
+import com.planet_ink.coffee_mud.core.exceptions.CMException;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -18,7 +19,8 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.CommandJournalFlags;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.ForumJournal;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.ForumJournalFlags;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -26,11 +28,12 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ScriptableObject;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,6 +63,7 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 	protected final Vector<ForumJournal>				forumJournalsSorted	= new Vector<ForumJournal>();
 	protected final SHashtable<String, ForumJournal>	forumJournals		= new SHashtable<String, ForumJournal>();
 	protected final Map<String, List<ForumJournal>>		clanForums			= new SHashtable<String, List<ForumJournal>>();
+	protected final Map<String, Integer>				itemJournals		= new SHashtable<String, Integer>();
 	protected final PairList<Long, String>				cronJobs			= new PairVector<Long, String>();
 	protected final List<JournalEntry>					nextEvents			= new LinkedList<JournalEntry>();
 
@@ -759,22 +763,44 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 				return E.update();
 			if(debug)
 				Log.debugOut("Running cron job "+E.subj());
-			final long interval = CMParms.getParmLong(E.data(), "INTERVAL", CMProps.getMillisPerMudHour());
-			touch = System.currentTimeMillis()+interval;
-			E.update(System.currentTimeMillis()+interval);
-			CMLib.database().DBTouchJournalMessage(jobKey, E.update());
 			mob = CMLib.players().getLoadPlayerAllHosts(E.from());
 			if(mob == null)
 			{
 				Log.errOut("Cron job "+E.subj()+" has unkknown runner "+E.from());
 				return touch;
 			}
+			long interval = CMProps.getMillisPerMudHour();
+			try
+			{
+				final String intStr = CMParms.getParmStr(E.data(), "INTERVAL", ""+CMProps.getMillisPerMudHour());
+				if(CMath.isLong(intStr))
+					interval = CMath.s_long(intStr);
+				else
+				{
+					TimeClock C = E.getKnownClock();
+					if (C == null)
+						C = CMLib.time().homeClock(mob);
+					final int ticks = CMLib.time().parseTickExpression(C, intStr);
+					interval = ticks * CMProps.getTickMillis();
+				}
+			}
+			catch(final CMException e)
+			{
+				Log.errOut("cron",e.getMessage());
+			}
+			touch = System.currentTimeMillis()+interval;
+			E.update(System.currentTimeMillis()+interval);
+			CMLib.database().DBTouchJournalMessage(jobKey, E.update());
 			if(mob.session()==null)
 			{
 				fakeS=(Session)CMClass.getCommon("FakeSession");
 				fakeS.setMob(mob);
-				fakeS.getPreviousCMD().clear();
-				fakeS.getPreviousCMD().addAll(new XVector<String>("Y"));
+				final LinkedList<List<String>> pcmds = fakeS.getHistory();
+				if(pcmds.size()>0)
+				{
+					pcmds.getLast().clear();
+					pcmds.getLast().addAll(new XVector<String>("Y"));
+				}
 			}
 			final PlayerStats pStats=mob.playerStats();
 			final List<String> commands = Resources.getFileLineVector(new StringBuffer(E.msg()));
@@ -782,8 +808,12 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 			{
 				if(fakeS != null)
 				{
-					fakeS.getPreviousCMD().clear();
-					fakeS.getPreviousCMD().addAll(new XVector<String>("Y"));
+					final LinkedList<List<String>> pcmds = fakeS.getHistory();
+					if(pcmds.size()>0)
+					{
+						pcmds.getLast().clear();
+						pcmds.getLast().addAll(new XVector<String>("Y"));
+					}
 				}
 				final String input = commands.get(i).trim().replace('`', '\'');
 				if(input.equalsIgnoreCase("<MOBPROG>"))
@@ -833,6 +863,25 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 							Log.debugOut("CRON: "+E.subj()+": "+str.toString());
 						final JScriptWindow scope = new JScriptWindow(mob);
 						cx.initStandardObjects(scope);
+						cx.setClassShutter(new ClassShutter()
+						{
+							@Override
+							public boolean visibleToScripts(final String fullClassName)
+							{
+								if(fullClassName.startsWith("java.io.")
+								||fullClassName.startsWith("java.nio.")
+								||fullClassName.startsWith("java.lang.Runtime")
+								||fullClassName.startsWith("java.lang.ProcessBuilder")
+								||fullClassName.startsWith("java.lang.reflect")
+								||fullClassName.startsWith("java.security")
+								||fullClassName.startsWith("sun.")
+								||fullClassName.startsWith("com.sun.")
+								||fullClassName.startsWith("org.mozilla.javascript")
+								||fullClassName.startsWith("java.rmi."))
+									return false;
+								return true;
+							}
+						});
 						scope.defineFunctionProperties(JScriptWindow.functions,
 													   JScriptWindow.class,
 													   ScriptableObject.DONTENUM);
@@ -972,6 +1021,22 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 		setThreadStatus(serviceClient,"expiration journal sweeping");
 		try
 		{
+			for(final String journalName : itemJournals.keySet())
+			{
+				final Integer expireDays = itemJournals.get(journalName);
+				setThreadStatus(serviceClient,"updating journal "+journalName);
+				final long expirationDate = System.currentTimeMillis() - (TimeManager.MILI_DAY * expireDays.intValue());
+				final List<JournalEntry> items=CMLib.database().DBReadJournalMsgsOlderThan(journalName,null,expirationDate);
+				for(int i=items.size()-1;i>=0;i--)
+				{
+					final JournalEntry entry=items.get(i);
+					final String from=entry.from();
+					final String message=entry.msg();
+					Log.sysOut(Thread.currentThread().getName(),"Expired "+journalName+" from "+from+": "+message);
+					CMLib.database().DBDeleteJournal(journalName,entry.key());
+				}
+				setThreadStatus(serviceClient,"command journal sweeping");
+			}
 			for(final Enumeration<CommandJournal> e=commandJournals();e.hasMoreElements();)
 			{
 				final CommandJournal CMJ=e.nextElement();
@@ -1049,6 +1114,8 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THJournals"+Thread.currentThread().getThreadGroup().getName().charAt(0);
@@ -1282,7 +1349,7 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 							Log.debugOut("Calendar "+event.from()+" announce: "+event.subj()+"@"+event.dateStr());
 						final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CALENDAR, null);
 						for(int i=0;i<channels.size();i++)
-							CMLib.commands().postChannel(channels.get(i),null,getCalendarEvent(null,event),true);
+							CMLib.commands().postChannel(channels.get(i),null,getCalendarEvent(null,event),true,null);
 					}
 					else
 					{
@@ -1457,6 +1524,7 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 		clearCommandJournals();
 		clearForumJournals();
 		cronJobs.clear();
+		itemJournals.clear();
 		if(CMLib.threads().isTicking(this, TICKID_SUPPORT|Tickable.TICKID_SOLITARYMASK))
 		{
 			CMLib.threads().deleteTick(this, TICKID_SUPPORT|Tickable.TICKID_SOLITARYMASK);
@@ -1478,7 +1546,7 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 	{
 		final boolean canExtEdit=((sess!=null)&&(sess.getClientTelnetMode(Session.TELNET_GMCP)));
 		final String help=
-			L("^HCoffeeMud Message Maker Options:^N\n\r"+
+			L("\n\r^HCoffeeMud(R) Message Maker Options:^N\n\r"+
 			"^XA)^.^Wdd new lines (go into ADD mode)\n\r"+
 			"^XD)^.^Welete one or more lines\n\r"+
 			"^XL)^.^Wist the entire text file\n\r"+
@@ -1557,8 +1625,63 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 			back.callBack(M,sess,MsgMkrResolution.CANCELFILE);
 			return;
 		}
+		if(sess.isInlineAllowed(InProto.GMCP, "Siplet.Input", 0))
+		{
+			final StringBuilder oldVal=new StringBuilder("");
+			for (int v = 0; v < vbuf.size(); v++)
+			{
+				if (v > 0)
+					oldVal.append("\n\r");
+				oldVal.append(vbuf.get(v));
+			}
+			sess.sendInlineCommand(InProto.GMCP,
+					"Siplet.Input", "{\"title\":\""+MiniJSON.toJSONString(messageTitle)+"\","
+									+ "\"text\":\""+MiniJSON.toJSONString(oldVal.toString())+"\"}");
+			sess.prompt(new InputCallback(InputCallback.Type.PROMPT,"",0)
+			{
+				final MOB		mob		= M;
+				final Session	sess	= mob.session();
+
+				@Override
+				public void timedOut()
+				{
+					back.callBack(mob, sess, MsgMkrResolution.CANCELFILE);
+					waiting = false;
+				}
+
+				@Override
+				public void callBack()
+				{
+					if ((mob.session() == null) || (sess.isStopped()))
+					{
+						back.callBack(mob, sess, MsgMkrResolution.CANCELFILE);
+						return;
+					}
+					if ((this.input == null) || (this.input.length() == 0))
+					{
+						back.callBack(mob, sess, MsgMkrResolution.CANCELFILE);
+						return;
+					}
+					vbuf.clear();
+					this.input = CMStrings.replaceAll(this.input, "%0D", "\n\r");
+					final String[] lines = this.input.split("\n\r");
+					for (final String line : lines)
+						vbuf.add(line);
+					if(vbuf.toString().trim().length()>0)
+						back.callBack(mob, sess, MsgMkrResolution.SAVEFILE);
+					else
+						back.callBack(mob, sess, MsgMkrResolution.CANCELFILE);
+				}
+
+				@Override
+				public void showPrompt()
+				{
+				}
+			});
+			return;
+		}
 		final String addModeMessage=L("^ZYou are now in Add Text mode.\n\r^ZEnter an empty line to exit.^.^N");
-		sess.println(L("^HCoffeeMud Message Maker^N"));
+		sess.println(L("^HCoffeeMud(R) Message Maker^N"));
 		if(autoAdd)
 			sess.println(addModeMessage);
 		sess.prompt(new InputCallback(InputCallback.Type.PROMPT,"",0)
@@ -1579,11 +1702,11 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 				switch(state)
 				{
 				case INPUT:
-					sess.promptPrint(L("^X"+CMStrings.padRight(""+vbuf.size(),3)+")^.^N "));
+					sess.promptPrint("^X"+CMStrings.padRight(""+vbuf.size(),3)+")^.^N "); // no L necc
 					this.noTrim=true;
 					break;
 				case MENU:
-					sess.promptPrint(L("^HMenu ^N(?/A/D/L/I/E/R/S/Q@x1)^H: ^N",(canExtEdit?"/W":"")));
+					sess.promptPrint(L("\n\r^HMenu ^N(?/A/D/L/I/E/R/S/Q@x1)^H: ^N",(canExtEdit?"/W":"")));
 					break;
 				case SAVECONFIRM:
 					sess.promptPrint(L("Save and exit, are you sure (N/y)? "));
@@ -1652,7 +1775,11 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 				case INPUT:
 				{
 					if((this.input.length()==0)||(this.input.equals(".")))
+					{
+						if(autoAdd && (mob.session() != null))
+							mob.session().println(getMsgMkrHelp(mob.session()));
 						state=MsgMkrState.MENU;
+					}
 					else
 						vbuf.add(this.input);
 					break;
@@ -1942,7 +2069,9 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 							final StringBuilder oldDoc=new StringBuilder();
 							for(final String s : vbuf)
 								oldDoc.append(s).append("\n");
-							sess.sendGMCPEvent("IRE.Composer.Edit", "{\"title\":\""+MiniJSON.toJSONString(messageTitle)+"\",\"text\":\""+MiniJSON.toJSONString(oldDoc.toString())+"\"}");
+							sess.sendInlineCommand(InProto.GMCP,
+									"IRE.Composer.Edit", "{\"title\":\""+MiniJSON.toJSONString(messageTitle)+"\","
+									+ "\"text\":\""+MiniJSON.toJSONString(oldDoc.toString())+"\"}");
 							state=MsgMkrState.GMCPWAIT;
 							break;
 						}
@@ -1984,14 +2113,15 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 		});
 	}
 
-	protected MsgMkrResolution makeMessage(final MOB mob, final String messageTitle, final List<String> vbuf, final boolean autoAdd) throws IOException
+	@Override
+	public MsgMkrResolution makeMessage(final MOB mob, final String messageTitle, final List<String> vbuf, final boolean autoAdd) throws IOException
 	{
 		final Session sess=mob.session();
 		if((sess == null )||(sess.isStopped()))
 			return MsgMkrResolution.CANCELFILE;
 
 		final String addModeMessage=L("^ZYou are now in Add Text mode.\n\r^ZEnter . on a blank line to exit.^.^N");
-		mob.tell(L("^HCoffeeMud Message Maker^N"));
+		mob.tell(L("^HCoffeeMud(R) Message Maker^N"));
 		boolean menuMode=!autoAdd;
 		if(autoAdd)
 			sess.println(addModeMessage);
@@ -2000,7 +2130,7 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 			sess.setAfkFlag(false);
 			if(!menuMode)
 			{
-				final String line =unsafePrompt(sess,"^X"+CMStrings.padRight(""+vbuf.size(),3)+")^.^N ",".");
+				final String line =unsafePrompt(sess,"^X"+CMStrings.padRight(""+vbuf.size(),3)+")^.^N ","."); // no L necc
 				if(line.trim().equals("."))
 					menuMode=true;
 				else
@@ -2109,7 +2239,9 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 					for(final String s : vbuf)
 						oldDoc.append(s).append("\n");
 					vbuf.clear();
-					sess.sendGMCPEvent("IRE.Composer.Edit", "{\"title\":\""+MiniJSON.toJSONString(messageTitle)+"\",\"text\":\""+MiniJSON.toJSONString(oldDoc.toString())+"\"}");
+					sess.sendInlineCommand(InProto.GMCP,
+							"IRE.Composer.Edit", "{\"title\":\""+MiniJSON.toJSONString(messageTitle)+"\","
+							+ "\"text\":\""+MiniJSON.toJSONString(oldDoc.toString())+"\"}");
 					oldDoc=null;
 					String newText=unsafePrompt(sess,L("Re-Enter the whole doc using your GMCP editor.\n\rIf the editor has not popped up, just hit enter and QUIT Without Saving immediately.\n\rProceed: "),"");
 					if((newText.length()>0)&&(newText.charAt(newText.length()-1)=='\\'))
@@ -2262,5 +2394,16 @@ public class CMJournals extends StdLibrary implements JournalsLibrary
 			Resources.updateCachedMultiLists("mailinglists.txt");
 		}
 		return updateMailingLists;
+	}
+
+	@Override
+	public void registerItemJournal(final Item itemJournal)
+	{
+		if(itemJournal != null)
+		{
+			final int expireDays = CMath.s_int(itemJournal.getStat("EXPIRE"));
+			if(expireDays > 0)
+				this.itemJournals.put(itemJournal.Name(), Integer.valueOf(expireDays));
+		}
 	}
 }

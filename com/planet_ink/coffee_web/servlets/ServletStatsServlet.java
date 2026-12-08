@@ -11,7 +11,7 @@ import com.planet_ink.coffee_web.interfaces.SimpleServletResponse;
 import com.planet_ink.coffee_web.util.RequestStats;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,10 +50,10 @@ public class ServletStatsServlet implements SimpleServlet
 			str.append("<html><body>");
 
 			RequestStats stats;
-			for(final Class<? extends SimpleServlet> servletClass : request.getServletManager().getServlets())
+			for(final SimpleServlet servlet : request.getServletManager().getServlets())
 			{
-				stats = request.getServletManager().getServletStats(servletClass);
-				str.append("<P><h2>"+servletClass.getSimpleName()+"</h2></p><br>");
+				stats = request.getServletManager().getServletStats(servlet);
+				str.append("<P><h2>"+servlet.getClass().getSimpleName()+"</h2></p><br>");
 				appendStats(stats, str);
 			}
 			str.append("</body></html>");
@@ -61,14 +61,14 @@ public class ServletStatsServlet implements SimpleServlet
 		}
 		catch (final IOException e)
 		{
-			response.setStatusCode(500);
+			response.setStatusCode(HTTPStatus.S500_INTERNAL_ERROR);
 		}
 	}
 
 	@Override
 	public void doPost(final SimpleServletRequest request, final SimpleServletResponse response)
 	{
-		response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED.getStatusCode());
+		response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED);
 	}
 
 	@Override
@@ -80,7 +80,7 @@ public class ServletStatsServlet implements SimpleServlet
 	public void service(final HTTPMethod method, final SimpleServletRequest request, final SimpleServletResponse response)
 	{
 		if(method!=HTTPMethod.GET)
-			response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED.getStatusCode());
+			response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED);
 	}
 
 }

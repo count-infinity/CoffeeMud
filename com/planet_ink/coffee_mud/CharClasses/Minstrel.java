@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -336,8 +336,8 @@ public class Minstrel extends StdCharClass
 			if(i!=null)
 			{
 				i.setName(L("pan pipes"));
-				i.setDisplayText("some pan pipes lie here");
-				i.setDescription("A simple musical instrument that minstrels use.");
+				i.setDisplayText(L("some pan pipes lie here"));
+				i.setDescription(L("A simple musical instrument that minstrels use."));
 				i.basePhyStats().setLevel(1);
 				i.basePhyStats().setWeight(2);
 				i.setBaseValue(0);

@@ -21,6 +21,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achievement;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AreaGenerationLibrary.UpdateSet;
 import com.planet_ink.coffee_mud.Libraries.interfaces.HelpLibrary.HelpSection;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterProto;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.CommandJournalFlags;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
 
@@ -30,7 +31,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,11 +67,11 @@ public class Destroy extends StdCommand
 
 	public String listOfThings()
 	{
-		return "EXIT, ITEM, AREA, USER, MOB, QUEST, FACTION, "
+		return L("EXIT, ITEM, AREA, USER, MOB, QUEST, FACTION, "
 			+ "SESSION, TICKS, THREAD, HOLIDAY, JOURNAL, SOCIAL, ACHIEVEMENT, CLASS, ABILITY, MANUFACTURER, "
 			+ "LANGUAGE, COMPONENT, RACE, EXPERTISE, TITLE, CLAN, BAN, GOVERNMENT, NOPURGE, BUG, TYPO, IDEA, "
-			+ "WEBSERVER, POLL, DEBUGFLAG, DISABLEFLAG, ENABLEFLAG, CRAFTSKILL, GATHERSKILL, CRON, "
-			+ "TRAP, WRIGHTSKILL, AWARD, DELETE:, or a ROOM";
+			+ "WEBSERVER, POLL, DEBUGFLAG, DISABLEFLAG, ENABLEFLAG, CRAFTSKILL, GATHERSKILL, CRON, COMMAND, "
+			+ "TRAP, POISON, TWEAK, WRIGHTSKILL, AWARD, DELETE:, or a ROOM");
 	}
 
 	public void awards(final MOB mob, final List<String> commands)
@@ -814,6 +815,52 @@ public class Destroy extends StdCommand
 		return true;
 	}
 
+	public boolean commands(final MOB mob, final List<String> commands)
+	{
+		if(commands.size()<3)
+		{
+			mob.tell(L("You have failed to specify the proper fields.\n\rThe format is DESTROY COMMAND [COMMAND ID]\n\r"));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+
+		final String commandID=CMParms.combine(commands,2);
+		Command C=CMClass.getCommand(commandID);
+		if(C==null)
+		{
+			mob.tell(L("'@x1' is an invalid command id.",commandID));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(!(C.isGeneric()))
+		{
+			mob.tell(L("'@x1' is not generic, and may not be deleted.",C.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		CMClass.delClass(CMObjectType.COMMAND, C);
+		final DatabaseEngine.AckRecord rec = CMLib.database().DBDeleteCommand(C.ID());
+		if((rec != null) && (rec.typeClass() != null) && (rec.typeClass().length() > 0))
+		{
+			try
+			{
+				final Class<?> classC = Class.forName(rec.typeClass(), true, CMClass.instance());
+				final java.lang.reflect.Constructor<?> constructor = classC.getConstructor();
+				C = (Command)constructor.newInstance();
+				CMClass.addClass(CMObjectType.COMMAND, C);
+				CMClass.reloadCommandWords();
+				mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("The power of the world just changed?!"));
+				return true;
+			}
+			catch (final Exception e)
+			{
+			}
+		}
+		mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("The power of the world just decreased!"));
+		CMClass.reloadCommandWords();
+		return true;
+	}
+
 	public boolean components(final MOB mob, final List<String> commands)
 	{
 		if(commands.size()<3)
@@ -930,7 +977,7 @@ public class Destroy extends StdCommand
 		}
 		else
 		{
-			mob.tell(L(error));
+			mob.tell(error);
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
@@ -1072,7 +1119,7 @@ public class Destroy extends StdCommand
 								else
 								if(E instanceof Area)
 								{
-									Log.infoOut(mob.name()+" deleted area "+((Area)E).Name());
+									Log.infoOut(mob.name()+" deleted area "+E.Name());
 									destroyE=E;
 								}
 								else
@@ -1094,7 +1141,7 @@ public class Destroy extends StdCommand
 									{
 										roomID=((MOB)I.owner()).getStartRoom().roomID();
 										saveE=(I.owner());
-										Log.infoOut(mob.name()+" deleted "+E.name()+" from "+((MOB)I.owner()).Name()+" in "+R.roomID());
+										Log.infoOut(mob.name()+" deleted "+E.name()+" from "+I.owner().Name()+" in "+R.roomID());
 									}
 								}
 								else
@@ -1341,10 +1388,8 @@ public class Destroy extends StdCommand
 			}
 			return true;
 		}
-		if(dropThis instanceof Coins)
-			((Coins)dropThis).putCoinsBack();
-		if(dropThis instanceof RawMaterial)
-			((RawMaterial)dropThis).rebundle();
+		if(dropThis instanceof AutoBundler)
+			((AutoBundler)dropThis).autoBundle();
 		return false;
 	}
 
@@ -1393,12 +1438,12 @@ public class Destroy extends StdCommand
 				commands.remove(0);
 			if(commands.size()==0)
 			{
-				for(final String a : access)
+				for(final String a : access) // access is localized, sortof
 				{
 					if(Character.toUpperCase(a.charAt(0)) == cmd)
 					{
 						final String cmdW = CMStrings.capitalizeAndLower(a);
-						mob.tell(L(cmdW+" what?"));
+						mob.tell(L("@x1 what?",cmdW));
 						return false;
 					}
 				}
@@ -1493,11 +1538,8 @@ public class Destroy extends StdCommand
 				if(destroyItem(mob,I,false,true))
 					didAnything=true;
 				else
-				if(I instanceof Coins)
-					((Coins)I).putCoinsBack();
-				else
-				if(I instanceof RawMaterial)
-					((RawMaterial)I).rebundle();
+				if(I instanceof AutoBundler)
+					((AutoBundler)I).autoBundle();
 			}
 			if(!didAnything)
 			{
@@ -1684,6 +1726,14 @@ public class Destroy extends StdCommand
 			races(mob,commands);
 		}
 		else
+		if(commandType.equals("COMMAND"))
+		{
+			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDCOMMANDS))
+				return errorOut(mob);
+			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("^S<S-NAME> wave(s) <S-HIS-HER> arms...^?"));
+			commands(mob,commands);
+		}
+		else
 		if(commandType.equals("CLASS"))
 		{
 			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDCLASSES))
@@ -1696,6 +1746,8 @@ public class Destroy extends StdCommand
 		||commandType.equals("LANGUAGE")
 		||commandType.equals("CRAFTSKILL")
 		||commandType.equals("GATHERSKILL")
+		||commandType.equals("POISON")
+		||commandType.equals("TWEAK")
 		||commandType.equals("WRIGHTSKILL")
 		||commandType.equals("TRAP"))
 		{
@@ -1879,25 +1931,12 @@ public class Destroy extends StdCommand
 		{
 			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.NOPURGE))
 				return errorOut(mob);
-			int which=-1;
-			if(commands.size()>2)
-				which=CMath.s_int(commands.get(2));
-			if(which<=0)
-				mob.tell(L("Please enter a valid player number to delete.  Use List nopurge for more information."));
+			final String name = commands.get(2);
+			if(!CMLib.players().noPurge(name))
+				mob.tell(L("Please enter a valid player name to delete.  Use List nopurge for more information."));
 			else
 			{
-				final StringBuffer newNoPurge=new StringBuffer("");
-				final List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-				if((protectedOnes!=null)&&(protectedOnes.size()>0))
-				{
-					for(int b=0;b<protectedOnes.size();b++)
-					{
-						final String B=protectedOnes.get(b);
-						if(((b+1)!=which)&&(B.trim().length()>0))
-							newNoPurge.append(B+"\n");
-					}
-				}
-				Resources.updateFileResource("::protectedplayers.ini",newNoPurge);
+				CMLib.players().noPurge("-"+name);
 				mob.tell(L("Ok."));
 			}
 		}
@@ -2166,7 +2205,7 @@ public class Destroy extends StdCommand
 			}
 		}
 		else
-		if(commandType.equals("CM1") || commandType.equals("IMC2") || commandType.equals("I3")|| commandType.equals("SMTP"))
+		if(commandType.equals("SMTP"))
 		{
 			if(!CMSecurity.isASysOp(mob))
 				return errorOut(mob);
@@ -2178,6 +2217,15 @@ public class Destroy extends StdCommand
 			{
 				mob.tell(L("Failure: @x1",e.getMessage()));
 			}
+		}
+		else
+		if(CMath.s_valueOf(InterProto.class,commandType)!=null)
+		{
+			final InterProto proto = (InterProto)CMath.s_valueOf(InterProto.class,commandType);
+			if(!CMSecurity.isASysOp(mob))
+				return errorOut(mob);
+			CMLib.intermud().stopIntermud(proto);
+			mob.tell(L("Done."));
 		}
 		else
 		if(commandType.equals("POLL"))
@@ -2389,7 +2437,7 @@ public class Destroy extends StdCommand
 					else
 					{
 						mob.tell(
-							L("\n\rYou cannot destroy a '@x1'. However, you might try a "+listOfThings(),commandType));
+							L("\n\rYou cannot destroy a '@x1'. However, you might try a @x1",commandType,listOfThings()));
 					}
 				}
 			}

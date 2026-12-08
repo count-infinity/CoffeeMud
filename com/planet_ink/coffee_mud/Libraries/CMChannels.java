@@ -2,6 +2,8 @@ package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMLib.Library;
+import com.planet_ink.coffee_mud.core.CMProps.Bool;
+import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -17,16 +19,26 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.CMChannel;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.ChannelFlag;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.ChannelMsg;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.Color;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterProto;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
-import java.lang.reflect.Method;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,8 +67,8 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 
 	protected Language		commonLang		= null;
 
-	public final static List<ChannelMsg> emptyQueue=new ReadOnlyList<ChannelMsg>(new Vector<ChannelMsg>(1));
-	public final static Set<ChannelFlag> emptyFlags=new ReadOnlySet<ChannelFlag>(new HashSet<ChannelFlag>(1));
+	protected final static List<ChannelMsg> emptyQueue=new ReadOnlyList<ChannelMsg>(new Vector<ChannelMsg>(1));
+	protected final static Set<ChannelFlag> emptyFlags=new ReadOnlySet<ChannelFlag>(new HashSet<ChannelFlag>(1));
 
 	@Override
 	public int getNumChannels()
@@ -88,31 +100,24 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			channelCode = msg.targetMinor() - CMMsg.TYP_CHANNEL;
 		else
 		if(CMath.bset(msg.sourceMajor(), CMMsg.MASK_CHANNEL))
-			channelCode = msg.sourceMajor() - CMMsg.TYP_CHANNEL;
+			channelCode = msg.sourceMinor() - CMMsg.TYP_CHANNEL;
 		else
 			return null;
 		return getChannel(channelCode);
 	}
 
-	public CMChannel createNewChannel(final String name)
-	{
-		return createNewChannel(name, "", "", "", new HashSet<ChannelFlag>(), "", "");
-	}
-
-	public CMChannel createNewChannel(final String name, final String mask, final Set<ChannelFlag> flags,
-									  final String colorOverrideANSI, final String colorOverrideWords)
-	{
-		return createNewChannel(name, "", "", mask, flags, colorOverrideANSI, colorOverrideWords);
-	}
-
 	@Override
-	public CMChannel createNewChannel(final String name, final String i3Name, final String imc2Name,
+	public CMChannel createNewChannel(final String name, final Map<InterProto,String> imudNames,
 									  final String mask, final Set<ChannelFlag> flags,
 									  final String colorOverrideANSI, final String colorOverrideWords)
 	{
 		final SLinkedList<ChannelMsg> queue = new SLinkedList<ChannelMsg>();
 		return new CMChannel()
 		{
+			final String i3Name = (imudNames.containsKey(InterProto.I3)?imudNames.get(InterProto.I3):"");
+			final String imc2Name = (imudNames.containsKey(InterProto.IMC2)?imudNames.get(InterProto.IMC2):"");
+			final String discordName = (imudNames.containsKey(InterProto.DISCORD)?imudNames.get(InterProto.DISCORD):"");
+			final String grapevineName = (imudNames.containsKey(InterProto.Grapevine)?imudNames.get(InterProto.Grapevine):"");
 			@Override
 			public String name()
 			{
@@ -129,6 +134,18 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			public String imc2Name()
 			{
 				return imc2Name;
+			}
+
+			@Override
+			public String grapevineName()
+			{
+				return grapevineName;
+			}
+
+			@Override
+			public String discordName()
+			{
+				return discordName;
 			}
 
 			@Override
@@ -351,7 +368,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 				return false;
 		}
 
-		if((!pstats.isIgnored(sender))
+		if((!pstats.isIgnored(chan.name(),sender))
 		&&(CMLib.masking().maskCheck(chan.mask(),M,true))
 		&&((!areaReq)
 		   ||(sender.location()==null)
@@ -398,8 +415,9 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 		final Room R=M.location();
 		if((!ses.isStopped())
 		&&(R!=null)
-		&&(!pstats.isIgnored(sender))
+		&&(!pstats.isIgnored(chan.name(),sender))
 		&&(!pstats.isIgnored(senderName))
+		&&(!pstats.isIgnored(chan.name()+"."+senderName))
 		&&(CMLib.masking().maskCheck(chan.mask(),M,true))
 		&&((!areaReq)
 		   ||(sender.location()==null)
@@ -415,7 +433,11 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 		if(M==null)
 			return false;
 
-		if(channelNumber>=getNumChannels())
+		if((channelNumber<0)||(channelNumber>=getNumChannels()))
+			return false;
+
+		final PlayerStats pstats=M.playerStats();
+		if(pstats==null)
 			return false;
 
 		final CMChannel chan=getChannel(channelNumber);
@@ -427,7 +449,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 
 		if(((zapCheckOnly)||((!M.amDead())&&(M.location()!=null)))
 		&&(CMLib.masking().maskCheck(chan.mask(),M,true))
-		&&(!CMath.isSet(M.playerStats().getChannelMask(),channelNumber)))
+		&&(!CMath.isSet(pstats.getChannelMask(),channelNumber)))
 			return true;
 		return false;
 	}
@@ -591,31 +613,39 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 
 	private void clearChannels()
 	{
-		channelList=new Vector<CMChannel>();
+		channelList = new Vector<CMChannel>();
 	}
 
 	@Override
-	public List<CMChannel> getIMC2ChannelsList()
+	public List<CMChannel> getIMudChannelsList(final InterProto proto)
 	{
 		final List<CMChannel> list=new Vector<CMChannel>();
 		for(int i=0;i<channelList.size();i++)
 		{
-			if((channelList.get(i).imc2Name()!=null)
-			&&(channelList.get(i).imc2Name().length()>0))
-				list.add(channelList.get(i));
-		}
-		return list;
-	}
-
-	@Override
-	public List<CMChannel> getI3ChannelsList()
-	{
-		final List<CMChannel> list=new Vector<CMChannel>();
-		for(int i=0;i<channelList.size();i++)
-		{
-			if((channelList.get(i).i3name()!=null)
-			&&(channelList.get(i).i3name().length()>0))
-				list.add(channelList.get(i));
+			final CMChannel chan = channelList.get(i);
+			if(chan == null)
+				continue;
+			switch(proto)
+			{
+			case CM1:
+				break;
+			case DISCORD:
+				if((chan.discordName()!=null)&&(chan.discordName().length()>0))
+					list.add(chan);
+				break;
+			case Grapevine:
+				if((chan.grapevineName()!=null)&&(chan.grapevineName().length()>0))
+					list.add(chan);
+				break;
+			case I3:
+				if((chan.i3name()!=null)&&(chan.i3name().length()>0))
+					list.add(chan);
+				break;
+			case IMC2:
+				if((chan.imc2Name()!=null)&&(chan.imc2Name().length()>0))
+					list.add(chan);
+				break;
+			}
 		}
 		return list;
 	}
@@ -658,23 +688,51 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			mySession.setBeingSnoopedBy(invalid.get(s), true);
 	}
 
-	public String parseOutFlags(final String mask, final Set<ChannelFlag> flags, final String[] colorOverride)
+	protected String parseOutFlags(final String mask, final Set<ChannelFlag> flags, final String[] colorOverride, final Map<InterProto,String> imudChans)
 	{
 		final List<String> V=CMParms.parseSpaces(mask,true);
-		for(int v=V.size()-1;v>=0;v--)
+		for(int i=V.size()-1;i>=0;i--)
 		{
-			final String s=V.get(v).toUpperCase();
+			final String vs=V.get(i);
+			final String s;
+			final String v;
+			final int x = vs.indexOf('=');
+			if(x<0)
+			{
+				s=vs.toUpperCase();
+				v="";
+			}
+			else
+			{
+				s=vs.substring(0,x).toUpperCase().trim();
+				v=vs.substring(x+1);
+			}
 			if(CMParms.contains(CMParms.toStringArray(ChannelFlag.values()), s))
 			{
-				V.remove(v);
-				flags.add(ChannelFlag.valueOf(s));
+				V.remove(i);
+				final ChannelFlag flag = ChannelFlag.valueOf(s);
+				flags.add(flag);
+				if(v.length()>0)
+				{
+					if(flag==ChannelFlag.DISCORD)
+						imudChans.put(InterProto.DISCORD, v);
+					else
+					if(flag==ChannelFlag.I3)
+						imudChans.put(InterProto.I3, v);
+					else
+					if(flag==ChannelFlag.IMC2)
+						imudChans.put(InterProto.IMC2, v);
+					else
+					if(flag==ChannelFlag.GRAPEVINE)
+						imudChans.put(InterProto.Grapevine, v);
+				}
 			}
 			else
 			{
 				final Color C=(Color)CMath.s_valueOf(Color.class, s);
 				if(C!=null)
 				{
-					V.remove(v);
+					V.remove(i);
 					if(s.startsWith("BG"))
 						colorOverride[0]=colorOverride[0]+C.getANSICode();
 					else
@@ -710,16 +768,17 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			}
 			x=item.indexOf(' ');
 			final CMChannel chan;
+			final Map<InterProto,String> imudChans = new HashMap<InterProto,String>();
 			if(x>0)
 			{
 				final String[] colorOverride=new String[]{"",""};
 				final Set<ChannelFlag> flags = new HashSet<ChannelFlag>();
-				final String mask=parseOutFlags(item.substring(x+1).trim(),flags,colorOverride);
+				final String mask=parseOutFlags(item.substring(x+1).trim(),flags,colorOverride,imudChans);
 				item=item.substring(0,x);
-				chan = this.createNewChannel(item.toUpperCase().trim(), mask, flags, colorOverride[0], colorOverride[1]);
+				chan = this.createNewChannel(item.toUpperCase().trim(), imudChans, mask, flags, colorOverride[0], colorOverride[1]);
 			}
 			else
-				chan = this.createNewChannel(item.toUpperCase().trim());
+				chan = createNewChannel(item.toUpperCase().trim(), imudChans, "", new HashSet<ChannelFlag>(), "", "");
 			channelList.add(chan);
 		}
 		while(ilist.length()>0)
@@ -747,9 +806,11 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			final Set<ChannelFlag> flags = new HashSet<ChannelFlag>();
 			final String nameStr=item.toUpperCase().trim();
 			final String[] colorOverride=new String[]{"",""};
-			final String maskStr=parseOutFlags(lvl,flags,colorOverride);
+			final Map<InterProto,String> imudChans = new HashMap<InterProto,String>();
+			final String maskStr=parseOutFlags(lvl,flags,colorOverride,imudChans);
 			final String i3nameStr=ichan;
-			final CMChannel chan = this.createNewChannel(nameStr, i3nameStr, "", maskStr, flags, colorOverride[0], colorOverride[1]);
+			imudChans.put(InterProto.I3,i3nameStr);
+			final CMChannel chan = this.createNewChannel(nameStr, imudChans, maskStr, flags, colorOverride[0], colorOverride[1]);
 			channelList.add(chan);
 		}
 		while(imc2list.length()>0)
@@ -777,23 +838,36 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			item=item.substring(0,y1);
 			final String nameStr=item.toUpperCase().trim();
 			final String[] colorOverride=new String[]{"",""};
-			final String maskStr=parseOutFlags(lvl,flags,colorOverride);
+			final Map<InterProto,String> imudChans = new HashMap<InterProto,String>();
+			final String maskStr=parseOutFlags(lvl,flags,colorOverride,imudChans);
 			final String imc2Name=ichan;
-			final CMChannel chan = this.createNewChannel(nameStr, "", imc2Name, maskStr, flags, colorOverride[0], colorOverride[1]);
+			imudChans.put(InterProto.IMC2,imc2Name);
+			final CMChannel chan = this.createNewChannel(nameStr,imudChans, maskStr, flags, colorOverride[0], colorOverride[1]);
 			channelList.add(chan);
 		}
-		baseChannelNames=new String[channelList.size()];
-		for(int i=0;i<channelList.size();i++)
-			baseChannelNames[i]=channelList.get(i).name();
-		if(channelList.size()>31)
-		{
-			Log.errOut("CMChannels", "Too many channels defined: "+channelList.size()+".");
-		}
+		final Map<InterProto,String> imudChans = new HashMap<InterProto,String>();
+		final boolean auctionAdded;
 		if((!CMSecurity.isDisabled(CMSecurity.DisFlag.CHANNELAUCTION))
 		&&(this.getChannel("AUCTION")==null))
 		{
-			channelList.add(this.createNewChannel("AUCTION"));
+			channelList.add(createNewChannel("AUCTION", imudChans, "", new HashSet<ChannelFlag>(), "", ""));
+			auctionAdded=true;
 		}
+		else
+			auctionAdded=false;
+		while(channelList.size()>31)
+		{
+			Log.errOut("CMChannels", "Too many channels defined: "+channelList.size()+".");
+			channelList.remove(channelList.size()-1);
+		}
+		final List<String> nameList = new ArrayList<String>();
+		for(int i=0;i<channelList.size();i++)
+		{
+			final String name=channelList.get(i).name();
+			if((!auctionAdded)||(!name.equalsIgnoreCase("AUCTION")))
+				nameList.add(name);
+		}
+		baseChannelNames=nameList.toArray(new String[0]);
 		return channelList.size();
 	}
 
@@ -822,8 +896,9 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 				final String player=CMStrings.removeAllButLettersAndDigits(CMStrings.removeColors(msg.source().name()));
 				final String chanMsgStr = CMStrings.removeColors((M==msg.source())?msg.sourceMessage():msg.othersMessage()).trim();
 				final String filteredMsgStr = CMLib.coffeeFilter().fullOutFilter(null, M, msg.source(), msg.target(), msg.tool(), chanMsgStr, false).trim();
-				final String jsonMsgStr = MiniJSON.toJSONString(filteredMsgStr);
-				ses.sendGMCPEvent("comm.channel", "{\"chan\":\""+channel.name()+"\",\"msg\":\""+jsonMsgStr+"\",\"player\":\""+player+"\"}");
+				final String jsonMsgStr = MiniJSON.toJSONString(CMStrings.unWWrap(filteredMsgStr));
+				ses.sendInlineCommand(InProto.GMCP,
+						"comm.channel", "{\"chan\":\""+channel.name()+"\",\"msg\":\""+jsonMsgStr+"\",\"player\":\""+player+"\"}");
 			}
 			M.executeMsg(M,msg);
 			didIt=true;
@@ -831,7 +906,8 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			{
 				for(final CMMsg msg2 : msg.trailerMsgs())
 				{
-					if((msg!=msg2)&&(R.okMessage(M,msg2)))
+					if((msg!=msg2)
+					&&(R.okMessage(M,msg2)))
 						M.executeMsg(M,msg2);
 				}
 				msg.trailerMsgs().clear();
@@ -882,7 +958,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 	}
 
 	@Override
-	public void createAndSendChannelMessage(final MOB mob, String channelName, String message, final boolean systemMsg)
+	public void createAndSendChannelMessage(final MOB mob, String channelName, String message, final boolean systemMsg, final boolean skipIMud)
 	{
 		if(mob == null)
 			return;
@@ -894,6 +970,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 		final Room R=mob.location();
 
 		message=CMProps.applyINIFilter(message,CMProps.Str.CHANNELFILTER);
+		final String rawMessage = message;
 		final CMChannel chan=getChannel(channelInt);
 		final Set<ChannelFlag> flags=chan.flags();
 		channelName=chan.name();
@@ -937,13 +1014,19 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 		}
 
 		CMMsg msg=null;
+		final int srcCode = chan.flags().contains(ChannelFlag.NOMOUTH) ? CMMsg.TYP_OK_ACTION : CMMsg.MSG_SPEAK;
 		if(systemMsg)
 		{
 			String str="["+channelName+"]"+nameAppendage+" '"+message+"'^</CHANNEL^>^?^.";
 			if((!mob.name().startsWith("^"))||(mob.name().length()>2))
-				str="<S-NAME>"+nameAppendage+" "+str;
+			{
+				if((chan.discordName()!=null)&&(chan.discordName().length()>0))
+					str = "(<S-NAME>"+"@"+CMProps.getVar(CMProps.Str.MUD_NAME)+nameAppendage+") "+str;
+				else
+					str="<S-NAME>"+nameAppendage+" "+str;
+			}
 			msg=CMClass.getMsg(mob,null,null,
-					CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|CMMsg.MSG_SPEAK,channelColor+"^<CHANNEL \""+channelName+"\"^>"+str,
+					CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|srcCode,channelColor+"^<CHANNEL \""+channelName+"\"^>"+str,
 					CMMsg.NO_EFFECT,null,
 					CMMsg.MASK_CHANNEL|(CMMsg.TYP_CHANNEL+channelInt),channelColor+"^<CHANNEL \""+channelName+"\"^>"+str);
 		}
@@ -960,7 +1043,16 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 				S=CMLib.socials().fetchSocial(V,false,false);
 			if((S!=null)
 			&&(S.meetsCriteriaToUse(mob)))
+			{
 				msg=S.makeChannelMsg(mob,channelInt,channelName,V,false);
+				if(msg.othersMessage()!=null)
+				{
+					message=CMStrings.removeColors(msg.othersMessage());
+					if(msg.target()!=null)
+						message=CMStrings.replaceAll(message,"<T-NAME>",msg.target().name());
+					message=CMStrings.replaceAll(message,"["+channelName+"]","(@"+CMProps.getVar(Str.MUD_NAME)+")");
+				}
+			}
 			else
 			{
 				msgstr=CMProps.applyINIFilter(msgstr,CMProps.Str.EMOTEFILTER);
@@ -971,17 +1063,21 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 				final String srcstr="^<CHANNEL \""+channelName+"\"^>["+channelName+"] "+mob.name()+nameAppendage+msgstr+"^</CHANNEL^>^N^.";
 				final String reststr="^<CHANNEL \""+channelName+"\"^>["+channelName+"] <S-NAME>"+nameAppendage+msgstr+"^</CHANNEL^>^N^.";
 				msg=CMClass.getMsg(mob,null,null,
-						CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|CMMsg.MSG_SPEAK,channelColor+""+srcstr,
+						CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|srcCode,channelColor+""+srcstr,
 						CMMsg.NO_EFFECT,null,
 						CMMsg.MASK_CHANNEL|(CMMsg.TYP_CHANNEL+channelInt),channelColor+reststr);
+				if((chan.discordName()!=null)&&(chan.discordName().length()>0))
+					message=mob.Name()+"@"+CMProps.getVar(CMProps.Str.MUD_NAME)+nameAppendage+msgstr;
 			}
 		}
 		else
 		{
 			msg=CMClass.getMsg(mob,null,null,
-					CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|CMMsg.MSG_SPEAK,channelColor+"^<CHANNEL \""+channelName+"\"^>"+L("You")+nameAppendage+" "+channelName+" '"+message+"'^</CHANNEL^>^N^.",
+					CMMsg.MASK_CHANNEL|CMMsg.MASK_ALWAYS|srcCode,channelColor+"^<CHANNEL \""+channelName+"\"^>"+L("You")+nameAppendage+" "+channelName+" '"+message+"'^</CHANNEL^>^N^.",
 					CMMsg.NO_EFFECT,null,
 					CMMsg.MASK_CHANNEL|(CMMsg.TYP_CHANNEL+channelInt),channelColor+"^<CHANNEL \""+channelName+"\"^><S-NAME>"+nameAppendage+" "+CMLib.english().makePlural(channelName)+" '"+message+"'^</CHANNEL^>^N^.");
+			if((chan.discordName()!=null)&&(chan.discordName().length()>0))
+				message="("+mob.Name()+"@"+CMProps.getVar(CMProps.Str.MUD_NAME)+nameAppendage+") "+message;
 		}
 
 		if((chan.flags().contains(ChannelsLibrary.ChannelFlag.ACCOUNTOOC)
@@ -1022,8 +1118,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 		&&((!R.isInhabitant(mob))||(R.okMessage(mob,msg))))
 		{
 			if(chan.flags().contains(ChannelsLibrary.ChannelFlag.TWITTER))
-				tweet(message);
-
+				CMLib.protocol().tweet(rawMessage);
 			final boolean areareq=flags.contains(ChannelsLibrary.ChannelFlag.SAMEAREA);
 			try
 			{
@@ -1044,9 +1139,8 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 				}
 			}
 		}
-		if((CMLib.intermud().i3online()&&(CMLib.intermud().isI3channel(channelName)))
-		||(CMLib.intermud().imc2online()&&(CMLib.intermud().isIMC2channel(channelName))))
-			CMLib.intermud().i3channel(mob,channelName,message);
+		if(!skipIMud)
+			CMLib.intermud().imudChannel(mob,channelName,message);
 	}
 
 	protected Language getCommonLanguage()
@@ -1062,6 +1156,8 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THChannels"+Thread.currentThread().getThreadGroup().getName().charAt(0);
@@ -1069,49 +1165,6 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 			CMLib.database().checkUpgradeBacklogTable(this);
 		}
 		return true;
-	}
-
-	/**
-	 * Requires including special library and special configuration.
-	 * @param msg the message to tweet
-	 */
-	private void tweet(String msg)
-	{
-		msg = CMStrings.scrunchWord(CMStrings.removeColors(msg), 280);
-		try
-		{
-			final Class<?> cbClass = Class.forName("twitter4j.conf.ConfigurationBuilder");
-			final Object cbObj = cbClass.getDeclaredConstructor().newInstance();
-			final Method cbM1=cbClass.getMethod("setOAuthConsumerKey", String.class);
-			cbM1.invoke(cbObj,CMProps.getProp("TWITTER-OAUTHCONSUMERKEY"));
-			final Method cbM2=cbClass.getMethod("setOAuthConsumerSecret", String.class);
-			cbM2.invoke(cbObj,CMProps.getProp("TWITTER-OAUTHCONSUMERSECRET"));
-			final Method cbM3=cbClass.getMethod("setOAuthAccessToken", String.class);
-			cbM3.invoke(cbObj,CMProps.getProp("TWITTER-OAUTHACCESSTOKEN"));
-			final Method cbM4=cbClass.getMethod("setOAuthAccessTokenSecret", String.class);
-			cbM4.invoke(cbObj,CMProps.getProp("TWITTER-OAUTHACCESSTOKENSECRET"));
-			final Method cbM5=cbClass.getMethod("build");
-			final Object cbBuildObj = cbM5.invoke(cbObj);
-
-			final Class<?> cfClass = Class.forName("twitter4j.conf.Configuration");
-			final Class<?> afClass = Class.forName("twitter4j.auth.AuthorizationFactory");
-			final Method adM1 = afClass.getMethod("getInstance",cfClass);
-			final Object auObj = adM1.invoke(null, cbBuildObj);
-
-			final Class<?> auClass = Class.forName("twitter4j.auth.Authorization");
-			final Class<?> tfClass = Class.forName("twitter4j.TwitterFactory");
-			final Object tfObj = tfClass.getDeclaredConstructor().newInstance();
-			final Method tfM1 = tfClass.getMethod("getInstance", auClass);
-			final Object twObj = tfM1.invoke(tfObj, auObj);
-
-			final Class<?> twClass = Class.forName("twitter4j.Twitter");
-			final Method twM1 = twClass.getMethod("updateStatus", String.class);
-			twM1.invoke(twObj, msg);
-		}
-		catch (final Exception e)
-		{
-			Log.errOut(e);
-		}
 	}
 
 	@Override
@@ -1134,7 +1187,7 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 						else
 						{
 							final String[] ss=propStr.split(" ");
-							if((ss.length!=2)&&(!CMath.isInteger(ss[0])))
+							if((ss.length!=2)||(!CMath.isInteger(ss[0])))
 								Log.errOut("CMChannels","Malformed CHANNELBACKLOG entry in coffeemud.ini file: "+propStr);
 							else
 							if(ss[1].equals("DAYS")||ss[1].equals("DAY"))
@@ -1143,10 +1196,10 @@ public class CMChannels extends StdLibrary implements ChannelsLibrary
 							if(ss[1].equals("WEEKS")||ss[1].equals("WEEK"))
 								CMLib.database().trimBackLogEntries(getChannelNames(), Integer.MAX_VALUE, System.currentTimeMillis() - (CMath.s_int(ss[0]) * TimeManager.MILI_WEEK));
 							else
-							if(ss[1].equals("MONTHS")||ss[1].equals("MONTHS"))
+							if(ss[1].equals("MONTHS")||ss[1].equals("MONTH"))
 								CMLib.database().trimBackLogEntries(getChannelNames(), Integer.MAX_VALUE, System.currentTimeMillis() - (CMath.s_int(ss[0]) * TimeManager.MILI_MONTH));
 							else
-							if(ss[1].equals("YEARSS")||ss[1].equals("YEAR"))
+							if(ss[1].equals("YEARS")||ss[1].equals("YEAR"))
 								CMLib.database().trimBackLogEntries(getChannelNames(), Integer.MAX_VALUE, System.currentTimeMillis() - (CMath.s_int(ss[0]) * TimeManager.MILI_YEAR));
 							else
 								Log.errOut("CMChannels","Malformed CHANNELBACKLOG entry in coffeemud.ini file: "+propStr);

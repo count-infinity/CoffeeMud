@@ -11,6 +11,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -18,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2021-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,6 +68,13 @@ public class Prop_MultiEffects extends Property
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((<PROP ID=\"[ABILITY_ID(prompt=Property ID/colh=Prop)..\"]\">[STRINGORNULL(prompt=Arguments/colh=Arguments)..<]<\\/PROP>)...)/"
+				+"((,)[ABILITY_ID(prompt=Property ID/colh=Prop)](\\([STRINGORNULL(prompt=Arguments/colh=Arguments)..\\)]\\)))...";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		props=new Ability[0];
@@ -79,8 +87,8 @@ public class Prop_MultiEffects extends Property
 			final List<Ability> newProps=new ArrayList<Ability>();
 			if(newMiscText.trim().startsWith("<"))
 			{
-				final List<XMLLibrary.XMLTag> all=CMLib.xml().parseAllXML(newMiscText);
-				for(final XMLLibrary.XMLTag tag : all)
+				final List<XMLTag> all=CMLib.xml().parseAllXML(newMiscText);
+				for(final XMLTag tag : all)
 				{
 					if(tag.tag().equals("PROP"))
 					{

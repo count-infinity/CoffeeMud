@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -179,7 +179,7 @@ public class Chant_AnimalSpy extends Chant
 		if(target!=null)
 		{
 			newRoom=target.location();
-			if((!CMLib.flags().isAnimalIntelligence(target))
+			if((!CMLib.flags().isAnAnimal(target))
 			||(target.amFollowing()!=mob))
 			{
 				mob.tell(L("You have no animal follower named '@x1' here.",mobName));

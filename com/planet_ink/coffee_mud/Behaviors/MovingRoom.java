@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Sky
+   Copyright 2003-2026 Sky
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,14 @@ public class MovingRoom extends ActiveTicker
 	public String ID()
 	{
 		return "MovingRoom";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(([STRING(prompt=Transport parm/colh=Parm)])...)"
+				+ "(((" + "[;]" + ")/(" + "[\\/]" + "))"
+				+ "(([STRING(prompt=Transport route/colh=Route)])...))";
 	}
 
 	@Override

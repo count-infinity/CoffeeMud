@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -651,7 +651,7 @@ public interface CharClass extends Tickable, StatsAffecting, MsgListener, CMObje
 	{
 		NONE, /* cannot train away from this class, ever */
 		ANY, /* can train away from this class to any other */
-		BASEONLY, /* can train away from this class, only if the same base class */
+		BASEONLY /* can train away from this class, only if the same base class */
 	}
 
 	/** constant returned by allowedArmorLevel() to designate any allowed armors. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedArmorLevel() */
@@ -675,15 +675,15 @@ public interface CharClass extends Tickable, StatsAffecting, MsgListener, CMObje
 		"ANY","CLOTH","LEATHER","NONMETAL","VEGAN","METALONLY","OREONLY"
 	};
 	/** list of long string descriptions for the CharClass.ARMOR_* constants, ordered by their value.  @see CharClass */
-	public static final String[] ARMOR_LONGDESC=CMLib.lang().sessionTranslation(new String[]{
-		"May wear any armor.",
-		"Must wear cloth, vegetation, or paper based armor.",
-		"Must wear leather, cloth, or vegetation based armor.",
-		"Must wear non-metal armor.",
-		"Must wear wood or vegetation based armor.",
-		"Must wear metal armor",
-		"Must wear stone, crystal, or metal armor."
-	});
+	public static final String[] ARMOR_LONGDESC=new String[]{
+		CMLib.lang().L("May wear any armor."),
+		CMLib.lang().L("Must wear cloth, vegetation, or paper based armor."),
+		CMLib.lang().L("Must wear leather, cloth, or vegetation based armor."),
+		CMLib.lang().L("Must wear non-metal armor."),
+		CMLib.lang().L("Must wear wood or vegetation based armor."),
+		CMLib.lang().L("Must wear metal armor"),
+		CMLib.lang().L("Must wear stone, crystal, or metal armor.")
+	};
 
 	/** constant returned by allowedWeaponLevel() to designate any weapons. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedWeaponLevel() */
 	public static final int WEAPONS_ANY=0;
@@ -713,40 +713,58 @@ public interface CharClass extends Tickable, StatsAffecting, MsgListener, CMObje
 	public static final int WEAPONS_MERLIKE=12;
 	/** constant returned by allowedWeaponLevel() to designate staffs only. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedWeaponLevel() */
 	public static final int WEAPONS_STAFFONLY=13;
+	/** constant returned by allowedWeaponLevel() to designate gypsy weapons only. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedWeaponLevel() */
+	public static final int WEAPONS_GYPSY=14;
+	/** constant returned by allowedWeaponLevel() to designate reliquist weapons only. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedWeaponLevel() */
+	public static final int WEAPONS_RELIQUIST=15;
+	/** constant returned by allowedWeaponLevel() to designate monger weapons only. @see com.planet_ink.coffee_mud.CharClass.StdCharClass#allowedWeaponLevel() */
+	public static final int WEAPONS_MONGER=16;
 	/** constant set of integer arrays defining the Weapon.CLASS_* constants for the CharClass.WEAPONS_* constants, ordered by CharClass.WEAPONS_* values. */
 	public static final int[][] WEAPONS_SETS={
-/*0*/{Weapon.CLASS_AXE,Weapon.CLASS_BLUNT,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED,Weapon.CLASS_FLAILED,Weapon.CLASS_HAMMER,Weapon.CLASS_NATURAL,Weapon.CLASS_POLEARM,Weapon.CLASS_RANGED,Weapon.CLASS_STAFF,Weapon.CLASS_SWORD,Weapon.CLASS_THROWN},
+/*0*/{Weapon.CLASS_AXE,Weapon.CLASS_BLUNT,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED,Weapon.CLASS_FLAILED,Weapon.CLASS_HAMMER,
+		Weapon.CLASS_NATURAL,Weapon.CLASS_POLEARM,Weapon.CLASS_RANGED,Weapon.CLASS_STAFF,Weapon.CLASS_SWORD,Weapon.CLASS_THROWN},
 /*1*/{Weapon.CLASS_NATURAL,Weapon.CLASS_DAGGER},
 /*2*/{Weapon.CLASS_SWORD,Weapon.CLASS_RANGED,Weapon.CLASS_THROWN,Weapon.CLASS_NATURAL,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED},
-/*3*/{RawMaterial.MATERIAL_WOODEN,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_VEGETATION,RawMaterial.MATERIAL_FLESH,RawMaterial.MATERIAL_LEATHER},
+/*3*/{RawMaterial.MATERIAL_WOODEN,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_VEGETATION,RawMaterial.MATERIAL_FLESH,
+		RawMaterial.MATERIAL_LEATHER},
 /*4*/{Weapon.CLASS_NATURAL,Weapon.CLASS_SWORD,Weapon.CLASS_FLAILED,Weapon.CLASS_BLUNT,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED},
-/*5*/{RawMaterial.MATERIAL_ROCK,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_GLASS,RawMaterial.MATERIAL_METAL,RawMaterial.MATERIAL_MITHRIL,RawMaterial.MATERIAL_PRECIOUS},
+/*5*/{RawMaterial.MATERIAL_ROCK,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_GLASS,RawMaterial.MATERIAL_METAL,
+		RawMaterial.MATERIAL_MITHRIL,RawMaterial.MATERIAL_PRECIOUS},
 /*6*/{Weapon.CLASS_NATURAL,Weapon.CLASS_DAGGER,Weapon.CLASS_STAFF},
 /*7*/{Weapon.CLASS_EDGED,Weapon.CLASS_POLEARM,Weapon.CLASS_AXE,Weapon.CLASS_SWORD,Weapon.CLASS_DAGGER},
 /*8*/{Weapon.CLASS_BLUNT,Weapon.CLASS_HAMMER,Weapon.CLASS_FLAILED,Weapon.CLASS_NATURAL,Weapon.CLASS_STAFF},
 /*9*/{Weapon.CLASS_BLUNT,Weapon.CLASS_RANGED,Weapon.CLASS_THROWN,Weapon.CLASS_STAFF,Weapon.CLASS_NATURAL,Weapon.CLASS_SWORD},
-/*10*/{Weapon.CLASS_AXE,Weapon.CLASS_BLUNT,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED,Weapon.CLASS_FLAILED,Weapon.CLASS_HAMMER,Weapon.CLASS_NATURAL,Weapon.CLASS_POLEARM,Weapon.CLASS_RANGED,Weapon.CLASS_STAFF,Weapon.CLASS_SWORD,Weapon.CLASS_THROWN},
+/*10*/{Weapon.CLASS_AXE,Weapon.CLASS_BLUNT,Weapon.CLASS_DAGGER,Weapon.CLASS_EDGED,Weapon.CLASS_FLAILED,Weapon.CLASS_HAMMER,
+		Weapon.CLASS_NATURAL,Weapon.CLASS_POLEARM,Weapon.CLASS_RANGED,Weapon.CLASS_STAFF,Weapon.CLASS_SWORD,Weapon.CLASS_THROWN},
 /*11*/{Weapon.CLASS_NATURAL,Weapon.CLASS_FLAILED},
-/*12*/{Weapon.CLASS_POLEARM,RawMaterial.MATERIAL_WOODEN,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_VEGETATION,RawMaterial.MATERIAL_FLESH,RawMaterial.MATERIAL_LEATHER},
+/*12*/{Weapon.CLASS_POLEARM,RawMaterial.MATERIAL_WOODEN,RawMaterial.MATERIAL_UNKNOWN,RawMaterial.MATERIAL_VEGETATION,
+		RawMaterial.MATERIAL_FLESH,RawMaterial.MATERIAL_LEATHER},
 /*13*/{Weapon.CLASS_NATURAL,Weapon.CLASS_STAFF},
+/*14*/{Weapon.CLASS_NATURAL,Weapon.CLASS_STAFF, Weapon.CLASS_SWORD, Weapon.CLASS_DAGGER, Weapon.CLASS_BLUNT, Weapon.CLASS_AXE},
+/*15*/{Weapon.CLASS_NATURAL,Weapon.CLASS_EDGED,Weapon.CLASS_DAGGER, Weapon.CLASS_BLUNT, Weapon.CLASS_HAMMER, Weapon.CLASS_POLEARM,
+			Weapon.CLASS_STAFF, Weapon.CLASS_FLAILED},
+/*16*/{Weapon.CLASS_NATURAL,Weapon.CLASS_HAMMER, Weapon.CLASS_BLUNT, Weapon.CLASS_POLEARM},
 	};
 	/** list of string descriptions for the CharClass.WEAPONS_* constants, ordered by their value.  @see CharClass */
-	public static final String[] WEAPONS_LONGDESC=CMLib.lang().sessionTranslation(new String[]{
-/*0*/"May use any weapons.",
-/*1*/"Must use dagger-like or natural weapons.",
-/*2*/"Must use swords, daggers, natural, or ranged weapons.",
-/*3*/"Must use wooden, plant-based, or leather weapons.",
-/*4*/"Must use sword, daggers, flailed, blunt, or natural weapons.",
-/*5*/"Must use stone, crystal, metal, or glass weapons.",
-/*6*/"Must use daggers, staves, or natural weapons.",
-/*7*/"Must use polearms, axes, swords, daggers, or edged weapons.",
-/*8*/"Must use hammers, staves, flailed, natural, or blunt weapons.",
-/*9*/"Must use swords, staves, natural, ranged, or blunt weapons",
-/*10*/"Evil must use polearm, sword, axe, edged, or daggers.  Neutral must use blunt, ranged, thrown, staff, natural, or sword.  Good must use blunt, flailed, natural, staff, or hammer.",
-/*11*/"Must use flailed weapons.",
-/*12*/"May use polearms of any kind or other weapons made from wood, plant-based materials, or leather.",
-/*13*/"Must use staffs or natural weapons.",
-	});
+	public static final String[] WEAPONS_LONGDESC=new String[]{
+/*0*/CMLib.lang().L("May use any weapons."),
+/*1*/CMLib.lang().L("Must use dagger-like or natural weapons."),
+/*2*/CMLib.lang().L("Must use swords, daggers, natural, or ranged weapons."),
+/*3*/CMLib.lang().L("Must use wooden, plant-based, or leather weapons."),
+/*4*/CMLib.lang().L("Must use sword, daggers, flailed, blunt, or natural weapons."),
+/*5*/CMLib.lang().L("Must use stone, crystal, metal, or glass weapons."),
+/*6*/CMLib.lang().L("Must use daggers, staves, or natural weapons."),
+/*7*/CMLib.lang().L("Must use polearms, axes, swords, daggers, or edged weapons."),
+/*8*/CMLib.lang().L("Must use hammers, staves, flailed, natural, or blunt weapons."),
+/*9*/CMLib.lang().L("Must use swords, staves, natural, ranged, or blunt weapons"),
+/*10*/CMLib.lang().L("Evil must use polearm, sword, axe, edged, or daggers.  Neutral must use blunt, ranged, thrown, staff, natural, or sword.  Good must use blunt, flailed, natural, staff, or hammer."),
+/*11*/CMLib.lang().L("Must use flailed weapons."),
+/*12*/CMLib.lang().L("May use polearms of any kind or other weapons made from wood, plant-based materials, or leather."),
+/*13*/CMLib.lang().L("Must use staffs or natural weapons."),
+/*14*/CMLib.lang().L("Must use staves, swords, daggers, axes, or blunt weapons."),
+/*15*/CMLib.lang().L("Must use edged, dagger, blunt, hamer, polearm, staff, or flailed weapons."),
+/*16*/CMLib.lang().L("Must use blunt, hammer, or polearm weapons.")
+	};
 
 	/** for character classes that define themselves using getParms, this can designate racelessness bitmaps */
 	public final static int GENFLAG_NORACE=1;

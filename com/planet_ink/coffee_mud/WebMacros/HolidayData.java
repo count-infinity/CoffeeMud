@@ -22,7 +22,7 @@ import java.net.URLEncoder;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -410,8 +410,10 @@ public class HolidayData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("BEHAV"+(i+1)));
 				str.append("</TD><TD WIDTH=70%>");
-				str.append("<INPUT TYPE=TEXT SIZE=40 NAME=BDATA"+(i+1)+" VALUE=\""+theparm+"\">");
+				str.append("<INPUT TYPE=TEXT SIZE=40 NAME=BDATA"+(i+1)+" VALUE=\""+theparm+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("BEHAV"+(i+1))+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=30%>");
@@ -433,7 +435,8 @@ public class HolidayData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=70%>");
-			str.append("<INPUT TYPE=TEXT SIZE=40 NAME=BDATA"+(theclasses.size()+1)+" VALUE=\"\">");
+			str.append("<INPUT TYPE=TEXT SIZE=40 NAME=BDATA"+(theclasses.size()+1)+" VALUE=\"\""
+					+AbilityParmsCheck.parmsEditorAttrs("BEHAV"+(theclasses.size()+1))+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}
@@ -489,7 +492,7 @@ public class HolidayData extends StdWebMacro
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
 				str.append("</TD><TD WIDTH=70%>");
-				str.append("<INPUT TYPE=TEXT SIZE=40 NAME=ADATA"+(i+1)+" VALUE=\""+theparm+"\">");
+				str.append("<INPUT TYPE=TEXT SIZE=40 NAME=ADATA"+(i+1)+" VALUE=\""+theparm+"\" ONKEYUP=\"EditAdata(this);\" ONCHANGE=\"EditAdata(this);\">");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=30%>");
@@ -503,7 +506,7 @@ public class HolidayData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=70%>");
-			str.append("<INPUT TYPE=TEXT SIZE=40 NAME=ADATA"+(theclasses.size()+1)+" VALUE=\"\">");
+			str.append("<INPUT TYPE=TEXT SIZE=40 NAME=ADATA"+(theclasses.size()+1)+" VALUE=\"\" ONKEYUP=\"EditAdata(this);\" ONCHANGE=\"EditAdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}

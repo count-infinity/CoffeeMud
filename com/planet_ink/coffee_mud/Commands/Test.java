@@ -40,7 +40,7 @@ import java.util.*;
 
 /*
 * <p>Portions Copyright (c) 2003 Jeremy Vyska</p>
-* <p>Portions Copyright (c) 2004-2024 Bo Zimmerman</p>
+* <p>Portions Copyright 2005-2026 Bo Zimmerman</p>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -176,7 +176,7 @@ public class Test extends StdCommand
 			}
 		}
 		if(!all.containsKey(category))
-			return L("Unknown category '"+category+"'");
+			return L("Unknown category '@x1'",category);
 		final StringBuilder str = new StringBuilder("");
 		str.append(L("^HTests in @x1: ^N",category));
 		final List<CMTest> tests = all.get(category);
@@ -238,7 +238,7 @@ public class Test extends StdCommand
 				{
 					final String result = T.doTest(mob, metaFlags, what, commands);
 					if(result == null)
-						S.println("Passed");
+						S.println(L("Passed"));
 					else
 						S.println(result);
 				}

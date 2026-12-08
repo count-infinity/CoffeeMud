@@ -16,7 +16,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.Race;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,6 +42,18 @@ public class Prop_ItemSlot extends Property
 	public String name()
 	{
 		return "Has slots for enhancement items";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((NUM=[NUMBER(prompt=Number of slots/colh=Num)])"
+			+ "/(REMOVABLE=[CONFIRM(prompt=Removable/colh=Rem)])"
+			+ "/(TYPE=(\")[STRING(prompt=Slot type/colh=Type).. ](\"))"
+			+ "/(LEVEL=(\")[CHOICES(choices=NONE,ADD,HIGH,prompt=Level Rule/colh=Level)](\"))"
+			+ ")...)"
+			+ "(;[XML(prompt=Slot items/colh=Items).. ])"
+			;
 	}
 
 	@Override
@@ -84,10 +96,34 @@ public class Prop_ItemSlot extends Property
 			pA.slotProps = new Ability[slotProps.length];
 			for(int i=0;i<slotProps.length;i++)
 			{
-				if(slotProps[i]!=null)
-					pA.slotProps[i] = (Ability)slotProps[i].copyOf();
+				final Ability A=slotProps[i];
+				if(A==null)
+					continue;
+				int slottedIndex=-1;
+				if(slots != null)
+				{
+					for(int s=0;s<slots.length;s++)
+					{
+						if((slots[s]!=null)&&(slots[s].fetchEffect("Prop_ItemSlotFiller")==A))
+						{
+							slottedIndex=s;
+							break;
+						}
+					}
+				}
+				if((slottedIndex>=0)&&(pA.slots!=null)&&(pA.slots[slottedIndex]!=null))
+				{
+					final Ability linked=pA.slots[slottedIndex].fetchEffect("Prop_ItemSlotFiller");
+					if(linked!=null)
+					{
+						pA.slotProps[i]=linked;
+						continue;
+					}
+				}
+				pA.slotProps[i] = (Ability)A.copyOf();
 			}
 		}
+		pA.setAffected = true;
 		return pA;
 	}
 
@@ -537,13 +573,10 @@ public class Prop_ItemSlot extends Property
 				break;
 			}
 		}
-		else
+		for(final Ability A : slotProps)
 		{
-			for(final Ability A : slotProps)
-			{
-				if(A!=null)
-					A.affectPhyStats(host, affectableStats);
-			}
+			if(A!=null)
+				A.affectPhyStats(host, affectableStats);
 		}
 		super.affectPhyStats(host,affectableStats);
 	}

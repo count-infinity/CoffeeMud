@@ -13,6 +13,7 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.GenericBuilder.GenItemCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.GenericBuilder.GenMOBCode;
+import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerSortCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PrideCat;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -21,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -151,6 +152,21 @@ public interface PlayerLibrary extends CMLibrary
 	public Enumeration<PlayerAccount> accounts(String sort, Map<String, Object> cache);
 
 	/**
+	 * Returns an enumeration of all account names, with optional NAME sort field,
+	 * and optional cache so that subsequent calls are faster.
+	 * The cache is a map that can contain a field called "ACCOUNTNAMESLISTVECTOR" plus
+	 * the sort field, and would be the vector of account namess that can be
+	 * enumerated over again.
+	 *
+	 * @see PlayerLibrary#accounts()
+	 *
+	 * @param sort null, "", or NAME
+	 * @param cache map that can contain a cashed enum vector
+	 * @return the enum of ALL player account names
+	 */
+	public Enumeration<String> accountNames(final String sort, final Map<String, Object> cache);
+
+	/**
 	 * Given two player characters, this will return whether they either
 	 * share an account.
 	 *
@@ -224,6 +240,20 @@ public interface PlayerLibrary extends CMLibrary
 	 * @param oneToDel the player char mob to remove from the cache
 	 */
 	public void delPlayer(MOB oneToDel);
+
+	/**
+	 * Merges the first player character mob into the second one,
+	 * destroying the first player mob in the process.  If the second
+	 * player mob is null, the first is only destroyed.
+	 *
+	 * @see PlayerLibrary#delPlayer(MOB)
+	 * @see PlayerLibrary#addPlayer(MOB)
+	 *
+	 * @param mergeM the player char mob to merge out of existence
+	 * @param keepM the player char mob to keep, or null
+	 * @return the player char mob that was kept, or null
+	 */
+	public MOB mergePlayer(MOB mergeM, MOB keepM);
 
 	/**
 	 * Returns an enumeration of all cached players in this
@@ -337,6 +367,22 @@ public interface PlayerLibrary extends CMLibrary
 	 * @return list of all player names
 	 */
 	public List<String> getPlayerLists();
+
+	/**
+	 * Returns the list of users for the WIZLIST, which
+	 * are a combination of Archons and Immortals, the
+	 * later of which are typically marked in the INI file.
+	 * @return the list of wiz users
+	 */
+	public List<ThinPlayer> getWizUserList();
+
+	/**
+	 * Returns the list of users that match the SYSOPMASK,
+	 * thus being Archons.
+	 *
+	 * @return the list of archons.
+	 */
+	public List<ThinPlayer> getArchonUserList();
 
 	/**
 	 * Returns a list of all player char names from all
@@ -483,6 +529,19 @@ public interface PlayerLibrary extends CMLibrary
 	public ThinPlayer getThinPlayer(final String mobName);
 
 	/**
+	 * Given a player name, this will return an empty
+	 * and invalid ThinPlayer object.
+	 *
+	 * @see PlayerLibrary.ThinPlayer
+	 * @see PlayerLibrary#newThinnerPlayer()
+	 * @see PlayerLibrary#thinPlayers(String, Map)
+	 *
+	 * @param mobName the char name
+	 * @return a ThinPlayer object
+	 */
+	public ThinPlayer getEmptyThinPlayerObject(final String mobName);
+
+	/**
 	 * Given a possible player sort code string, and an optional cache of
 	 * pre-loaded key pairs, one of which might be "PLAYERLISTVECTOR"+sort,
 	 * pointing to a vector of pre-loaded thinplayers, this will return
@@ -508,6 +567,7 @@ public interface PlayerLibrary extends CMLibrary
 	 * @see PlayerLibrary#getSortValue(MOB, PlayerSortCode)
 	 * @see PlayerLibrary#getThinSortValue(ThinPlayer, PlayerSortCode)
 	 * @see PlayerLibrary#getThinPlayer(String)
+	 * @see PlayerLibrary#getThinShowValue(ThinPlayer, PlayerSortCode)
 	 *
 	 * @param codeName the possible code name
 	 * @param loose true for startswith matches, false for exact
@@ -524,12 +584,31 @@ public interface PlayerLibrary extends CMLibrary
 	 * @see PlayerLibrary#getSortValue(MOB, PlayerSortCode)
 	 * @see PlayerLibrary#getCharThinSortCode(String, boolean)
 	 * @see PlayerLibrary#getThinPlayer(String)
+	 * @see PlayerLibrary#getThinShowValue(ThinPlayer, PlayerSortCode)
 	 *
 	 * @param player the character thinplayer obj
 	 * @param code the code for the value to return
 	 * @return the value of the code from the character
 	 */
 	public Object getThinSortValue(ThinPlayer player, PlayerSortCode code);
+
+	/**
+	 * Given a player character thinplayer obj, and a show code, this will
+	 * return the displayable value of that attribute.
+	 *
+	 *
+	 * @see PlayerLibrary.PlayerSortCode
+	 * @see PlayerLibrary.ThinPlayer
+	 * @see PlayerLibrary#getSortValue(MOB, PlayerSortCode)
+	 * @see PlayerLibrary#getCharThinSortCode(String, boolean)
+	 * @see PlayerLibrary#getThinPlayer(String)
+	 * @see PlayerLibrary#getThinSortValue(ThinPlayer, PlayerSortCode)
+	 *
+	 * @param player the character thinplayer obj
+	 * @param code the code for the value to return
+	 * @return the value of the code from the character
+	 */
+	public String getThinShowValue(final ThinPlayer player, final PlayerSortCode code);
 
 	/**
 	 * Given a player character mob, and a sort code, this will
@@ -615,9 +694,9 @@ public interface PlayerLibrary extends CMLibrary
 	 * Causes the pride stats list to be reloaded from the
 	 * player database.
 	 *
-	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat, int)
+	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
 	 * @see PlayerLibrary#parsePrideStats(String[], String[])
 	 */
 	public void resetAllPrideStats();
@@ -627,9 +706,9 @@ public interface PlayerLibrary extends CMLibrary
 	 * pride stat values similarly indexed, this will generate an array
 	 * of pairs representing the data.
 	 *
-	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat, int)
+	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
 	 * @see PlayerLibrary#resetAllPrideStats()
 	 *
 	 * @param nextPeriods the timestamps by period
@@ -643,8 +722,8 @@ public interface PlayerLibrary extends CMLibrary
 	 * stat that changed, and the amount it changed by, this will update the pride lists
 	 * and return the given value.
 	 *
-	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
+	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
 	 * @see PlayerLibrary#parsePrideStats(String[], String[])
 	 * @see PlayerLibrary#resetAllPrideStats()
 	 *
@@ -653,14 +732,16 @@ public interface PlayerLibrary extends CMLibrary
 	 * @param amt the amount to change the stat by + or -
 	 * @return the give amt, or 0
 	 */
-	public int bumpPrideStat(final MOB mob, final AccountStats.PrideStat stat, final int amt);
+	public int bumpPrideStat(final MOB mob, final PrideStats.PrideStat stat, final int amt);
 
 	/**
 	 * Returns the top winning character names and the associated values that got them there, for the given time
 	 * period and given pridestat.
 	 *
-	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat, int)
+	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
 	 * @see PlayerLibrary#parsePrideStats(String[], String[])
 	 * @see PlayerLibrary#resetAllPrideStats()
 	 *
@@ -668,26 +749,58 @@ public interface PlayerLibrary extends CMLibrary
 	 * @param stat the pridestat to find winners for
 	 * @return the list of top winners
 	 */
-	public List<Pair<String,Integer>> getTopPridePlayers(TimeClock.TimePeriod period, AccountStats.PrideStat stat);
+	public List<Pair<String,Integer>> getTopPridePlayers(TimeClock.TimePeriod period, PrideStats.PrideStat stat);
+
+	/**
+	 * Returns the top winning character names and the associated values that got them there, for the previous time
+	 * period and given pridestat.
+	 *
+	 * @see PlayerLibrary#getTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
+	 * @see PlayerLibrary#parsePrideStats(String[], String[])
+	 * @see PlayerLibrary#resetAllPrideStats()
+	 *
+	 * @param period the time period to get the top character for
+	 * @param stat the pridestat to find winners for
+	 * @return the list of top winners
+	 */
+	public List<Pair<String,Integer>> getPreviousTopPridePlayers(TimeClock.TimePeriod period, PrideStats.PrideStat stat);
 
 	/**
 	 * Returns the top winning character names and the associated values that got them there, for the given time
 	 * period and given pridestat, in the given Pride Category, for the given Pride Category value.
 	 *
+	 * @see PlayerLibrary#getPreviousTopPridePlayers(PrideCat, String, com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
 	 * @param category the pride category from the INI file, like RACE, CLASS, etc..
 	 * @param catUnit the category value to return data for, like Orc, Fighter, etc..
 	 * @param period the time period to get the top accounts for
 	 * @param stat the pridestat to find winners for
 	 * @return the list of top winners
 	 */
-	public List<Pair<String,Integer>> getTopPridePlayers(final PrideCat category, final String catUnit, final TimeClock.TimePeriod period, final AccountStats.PrideStat stat);
+	public List<Pair<String,Integer>> getTopPridePlayers(final PrideCat category, final String catUnit, final TimeClock.TimePeriod period, final PrideStats.PrideStat stat);
+
+	/**
+	 * Returns the top winning character names and the associated values that got them there, for the previous time
+	 * period and given pridestat, in the given Pride Category, for the given Pride Category value.
+	 *
+	 * @see PlayerLibrary#getTopPridePlayers(PrideCat, String, com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @param category the pride category from the INI file, like RACE, CLASS, etc..
+	 * @param catUnit the category value to return data for, like Orc, Fighter, etc..
+	 * @param period the time period to get the top accounts for
+	 * @param stat the pridestat to find winners for
+	 * @return the list of top winners
+	 */
+	public List<Pair<String,Integer>> getPreviousTopPridePlayers(final PrideCat category, final String catUnit, final TimeClock.TimePeriod period, final PrideStats.PrideStat stat);
 
 	/**
 	 * Returns the top winning account names and the associated values that got them there, for the given time
 	 * period and given pridestat.
 	 *
-	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat)
-	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat, int)
+	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPrideAccounts(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
 	 * @see PlayerLibrary#parsePrideStats(String[], String[])
 	 * @see PlayerLibrary#resetAllPrideStats()
 	 *
@@ -695,7 +808,34 @@ public interface PlayerLibrary extends CMLibrary
 	 * @param stat the pridestat to find winners for
 	 * @return the list of top winners
 	 */
-	public List<Pair<String,Integer>> getTopPrideAccounts(TimeClock.TimePeriod period, AccountStats.PrideStat stat);
+	public List<Pair<String,Integer>> getTopPrideAccounts(TimeClock.TimePeriod period, PrideStats.PrideStat stat);
+
+	/**
+	 * Returns the top winning account names and the associated values that got them there, for the previous given time
+	 * period and given pridestat.
+	 *
+	 * @see PlayerLibrary#getTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * @see PlayerLibrary#getPreviousTopPridePlayers(com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat)
+	 * #see PlayerLibrary#bumpPrideStat(MOB, com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat, int)
+	 * @see PlayerLibrary#parsePrideStats(String[], String[])
+	 * @see PlayerLibrary#resetAllPrideStats()
+	 *
+	 * @param period the time period to get the top accounts for
+	 * @param stat the pridestat to find winners for
+	 * @return the list of top winners
+	 */
+	public List<Pair<String,Integer>> getPreviousTopPrideAccounts(TimeClock.TimePeriod period, PrideStats.PrideStat stat);
+
+	/**
+	 * Reads and manipulates the No-Purge (protectedplayers.ini) list.
+	 * To add, send the name prefixed with "+".
+	 * To remove, send the name prefixed with "-".
+	 * To check, send the name with no prefix.
+	 * The name is case insensitive.
+	 * @param name the name to check, add, or remove
+	 * @return true if the name is on the no-purge list, or the add/remove was necessary
+	 */
+	public boolean noPurge(final String name);
 
 	/**
 	 * For systems that list users and allow sorting, here
@@ -713,7 +853,8 @@ public interface PlayerLibrary extends CMLibrary
 		AGE("HOURS"),
 		LAST("DATE"),
 		EMAIL("EMAILADDRESS"),
-		IP("LASTIP")
+		IP("LASTIP"),
+		REMAIN("REMAIN")
 		;
 		public String altName;
 		private PlayerSortCode(final String ln)
@@ -811,7 +952,7 @@ public interface PlayerLibrary extends CMLibrary
 		/**
 		 * Long
 		 */
-		AGE,
+		AGEMINS,
 		/**
 		 * List&lt;Coin&gt;
 		 */
@@ -951,8 +1092,8 @@ public interface PlayerLibrary extends CMLibrary
 		public int level();
 
 		/**
-		 * Return the char age/hrs/mins
-		 * @return the char age/hrs/mins
+		 * Return the char age in minutes played
+		 * @return the char age in minutes played
 		 */
 		public int age();
 
@@ -1007,6 +1148,7 @@ public interface PlayerLibrary extends CMLibrary
 		/**
 		 * Returns an enumerator over this mobs clans.
 		 * This may result in a query, so use sparingly.
+		 * @return an enumerator over this mobs clans
 		 */
 		public Enumeration<String> clans();
 	}

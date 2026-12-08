@@ -13,7 +13,7 @@
 		function Government(action)
 		{
 			var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=785,alwaysRaised=yes,dependent=yes";
-			w=window.open("government.cmvp?AUTH=@Authenticate?AUTH@&GOVERNMENT="+action,
+			w=window.open("government.cmvp?GOVERNMENT="+action,
 				"Government",strFeatures, false);
 		}
 		function Clicked(action)
@@ -46,9 +46,9 @@
 	</TABLE>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="governments.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 	<TABLE WIDTH=100% BORDER=1>
-	<TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Clan Governments</H2></FONT></TD></TR>
+	<TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Clan Governments</H2></FONT></TD></TR>
 	<TR>
 	<TD WIDTH=5%><B><FONT COLOR=YELLOW>#</FONT></b></TD>
 	<TD WIDTH=25%><B><FONT COLOR=YELLOW>Name</FONT></b></TD>
@@ -58,7 +58,7 @@
 	@loop@
 	@ClanGovernmentNext@
 	<TR>
-	<TD><a href="javascript:Government('@ClanGovernmentID@')"><FONT COLOR=WHITE><B>@ClanGovernmentID@</B></FONT></a></TD>
+	<TD><a href="javascript:Government('@ClanGovernmentID@')"><FONT COLOR="#FFFF8F"><U><B>@ClanGovernmentID@</B></U></FONT></a></TD>
 	<TD><FONT COLOR=WHITE>@ClanGovernmentData?NAME@</FONT></TD>
 	<TD><FONT COLOR=WHITE>@ClanGovernmentData?SHORTDESC@</FONT></TD>
 	</TR>

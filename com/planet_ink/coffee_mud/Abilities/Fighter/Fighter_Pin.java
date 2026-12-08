@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -104,7 +104,7 @@ public class Fighter_Pin extends FighterGrappleSkill
 				||(msg.sourceMajor(CMMsg.MASK_EYES)))
 				{
 					if(msg.sourceMessage()!=null)
-						msg.source().tell(L("You are in a(n) "+name().toLowerCase()+"!"));
+						msg.source().tell(L("You are in a(n) @x1!",name().toLowerCase()));
 					return false;
 				}
 			}
@@ -131,8 +131,8 @@ public class Fighter_Pin extends FighterGrappleSkill
 		{
 			invoker=mob;
 			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSK_MALICIOUS_MOVE|CMMsg.TYP_JUSTICE|(auto?CMMsg.MASK_ALWAYS:0),
-					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a(n) "+name().toLowerCase()+"!"):
-						L("^F^<FIGHT^><S-NAME> "+name().toLowerCase()+"(s) <T-NAMESELF> to the floor!^</FIGHT^>^?"));
+					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a pin!"):
+						L("^F^<FIGHT^><S-NAME> pin(s) <T-NAMESELF> to the floor!^</FIGHT^>^?"));
 			CMLib.color().fixSourceFightColor(msg);
 			if(mob.location().okMessage(mob,msg))
 			{
@@ -144,7 +144,7 @@ public class Fighter_Pin extends FighterGrappleSkill
 			}
 		}
 		else
-			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to "+name().toLowerCase()+" <T-NAMESELF>, but fail(s)."));
+			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to @x1 <T-NAMESELF>, but fail(s).",name().toLowerCase()));
 
 		// return whether it worked
 		return success;

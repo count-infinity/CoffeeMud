@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -123,19 +123,34 @@ public class SpellCraftingSkill extends CraftingSkill
 		return theSpell;
 	}
 
-	protected int getCraftableSpellLevel(final List<String> commands)
+	protected int getCraftableSpellLevel(final List<String> commands, final int asLevel)
 	{
+		int level = 1;
 		Ability theSpell=null;
 		final String spellName=getCraftableSpellName(commands);
 		if(spellName!=null)
 		{
+			if(asLevel > 0)
+			{
+				theSpell=CMClass.getAbility(commands.get(0));
+				if(theSpell!=null)
+				{
+					final int lowlevel = CMLib.ableMapper().lowestQualifyingLevel(theSpell.ID());
+					if(asLevel >= lowlevel)
+						return asLevel;
+					return lowlevel;
+				}
+			}
 			final List<String> spellFound=getCraftableSpellRow(spellName);
 			if(spellFound!=null)
-				return CMath.s_int(spellFound.get(RecipeDriven.RCP_LEVEL));
-			theSpell=CMClass.getAbility(commands.get(0));
-			if(theSpell!=null)
-				return CMLib.ableMapper().lowestQualifyingLevel(theSpell.ID());
+				level = CMath.s_int(spellFound.get(RecipeDriven.RCP_LEVEL));
+			else
+			{
+				theSpell=CMClass.getAbility(commands.get(0));
+				if(theSpell!=null)
+					level = CMLib.ableMapper().lowestQualifyingLevel(theSpell.ID());
+			}
 		}
-		return -1;
+		return level;
 	}
 }

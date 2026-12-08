@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,6 +90,17 @@ public class Thief_LocateAlcohol extends ThiefSkill
 
 	protected List<Room> theTrail=null;
 	public int nextDirection=-2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Thief_LocateAlcohol)
+		{
+			Thief_LocateAlcohol A=(Thief_LocateAlcohol)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	public String alcoholCheck(final MOB mob, final Item I, final StringBuffer msg)
 	{
@@ -277,12 +288,12 @@ public class Thief_LocateAlcohol extends ThiefSkill
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to find a stiff drink."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to find a stiff drink."), commands);
 			return false;
 		}
 		if(!CMLib.flags().canSmell(target))
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> unable to smell alcohol."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> unable to smell alcohol."), commands);
 			return false;
 		}
 		final List<Ability> V=CMLib.flags().flaggedAffects(mob,Ability.FLAG_TRACKING);

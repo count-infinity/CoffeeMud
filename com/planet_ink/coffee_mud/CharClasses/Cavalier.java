@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -34,6 +34,14 @@ import java.util.*;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+/**
+ * A Cavalier is a knightly class, focused on mounted combat and fighting from
+ * horseback. They gain many special abilities when fighting while mounted, and
+ * can even gain a special mount of their own as they advance in level. They are
+ * also able to use a wide variety of weapons and armor.
+ *
+ * @author Bo Zimmerman
+ */
 public class Cavalier extends StdCharClass
 {
 	@Override
@@ -116,6 +124,10 @@ public class Cavalier extends StdCharClass
 		return CharClass.ARMOR_ANY;
 	}
 
+	/**
+	 * Constructs the Cavalier class, and sets its stat adjustments.
+	 * It gains both strength and dexterity.
+	 */
 	public Cavalier()
 	{
 		super();
@@ -219,6 +231,7 @@ public class Cavalier extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"Fighter_CompanionMount",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"Fighter_HoldTheLine",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"Fighter_FaithfulMount",false);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"Skill_TradeCharting",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),20,"Skill_AttackHalf",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),20,"Skill_BreakMount",false);
@@ -237,6 +250,7 @@ public class Cavalier extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),24,"Skill_RegionalAwareness",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),24,"Fighter_PlainsTactics",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),24,"Fighter_RidingFight",false);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),24,"Skill_CaravanTravel",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),25,"Fighter_CalledShot",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),25,"Prayer_ProtectedMount",true);
@@ -311,7 +325,7 @@ public class Cavalier extends StdCharClass
 		&&(mob!=killed)
 		&&(!mob.amDead())
 		&&((!mob.isMonster())
-			||(!CMLib.flags().isAnimalIntelligence(mob))
+			||(!CMLib.flags().isAnAnimal(mob))
 			||(!(mob instanceof Rideable)))
 		&&((mob.getVictim()==killed)
 		 ||(followers.contains(mob))

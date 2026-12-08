@@ -18,7 +18,7 @@
                 return;
             }
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=790,alwaysRaised=yes,dependent=yes";
-            w=window.open("charclass.cmvp?AUTH=@Authenticate?AUTH@&CLASS="+charclassid+action,
+            w=window.open("charclass.cmvp?CLASS="+charclassid+action,
             	"CharClass",strFeatures, false);
         }
         function Clicked(action)
@@ -53,9 +53,9 @@
     </TABLE>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="charclasses.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
     <TABLE WIDTH=100% BORDER=1>
-    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Class Manager</H2></FONT></TD></TR>
+    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Class Manager</H2></FONT></TD></TR>
 	<TR>
     <TD WIDTH=10%><B><FONT COLOR=YELLOW>ID</FONT></b></TD>
     <TD WIDTH=30%><B><FONT COLOR=YELLOW>Name(s)</FONT></b></TD>
@@ -68,7 +68,7 @@
     @CharClassNext?ALL@
         @if?!CheckReqParm?CLASS=GenCharClass@
             <TR>
-            <TD><a href="javascript:CharClass('@CharClassID@','')"><FONT COLOR=WHITE><B>@CharClassID@</B></FONT></a></TD>
+            <TD><a href="javascript:CharClass('@CharClassID@','')"><FONT COLOR="#FFFF8F"><U><B>@CharClassID@</B></U></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@CharClassData?NAMELIST@</B></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@CharClassData?BASE@</B></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@if?CharClassData?ISGENERIC@Yes@endif@</B></FONT></a></TD>

@@ -455,21 +455,21 @@ ALTER TABLE CMCLAN
 	ADD PRIMARY KEY (CMCLID);
 	
 /**
-  TABLE CMPDAT - Player Data (bank accounts, etc)
-  CMPLID: Player character name/id
-  CMSECT: Data section/category (CONQITEMS, bank chains, etc)
-  CMPKEY: Unique player data entry key, for updates
-  CMPDAT: Actual data, usually xml, very CMSECT dependent 
+  TABLE CMADAT - Area Data (conquest, etc)
+  CMAREA: Area name/id
+  CMSECT: Data section/category (CONQITEMS, etc)
+  CMAKEY: Unique area data entry key, for updates
+  CMADAT: Actual data, usually xml, very CMSECT dependent 
 */
-CREATE TABLE CMPDAT (
-	CMPLID varchar (100) ,
+CREATE TABLE CMADAT (
+	CMAREA varchar (100) ,
 	CMSECT varchar (100) ,
-	CMPKEY varchar (255) ,
-	CMPDAT text NULL 
+	CMAKEY varchar (255) ,
+	CMADAT text NULL 
 );
 
-ALTER TABLE CMPDAT 
-	ADD PRIMARY KEY (CMPLID,CMSECT,CMPKEY);
+ALTER TABLE CMADAT 
+	ADD PRIMARY KEY (CMAREA,CMSECT,CMAKEY);
 
 /**
   TABLE CMGRAC - Generic Races 
@@ -513,6 +513,21 @@ CREATE TABLE CMGAAC (
 
 ALTER TABLE CMGAAC 
 	ADD PRIMARY KEY (CMGAID);
+
+/**
+  TABLE CMCDAC - Generic Commands
+  CMCDID: Command ID
+  CMCDAT: Generic Command XML Definition
+  CMCDCL: Generic Command Base Class ID
+*/
+CREATE TABLE CMCDAC (
+	CMCDID varchar (50) ,
+	CMCDAT text NULL , 
+	CMCDCL varchar (250) NULL 
+);
+
+ALTER TABLE CMCDAC 
+	ADD PRIMARY KEY (CMCDID);
 
 /**
   TABLE CMACCT - Player Account

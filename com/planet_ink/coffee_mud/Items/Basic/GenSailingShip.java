@@ -30,7 +30,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -57,12 +57,12 @@ public class GenSailingShip extends GenNavigableBoardable
 		super();
 		setName("a sailing ship [NEWNAME]");
 		setDisplayText("a sailing ship [NEWNAME] is here.");
-		this.verb_sail = "sail";
-		this.verb_sailing = "sailing";
-		this.noun_word = "ship";
-		this.anchor_name= "anchor";
-		this.anchor_verbed = "lowered";
-		this.head_offTheDeck = "^HOff the deck you see: ^N";
+		this.verb_sail = L("sail");
+		this.verb_sailing = L("sailing");
+		this.noun_word = L("ship");
+		this.anchor_name= L("anchor");
+		this.anchor_verbed = L("lowered");
+		this.head_offTheDeck = L("^HOff the deck you see: ^N");
 		setMaterial(RawMaterial.RESOURCE_OAK);
 		basePhyStats().setAbility(2);
 		this.recoverPhyStats();
@@ -98,11 +98,10 @@ public class GenSailingShip extends GenNavigableBoardable
 	private final static Map<String, NavigatingCommand> navCommandWords = new Hashtable<String, NavigatingCommand>();
 
 	@Override
-	protected NavigatingCommand findNavCommand(final String word, final String secondWord)
+	protected Pair<NavigatingCommand, Integer> findNavCommand(final String word, final String secondWord)
 	{
 		if(word == null)
 			return null;
-		NavigatingCommand cmd=null;
 		if(navCommandWords.size()==0)
 		{
 			for(final NavigatingCommand N : NavigatingCommand.values())
@@ -112,17 +111,21 @@ public class GenSailingShip extends GenNavigableBoardable
 				case NAVIGATE:
 					navCommandWords.put("SAIL", N);
 					break;
+				case RISE:
+					break;
+				case DIVE:
+					break;
 				default:
 					navCommandWords.put(N.name().toUpperCase().trim(), N);
 				}
 			}
 		}
 
-		if((secondWord!=null)&&(secondWord.length()>0))
-			cmd = navCommandWords.get((word+"_"+secondWord).toUpperCase().trim());
-		if(cmd == null)
-			cmd = navCommandWords.get(word.toUpperCase().trim());
-		return cmd;
+		if((secondWord!=null)&&(secondWord.length()>0)&&(navCommandWords.containsKey((word+"_"+secondWord).toUpperCase().trim())))
+			return new Pair<NavigatingCommand, Integer>(navCommandWords.get((word+"_"+secondWord).toUpperCase().trim()),Integer.valueOf(2));
+		if (navCommandWords.containsKey(word.toUpperCase().trim()))
+			return new Pair<NavigatingCommand, Integer>(navCommandWords.get(word.toUpperCase().trim()), Integer.valueOf(1));
+		return null;
 	}
 
 	private final static Map<String, SiegeCommand> siegeCommandWords = new Hashtable<String, SiegeCommand>();
@@ -243,9 +246,9 @@ public class GenSailingShip extends GenNavigableBoardable
 		&&(destRoom.domainType()!=Room.DOMAIN_INDOORS_SEAPORT))
 		{
 			if(CMLib.flags().isWateryRoom(thisRoom))
-				announceToAllAboard(L("As there is no where to "+verb_sail+" @x1, <S-NAME> meanders along the waves.",CMLib.directions().getInDirectionName(direction)));
+				announceToAllAboard(L("As there is no where to @x2 @x1, <S-NAME> meanders along the waves.",CMLib.directions().getInDirectionName(direction),verb_sail));
 			else
-				announceToAllAboard(L("As there is no where to "+verb_sail+" @x1, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction)));
+				announceToAllAboard(L("As there is no where to @x2 @x1, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction),verb_sail));
 			courseDirections.clear();
 			return false;
 		}
@@ -412,6 +415,7 @@ public class GenSailingShip extends GenNavigableBoardable
 		{
 		case CMMsg.TYP_HUH:
 		case CMMsg.TYP_COMMANDFAIL:
+		case CMMsg.TYP_SKILLFAIL:
 		case CMMsg.TYP_COMMAND:
 			break;
 		default:

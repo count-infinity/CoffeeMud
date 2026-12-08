@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -122,7 +122,7 @@ public class StdThinGridArea extends StdGridArea
 			for(int r=0;r<minimum;r++)
 				getRandomProperRoom();
 		}
-		final MultiEnumeration<Room> multiEnumerator = new MultiEnumeration<Room>(new RoomIDEnumerator(this));
+		final MultiEnumeration<Room> multiEnumerator = new MultiEnumeration<Room>(new RoomIDEnumerator(this, true));
 		for(final Iterator<Area> a=getChildrenReverseIterator();a.hasNext();)
 			multiEnumerator.addEnumeration(a.next().getMetroMap());
 		return new CompleteRoomEnumerator(multiEnumerator);
@@ -131,6 +131,6 @@ public class StdThinGridArea extends StdGridArea
 	@Override
 	public Enumeration<Room> getCompleteMap()
 	{
-		return new CompleteRoomEnumerator(new RoomIDEnumerator(this));
+		return new CompleteRoomEnumerator(new RoomIDEnumerator(this, false));
 	}
 }

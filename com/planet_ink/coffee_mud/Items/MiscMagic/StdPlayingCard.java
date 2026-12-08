@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-	Copyright (c) 2005-2024 Bo Zimmerman
+	Copyright 2004-2026 Bo Zimmerman
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
@@ -65,7 +65,7 @@ public class StdPlayingCard extends StdItem implements MiscMagic, PlayingCard
 	{
 		super();
 		_name="A card";
-		displayText=L("A card lies here.");
+		displayText=CMLib.lang().L("A card lies here.");
 		secretIdentity="";
 		basePhyStats().setWeight(0);
 		setBaseValue(0);

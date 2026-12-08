@@ -17,9 +17,10 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
+import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -165,8 +166,9 @@ public interface AutoAwardsLibrary extends CMLibrary
 	 * auto-properties.
 	 *
 	 * @param mob the mob who wants auto properties
+	 * @param reset recalculate any existing auto properties
 	 */
-	public void giveAutoProperties(final MOB mob);
+	public void giveAutoProperties(final MOB mob, boolean reset);
 
 	/**
 	 * In auto properties, this will allow it to be modified on a line-by-line
@@ -179,6 +181,18 @@ public interface AutoAwardsLibrary extends CMLibrary
 	 * @return true if the line was found, false otherwise
 	 */
 	public boolean modifyAutoProperty(int lineNum, final String newLine);
+
+	/**
+	 * Provides a command line editor interface for altering an existing
+	 * AutoProperty.
+	 *
+	 * @param mob the mob doing the editing
+	 * @param me the autoproperty to edit
+	 * @param showFlag the users showFlag
+	 * @return the modified AutoProperty
+	 * @throws IOException any io errors that occur
+	 */
+	public AutoProperties modifyAutoProperty(final MOB mob, AutoProperties me, int showFlag) throws IOException;
 
 	/**
 	 * Class to store the definitional information

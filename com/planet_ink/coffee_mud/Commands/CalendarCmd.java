@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -61,12 +61,31 @@ public class CalendarCmd extends StdCommand
 		REMOVE("DELETE"),
 		;
 		public String[] all;
+		private String desc = null;
 		private CalCmd(final String... others)
 		{
 			final List<String> all=new ArrayList<String>();
 			all.add(name());
 			all.addAll(Arrays.asList(others));
 			this.all = all.toArray(new String[all.size()]);
+		}
+
+		public String description()
+		{
+			if(desc == null)
+			{
+				switch(this)
+				{
+				case NEXT: desc=CMLib.lang().L("next"); break;
+				case SOON: desc=CMLib.lang().L("soon"); break;
+				case PAST: desc=CMLib.lang().L("past"); break;
+				case RECENT: desc=CMLib.lang().L("recent"); break;
+				case NOW: desc=CMLib.lang().L("now"); break;
+				case ADD: desc=CMLib.lang().L("add"); break;
+				case REMOVE: desc=CMLib.lang().L("remove"); break;
+				}
+			}
+			return desc;
 		}
 	}
 
@@ -158,7 +177,6 @@ public class CalendarCmd extends StdCommand
 		final List<JournalEntry> entries = getGlobalCalendarByTimeStamps(fromTm, toTm);
 		if(whoM != null)
 		{
-			//System.out.println(CMLib.time().date2String24(fromTm)+"-"+CMLib.time().date2String24(toTm));
 			entries.addAll(CMLib.database().DBReadJournalMsgsByTimeStamps("SYSTEM_CALENDAR", whoM.Name(), fromTm, toTm));
 			for(final Pair<Clan,Integer> C : whoM.clans())
 			{
@@ -201,9 +219,7 @@ public class CalendarCmd extends StdCommand
 	{
 		if(rl)
 			return P.getIncrement();
-		TimeClock C = CMLib.time().homeClock(mob);
-		if(C == null)
-			C=CMLib.time().globalClock();
+		final TimeClock C = CMLib.time().homeClock(mob);
 		switch(P)
 		{
 		case ALLTIME:
@@ -233,9 +249,7 @@ public class CalendarCmd extends StdCommand
 					+ CMStrings.padRight(L("When (y/m/d)"), COLW)
 					+ CMStrings.padRight(L("Event"), COLE)
 					).append("^N\n\r");
-		TimeClock C = CMLib.time().homeClock(M);
-		if(C == null)
-			C = CMLib.time().globalClock();
+		final TimeClock C = CMLib.time().homeClock(M);
 		boolean color=true;
 		for(final JournalEntry entry : entries)
 		{
@@ -431,12 +445,12 @@ public class CalendarCmd extends StdCommand
 			if(all.size()==0)
 			{
 				if(CMLib.flags().isInTheGame(mob, true))
-					mob.tell(L("There are no Calendar events within the "+cmd.name().toLowerCase()+" @x1 @x2.",""+num,""+perName));
+					mob.tell(L("There are no Calendar events within the @x1 @x2 @x3.",cmd.description(),""+num,""+perName));
 				return false;
 			}
 			else
 			{
-				mob.tell(L("^HCalendar events within the "+cmd.name().toLowerCase()+" @x1 @x2.^?",""+num,""+perName));
+				mob.tell(L("^HCalendar events within the @x1 @x2 @x3.^?",cmd.description(),""+num,""+perName));
 				mob.tell(getEvents(mob, all));
 			}
 			break;
@@ -631,7 +645,7 @@ public class CalendarCmd extends StdCommand
 										data.append("<PERIOD>"+n+" "+P.name()+"</PERIOD>");
 								}
 								entry.data(data.toString());
-								S.println("Event created.");
+								S.println(L("Event created."));
 								CMLib.database().DBWriteJournal("SYSTEM_CALENDAR", entry);
 								CMLib.journals().resetCalendarEvents();
 								return;
@@ -902,10 +916,10 @@ public class CalendarCmd extends StdCommand
 								showError(S,startDateCallback[0],"^XBad day of the month (@x1)!^N",""+d);
 								return;
 							}
-							if((h<0)||(h>C.getHoursInDay())
+							if((h<0)||(h>=C.getHoursInDay())
 							||((m==C.getMonth())&&(y==C.getYear())&&(d==C.getDayOfMonth())&&(h<=C.getHourOfDay())))
 							{
-								showError(S,startDateCallback[0],"^XBad hour (@x1)! (0-@x2 only)^N",""+h,""+C.getHoursInDay());
+								showError(S,startDateCallback[0],"^XBad hour (@x1)! (0-@x2 only)^N",""+h,""+(C.getHoursInDay()-1));
 								return;
 							}
 							finalV.add("START:"+y+"/"+m+"/"+d+"/"+h);

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -151,9 +151,14 @@ public class Prayer_FindSacredItem extends Prayer
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Name of item/colh=Item Name).. ])";
+	}
+
+	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
-
 		if((commands.size()==0)&&(text().length()>0))
 			commands.add(text());
 
@@ -193,7 +198,7 @@ public class Prayer_FindSacredItem extends Prayer
 					int direction = CMLib.tracking().trackNextDirectionFromHere(theTrail,R,false);
 					if(direction >=0)
 					{
-						final StringBuilder str=new StringBuilder(L("First, thou shalt go "+CMLib.directions().getDirectionName(direction)));
+						final StringBuilder str=new StringBuilder(L("First, thou shalt go @x1",CMLib.directions().getDirectionName(direction)));
 						R=R.getRoomInDir(direction);
 						while((R!=null)&&(R!=theTrail.get(0)))
 						{
@@ -206,19 +211,19 @@ public class Prayer_FindSacredItem extends Prayer
 							switch(CMLib.dice().roll(1, 5, 0))
 							{
 							case 1:
-								str.append(L(", and then shalt thou goest "+CMLib.directions().getDirectionName(direction)));
+								str.append(L(", and then shalt thou goest @x1",CMLib.directions().getDirectionName(direction)));
 								break;
 							case 2:
-								str.append(L(", and then thou shalt goest "+CMLib.directions().getDirectionName(direction)));
+								str.append(L(", and then thou shalt goest @x1",CMLib.directions().getDirectionName(direction)));
 								break;
 							case 3:
-								str.append(L(", and then goest thou "+CMLib.directions().getDirectionName(direction)));
+								str.append(L(", and then goest thou @x1",CMLib.directions().getDirectionName(direction)));
 								break;
 							case 4:
-								str.append(L(", and then "+CMLib.directions().getDirectionName(direction)));
+								str.append(L(", and then @x1",CMLib.directions().getDirectionName(direction)));
 								break;
 							case 5:
-								str.append(L(", and then goest shalt thou "+CMLib.directions().getDirectionName(direction)));
+								str.append(L(", and then goest shalt thou @x1",CMLib.directions().getDirectionName(direction)));
 								break;
 							}
 							R=R.getRoomInDir(direction);

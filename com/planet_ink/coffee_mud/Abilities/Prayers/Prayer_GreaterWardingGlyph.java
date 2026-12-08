@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -79,6 +79,17 @@ public class Prayer_GreaterWardingGlyph extends Prayer implements Trap
 	protected List<String>	parameters	= null;
 
 	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Prayer_GreaterWardingGlyph)
+		{
+			Prayer_GreaterWardingGlyph A=(Prayer_GreaterWardingGlyph)parentA;
+			parameters = (A.parameters == null) ? null : new XVector<String>(A.parameters);
+		}
+	}
+
+	@Override
 	public int classificationCode()
 	{
 		return Ability.ACODE_PRAYER | Ability.DOMAIN_WARDING;
@@ -90,6 +101,12 @@ public class Prayer_GreaterWardingGlyph extends Prayer implements Trap
 	public long flags()
 	{
 		return Ability.FLAG_NEUTRAL;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Player/colh=Player).. ])";
 	}
 
 	public MOB theInvoker()

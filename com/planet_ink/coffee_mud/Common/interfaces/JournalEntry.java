@@ -25,7 +25,7 @@ import java.util.Random;
 import java.util.Vector;
 
 /*
-Copyright 2015-2024 Bo Zimmerman
+Copyright 2015-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -301,18 +301,6 @@ public interface JournalEntry extends CMCommon, Cloneable
 	 * @return true or false
 	 */
 	public int compareTo(JournalEntry o);
-
-	/**
-	 * Returns an xml representation of this entry.
-	 * @return an xml representation of this entry
-	 */
-	public String getXML();
-
-	/**
-	 * Sets an entry based on the given xml.
-	 * @param xml the xml to use.
-	 */
-	public void setXML(final String xml);
 
 	/**
 	 * Returns any attachment vfs keys for this entry.

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -185,19 +185,29 @@ public class Lecturing extends CommonSkill
 					final Ability protoA=mob.fetchAbility(lectureID);
 					final int prof = protoA!=null ? protoA.proficiency() : 0;
 					int studentsWhoImproved=0;
+					final Set<String> reasons=new LinkedHashSet<String>();
 					for(final MOB studentM : students)
 					{
 						final Ability A=studentM.fetchAbility(lectureID);
 						if(A!=null)
 						{
 							if(!A.appropriateToMyFactions(mob))
+							{
+								reasons.add(L("You lack the moral or factional disposition for @x1.",lectureName));
 								continue;
+							}
 
 							final int maxProficiency = CMLib.ableMapper().getMaxProficiency(studentM,true,A.ID());
 							if((A.proficiency() > prof)
 							||(A.proficiency()==100)
 							||(A.proficiency() >= maxProficiency))
+							{
+								if(A.proficiency() > prof)
+									reasons.add(L("At least one of your students already knows more about @x1 than you do.",lectureName));
+								else
+									reasons.add(L("At least one of your students is already fully proficient in @x1.",lectureName));
 								studentM.tell(L("Since you knew more about @x1 than @x2 did, you didn't learn anything.",lectureName,mob.Name()));
+							}
 							else
 							{
 								int amt=prof-A.proficiency();
@@ -213,6 +223,14 @@ public class Lecturing extends CommonSkill
 									studentsWhoImproved++;
 								A.setProficiency(A.proficiency() + amt);
 								studentM.tell(L("You learned @x1% more about @x2 from @x3!",""+amt,lectureName,mob.Name()));
+								if((A.proficiency() >= maxProficiency)
+								&&(studentM.isPlayer()))
+								{
+									final List<String> channels = CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.PROFICIENT, mob);
+									for (int i = 0; i < channels.size(); i++)
+										CMLib.commands().postChannel(channels.get(i), studentM.clans(), L("@x1 is now proficient at @x2.", studentM.name(), A.Name()), true,studentM);
+									CMLib.achievements().possiblyBumpAchievement(studentM, AchievementLibrary.Event.SKILLPROF, 1, A);
+								}
 							}
 						}
 						else
@@ -222,14 +240,17 @@ public class Lecturing extends CommonSkill
 					if(studentsWhoImproved == 0)
 					{
 						commonTelL(mob,"You did your best, but none of your students learned a damn thing.\n\r");
+						for(final String reason : reasons)
+							commonTelL(mob,reason);
 					}
 					final Room R=mob.location();
 					final Area areA=(R!=null)?R.getArea():null;
 					if(areA!=null)
 					{
+						this.lastLecture=areA.getTimeObj().toHoursSinceEpoc();
 						final Lecturing lecA=(Lecturing)mob.fetchAbility("Lecturing");
 						if(lecA!=null)
-							lecA.lastLecture=areA.getTimeObj().toHoursSinceEpoc();
+							lecA.lastLecture=this.lastLecture;
 					}
 				}
 				else
@@ -264,14 +285,14 @@ public class Lecturing extends CommonSkill
 			{
 				if(C.getMonth() <= lastPubC.getMonth())
 				{
-					commonTelL(mob,"You've already lectured this month.");
+					commonFaiL(mob,commands,"You've already lectured this month.");
 					return false;
 				}
 			}
 			else
 			if(C.getYear() < lastPubC.getYear())
 			{
-				commonTelL(mob,"You last lectured in the year @x1?!!",""+lastPubC.getYear());
+				commonFaiL(mob,commands,"You last lectured in the year @x1?!!",""+lastPubC.getYear());
 				return false;
 			}
 		}
@@ -294,14 +315,14 @@ public class Lecturing extends CommonSkill
 			if(A!=null)
 				commonTelL(mob,"You don't know anything about @x1, and can't lecture about it.",A.Name());
 			else
-				commonTelL(mob,"You don't know anything about '@x1', and can't lecture about it.",calledThis);
+				commonFaiL(mob,commands,"You don't know anything about '@x1', and can't lecture about it.",calledThis);
 			return false;
 		}
 		this.lectureID=A.ID();
 		this.lectureName=A.Name();
 		if(this.getApplicableStudents(mob).size()<3)
 		{
-			commonTelL(mob,"You'll need at least three students here who know @x1 to give a lecture.",A.Name());
+			commonFaiL(mob,commands,"You'll need at least three students here who know @x1 to give a lecture.",A.Name());
 			return false;
 		}
 

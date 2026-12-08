@@ -13,6 +13,7 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TrackingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,7 +22,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +52,7 @@ public class Skill_UnearthDemography extends StdAbility
 		return localizedName;
 	}
 
-	protected String	displayText	= L("(Unearthing Local Demography)");
+	protected static final String	displayText	= CMLib.lang().L("(Unearthing Local Demography)");
 
 	@Override
 	public String displayText()
@@ -120,6 +121,12 @@ public class Skill_UnearthDemography extends StdAbility
 	protected final Map<String,Map<String,Map<DemogField,String>>> knownAreaInfo = new TreeMap<String,Map<String,Map<DemogField,String>>>();
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([XML(prompt=Demography XML/colh=XML).. ])";
+	}
+
+	@Override
 	public void setMiscText(final String text)
 	{
 		super.setMiscText(text);
@@ -127,8 +134,8 @@ public class Skill_UnearthDemography extends StdAbility
 		{
 			knownAreaInfo.clear();
 			final XMLLibrary xml=CMLib.xml();
-			final List<XMLLibrary.XMLTag> areaStrsV = xml.parseAllXML(text);
-			for(final XMLLibrary.XMLTag atag : areaStrsV)
+			final List<XMLTag> areaStrsV = xml.parseAllXML(text);
+			for(final XMLTag atag : areaStrsV)
 			{
 				if(atag.tag().equalsIgnoreCase("AREA"))
 				{
@@ -140,7 +147,7 @@ public class Skill_UnearthDemography extends StdAbility
 					&&(atag.contents().size()>0))
 					{
 						knownAreaInfo.put(name, races);
-						for(final XMLLibrary.XMLTag rtag : atag.contents())
+						for(final XMLTag rtag : atag.contents())
 						{
 							if(rtag.tag().equalsIgnoreCase("RACE"))
 							{
@@ -151,7 +158,7 @@ public class Skill_UnearthDemography extends StdAbility
 									races.put(id, fields);
 									if((rtag.contents()!=null)&&(rtag.contents().size()>0))
 									{
-										for(final XMLLibrary.XMLTag ftag : rtag.contents())
+										for(final XMLTag ftag : rtag.contents())
 										{
 											if(ftag.tag().equalsIgnoreCase("FIELD"))
 											{

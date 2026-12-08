@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Readable;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -8,10 +9,12 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.Room.VariationCode;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -23,7 +26,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,6 +53,39 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 			globalMonitors = new SLinkedList<WeakReference<MsgMonitor>>();
 
 	protected Ability awarenessA=null;
+	protected VaryNode varyRoot = new VaryNode();
+	{
+		for(final VariationCode code : VariationCode.values())
+		{
+			VaryNode here = varyRoot;
+			for(int i=0;i<=code.name().length();i++)
+			{
+				if (i == code.name().length())
+				{
+					here.code=code;
+					break;
+				}
+				final char c = code.name().charAt(i);
+				final int hx = Character.toUpperCase(c) - 'A';
+				final int lx = Character.toLowerCase(c) - 'A';
+				if ((hx < 0) || (lx >= here.next.length))
+					break;
+				VaryNode next = here.next[hx];
+				if(next == null)
+				{
+					next = new VaryNode();
+					here.next[hx]=next;
+					here.next[lx]=next;
+				}
+				here=next;
+			}
+		}
+	}
+	private class VaryNode
+	{
+		public VaryNode[] next = new VaryNode[60];
+		public VariationCode code = null;
+	}
 
 	@Override
 	public boolean handleUnknownCommand(final MOB mob, final List<String> command)
@@ -267,51 +303,70 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		forceInternalCommand(mob,"Channel",Boolean.valueOf(systemMsg),channelName,message);
 	}
 
-	protected MOB nonClanTalkerM = null;
 	protected Room talkLocationR = null;
 
 	@Override
-	public void postChannel(final String channelName, final Iterable<Pair<Clan,Integer>> clanList, final String message, final boolean systemMsg)
+	public void postChannel(final String channelName, final Iterable<Pair<Clan,Integer>> clanList, final String message, final boolean systemMsg, final MOB mob)
 	{
 		MOB talker = null;
+		boolean destroyTheTalker = false;
 		try
 		{
 			if((talkLocationR == null)
 			||(talkLocationR.amDestroyed()))
-			{
 				talkLocationR = CMLib.map().getRandomRoom();
-			}
-
 			if((clanList != null)
 			&&(clanList.iterator().hasNext()))
 			{
-				final Pair<Clan,Integer> c = clanList.iterator().next();
-				talker = c.first.getFactoryMOB();
-				talker.setClan(c.first.clanID(), c.second.intValue());
+				final Iterator<Pair<Clan,Integer>> pc = clanList.iterator();
+				Pair<Clan,Integer> P = pc.next();
+				if(!pc.hasNext())
+					talker = P.first.getClanTalker();
+				else
+				if(clanList == CMLib.clans().clanRoles())
+					talker = CMLib.clans().getAllClanTalker();
+				else
+				{
+					talker = CMClass.getFactoryMOB();
+					talker.setName("^</B^>");
+					talker.basePhyStats().setDisposition(PhyStats.IS_GOLEM);
+					talker.phyStats().setDisposition(PhyStats.IS_GOLEM);
+					talker.setClan(P.first.clanID(),P.second.intValue());
+					for(;pc.hasNext();)
+					{
+						P = pc.next();
+						talker.setClan(P.first.clanID(),P.second.intValue());
+					}
+					destroyTheTalker = true;
+				}
+				talker.setSoulMate(mob);
 				talker.setLocation(talkLocationR);
-				//postChannel(talker,channelName,message,systemMsg);
 				// never destroy the clans factory mob!
 			}
-			else
-			if(nonClanTalkerM!=null)
+			if(talker == null)
 			{
-				talker=nonClanTalkerM;
-			}
-			else
-			{
-				talker=CMClass.getMOB("StdMOB"); // not factory because he lasts forever
+				talker=CMClass.getFactoryMOB(); // not factory because he lasts forever
 				talker.setName("^</B^>");
 				talker.setLocation(talkLocationR);
 				talker.basePhyStats().setDisposition(PhyStats.IS_GOLEM);
 				talker.phyStats().setDisposition(PhyStats.IS_GOLEM);
-				nonClanTalkerM=talker;
+				talker.setSoulMate(mob);
+				destroyTheTalker = true;
 			}
 			postChannel(talker,channelName,message,systemMsg);
 		}
 		finally
 		{
-			if ((talker != null) && (talker != nonClanTalkerM))
-				talker.destroy();
+			if(talker != null)
+			{
+				talker.setSoulMate(null);
+				if (destroyTheTalker)
+				{
+					talker.basePhyStats().setDisposition(0);
+					talker.phyStats().setDisposition(0);
+					talker.destroy();
+				}
+			}
 		}
 	}
 
@@ -453,6 +508,134 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		postSay(mob,null,text,false,false);
 	}
 
+	protected void postTell(final MOB mob, final MOB target, final String text)
+	{
+		String targetName=target.name();
+		if(targetName.indexOf('@')>=0)
+		{
+			final String mudName=targetName.substring(targetName.indexOf('@')+1);
+			targetName=targetName.substring(0,targetName.indexOf('@'));
+			if(!CMLib.intermud().isAnyNonCM1Online())
+				mob.tell(L("Intermud is unavailable."));
+			else
+				CMLib.intermud().imudTell(mob,targetName,mudName,text);
+		}
+		else
+		{
+			final boolean ignore=(
+				(target.playerStats()!=null)
+				&&(target.playerStats().isIgnored("TELL",mob)));
+			CMMsg msg=null;
+			final Session targetSession = target.session();
+			final String ding = (targetSession != null && targetSession.isAfk())? "\u0007" : "";
+			if(((!CMLib.flags().isSeeable(mob))||(!CMLib.flags().isSeeable(target))))
+			{
+				msg=CMClass.getMsg(mob,target,null,
+						CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>You tell <T-NAME> '@x2'^</TELL^>^?^.",CMStrings.removeColors(target.name(mob)),text),
+						CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^><S-NAME> tell(s) you '@x2'^</TELL^>^?^.",CMStrings.removeColors(mob.name(target)),text)+ding,
+						CMMsg.NO_EFFECT,null);
+			}
+			else
+			{
+				msg=CMClass.getMsg(mob,target,null,
+						CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>You tell @x2 '@x3'^</TELL^>^?^.",CMStrings.removeColors(target.name(mob)),target.name(mob),text),
+						CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>@x2 tell(s) you '@x3'^</TELL^>^?^.",CMStrings.removeColors(mob.name(target)),mob.Name(),text)+ding,
+						CMMsg.NO_EFFECT,null);
+			}
+			if((mob.location().okMessage(mob,msg))
+			&&((ignore)||((target.location()!=null)&&(target.location().okMessage(target,msg)))))
+			{
+				final String player=CMStrings.removeAllButLettersAndDigits(CMStrings.removeColors(mob.name(target)));
+				if((mob.session()!=null)&&(mob.session().getClientTelnetMode(Session.TELNET_GMCP)))
+				{
+					mob.session().sendInlineCommand(InProto.GMCP,
+							"comm.channel", "{\"chan\":\"tell\",\"msg\":\""+
+							MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
+									CMStrings.removeColors(msg.sourceMessage()).trim(), false)))
+							+"\",\"player\":\""+player+"\"}");
+				}
+				mob.executeMsg(mob,msg);
+				if((mob!=target)&&(!ignore))
+				{
+					if((target.session()!=null)
+					&&(target.session().getClientTelnetMode(Session.TELNET_GMCP)))
+					{
+						target.session().sendInlineCommand(InProto.GMCP,
+								"comm.channel", "{\"chan\":\"tell\",\"msg\":\""+
+								MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, target, mob, target, null,
+										CMStrings.removeColors(msg.targetMessage()), false)).trim())
+								+"\",\"player\":\""+player+"\"}");
+					}
+					target.executeMsg(target,msg);
+
+					if((CMProps.isUsingAccountSystem())
+					&& (target.playerStats()!=null)
+					&& (target.playerStats().getAccount() != null)
+					&& (target.playerStats().getAccount().isSet(PlayerAccount.AccountFlag.AUTOTELLNOTIFY)))
+					{
+						final PlayerAccount acct = target.playerStats().getAccount();
+						for(final Session S : CMLib.sessions().allIterableAllHosts())
+						{
+							final MOB M = S.mob();
+							if((M != null)
+							&&(M != mob)
+							&&(M != target)
+							&&(M.playerStats() != null)
+							&&(M.playerStats().getAccount() == acct)
+							&&(target.session() != S))
+								S.println(L("\n\r^H@x1 has received a TELL.\n\r",target.name(M)));
+						}
+					}
+
+					String targetMessage=msg.targetMessage();
+					if(msg.trailerMsgs()!=null)
+					{
+						for(final CMMsg msg2 : msg.trailerMsgs())
+						{
+							if((msg!=msg2)
+							&&(target.okMessage(target,msg2)))
+							{
+								target.executeMsg(target,msg2);
+								if((msg.targetMinor()==msg2.targetMinor())
+								&&(msg.targetMessage()!=null)
+								&&(msg.targetMessage().length()>0))
+									targetMessage=msg2.targetMessage();
+							}
+						}
+						msg.trailerMsgs().clear();
+						if(msg.trailerRunnables()!=null)
+						{
+							for(final Runnable r : msg.trailerRunnables())
+								CMLib.threads().executeRunnable(r);
+							msg.trailerRunnables().clear();
+						}
+					}
+					if((!mob.isMonster())&&(!target.isMonster()))
+					{
+						if(mob.playerStats()!=null)
+						{
+							final String cleanedForStack = CMStrings.removeColors(CMStrings.replaceAll(msg.sourceMessage(),"^^","%5E"));
+							mob.playerStats().setReplyTo(target,PlayerStats.REPLY_TELL);
+							mob.playerStats().addTellStack(mob.Name(), target.Name(), CMLib.coffeeFilter().fullOutFilter(mob.session(),mob,mob,target,null,cleanedForStack,false));
+						}
+						if(target.playerStats()!=null)
+						{
+							target.playerStats().setReplyTo(mob,PlayerStats.REPLY_TELL);
+							String str=targetMessage;
+							if((msg.tool() instanceof Ability)
+							&&((((Ability)msg.tool()).classificationCode() & Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
+							&&(target.fetchEffect(msg.tool().ID()) != null)
+							&&(msg.sourceMinor()!=CMMsg.TYP_TEACH))
+								str=CMStrings.substituteSayInMessage(str,CMStrings.getSayFromMessage(msg.sourceMessage()));
+							final String cleanedForStack = CMStrings.removeColors(CMStrings.replaceAll(str,"^^","%5E"));
+							target.playerStats().addTellStack(mob.Name(), target.Name(), CMLib.coffeeFilter().fullOutFilter(target.session(),target,mob,target,null,cleanedForStack,false));
+						}
+					}
+				}
+			}
+		}
+	}
+
 	@Override
 	public void postSay(final MOB mob, final MOB target, String text, final boolean isPrivate, final boolean tellFlag)
 	{
@@ -465,108 +648,13 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		if((isPrivate)&&(target!=null))
 		{
 			if(tellFlag)
-			{
-				String targetName=target.name();
-				if(targetName.indexOf('@')>=0)
-				{
-					final String mudName=targetName.substring(targetName.indexOf('@')+1);
-					targetName=targetName.substring(0,targetName.indexOf('@'));
-					if((!(CMLib.intermud().i3online()))&&(!(CMLib.intermud().imc2online())))
-						mob.tell(L("Intermud is unavailable."));
-					else
-						CMLib.intermud().i3tell(mob,targetName,mudName,text);
-				}
-				else
-				{
-					final boolean ignore=((target.playerStats()!=null)&&(target.playerStats().isIgnored(mob)));
-					CMMsg msg=null;
-					if(((!CMLib.flags().isSeeable(mob))||(!CMLib.flags().isSeeable(target))))
-					{
-						msg=CMClass.getMsg(mob,target,null,
-								CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>You tell <T-NAME> '@x2'^</TELL^>^?^.",CMStrings.removeColors(target.name(mob)),text),
-								CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^><S-NAME> tell(s) you '@x2'^</TELL^>^?^.",CMStrings.removeColors(mob.name(target)),text),
-								CMMsg.NO_EFFECT,null);
-					}
-					else
-					{
-						msg=CMClass.getMsg(mob,target,null,
-								CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>You tell @x2 '@x3'^</TELL^>^?^.",CMStrings.removeColors(target.name(mob)),target.name(mob),text),
-								CMMsg.MSG_TELL,L("^t^<TELL \"@x1\"^>@x2 tell(s) you '@x3'^</TELL^>^?^.",CMStrings.removeColors(mob.name(target)),mob.Name(),text),
-								CMMsg.NO_EFFECT,null);
-					}
-					if((mob.location().okMessage(mob,msg))
-					&&((ignore)||((target.location()!=null)&&(target.location().okMessage(target,msg)))))
-					{
-						final String player=CMStrings.removeAllButLettersAndDigits(CMStrings.removeColors(mob.name(target)));
-						if((mob.session()!=null)&&(mob.session().getClientTelnetMode(Session.TELNET_GMCP)))
-						{
-							mob.session().sendGMCPEvent("comm.channel", "{\"chan\":\"tell\",\"msg\":\""+
-									MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
-											CMStrings.removeColors(msg.sourceMessage()).trim(), false))
-									+"\",\"player\":\""+player+"\"}");
-						}
-						mob.executeMsg(mob,msg);
-						if((mob!=target)&&(!ignore))
-						{
-							if((target.session()!=null)&&(target.session().getClientTelnetMode(Session.TELNET_GMCP)))
-							{
-								target.session().sendGMCPEvent("comm.channel", "{\"chan\":\"tell\",\"msg\":\""+
-										MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, target, mob, target, null,
-												CMStrings.removeColors(msg.targetMessage()), false)).trim()
-										+"\",\"player\":\""+player+"\"}");
-							}
-							target.executeMsg(target,msg);
-							String targetMessage=msg.targetMessage();
-							if(msg.trailerMsgs()!=null)
-							{
-								for(final CMMsg msg2 : msg.trailerMsgs())
-								{
-									if((msg!=msg2)
-									&&(target.okMessage(target,msg2)))
-									{
-										target.executeMsg(target,msg2);
-										if((msg.targetMinor()==msg2.targetMinor())
-										&&(msg.targetMessage()!=null)
-										&&(msg.targetMessage().length()>0))
-											targetMessage=msg2.targetMessage();
-									}
-								}
-								msg.trailerMsgs().clear();
-								if(msg.trailerRunnables()!=null)
-								{
-									for(final Runnable r : msg.trailerRunnables())
-										CMLib.threads().executeRunnable(r);
-									msg.trailerRunnables().clear();
-								}
-							}
-							if((!mob.isMonster())&&(!target.isMonster()))
-							{
-								if(mob.playerStats()!=null)
-								{
-									final String cleanedForStack = CMStrings.removeColors(CMStrings.replaceAll(msg.sourceMessage(),"^^","%5E"));
-									mob.playerStats().setReplyTo(target,PlayerStats.REPLY_TELL);
-									mob.playerStats().addTellStack(mob.Name(), target.Name(), CMLib.coffeeFilter().fullOutFilter(mob.session(),mob,mob,target,null,cleanedForStack,false));
-								}
-								if(target.playerStats()!=null)
-								{
-									target.playerStats().setReplyTo(mob,PlayerStats.REPLY_TELL);
-									String str=targetMessage;
-									if((msg.tool() instanceof Ability)
-									&&((((Ability)msg.tool()).classificationCode() & Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
-									&&(target.fetchEffect(msg.tool().ID()) != null)
-									&&(msg.sourceMinor()!=CMMsg.TYP_TEACH))
-										str=CMStrings.substituteSayInMessage(str,CMStrings.getSayFromMessage(msg.sourceMessage()));
-									final String cleanedForStack = CMStrings.removeColors(CMStrings.replaceAll(str,"^^","%5E"));
-									target.playerStats().addTellStack(mob.Name(), target.Name(), CMLib.coffeeFilter().fullOutFilter(target.session(),target,mob,target,null,cleanedForStack,false));
-								}
-							}
-						}
-					}
-				}
-			}
+				postTell(mob, target, text);
 			else
 			{
-				final CMMsg msg=CMClass.getMsg(mob,target,null,CMMsg.MSG_SPEAK,L("^T^<SAY \"@x1\"^><S-NAME> say(s) '@x2' to <T-NAMESELF>.^</SAY^>^?",CMStrings.removeColors(target.name(mob)),text),CMMsg.MSG_SPEAK,L("^T^<SAY \"@x1\"^><S-NAME> say(s) '@x2' to <T-NAMESELF>.^</SAY^>^?",CMStrings.removeColors(mob.name(target)),text),CMMsg.NO_EFFECT,null);
+				final CMMsg msg=CMClass.getMsg(mob,target,null,
+						CMMsg.MSG_SPEAK,L("^T^<SAY \"@x1\"^><S-NAME> say(s) '@x2' to <T-NAMESELF>.^</SAY^>^?",CMStrings.removeColors(target.name(mob)),text),
+						CMMsg.MSG_SPEAK,L("^T^<SAY \"@x1\"^><S-NAME> say(s) '@x2' to <T-NAMESELF>.^</SAY^>^?",CMStrings.removeColors(mob.name(target)),text),
+						CMMsg.NO_EFFECT,null);
 				gmcpSaySend("say",mob, target, msg);
 				if(location.okMessage(mob,msg))
 					location.send(mob,msg);
@@ -575,8 +663,13 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		else
 		if(!isPrivate)
 		{
-			final String str=L("<S-NAME> say(s) '@x1'"+((target==null)?"^</SAY^>":" to <T-NAMESELF>.^</SAY^>^?"),text);
-			final CMMsg msg=CMClass.getMsg(mob,target,null,CMMsg.MSG_SPEAK,"^T^<SAY \""+CMStrings.removeColors((target==null)?mob.name(target):target.name(mob))+"\"^>"+str,"^T^<SAY \""
+			final String str;
+			if(target == null)
+				str=L("<S-NAME> say(s) '@x1'^</SAY^>",text);
+			else
+				str=L("<S-NAME> say(s) '@x1' to <T-NAMESELF>.^</SAY^>^?",text);
+			final CMMsg msg=CMClass.getMsg(mob,target,null,
+					CMMsg.MSG_SPEAK,"^T^<SAY \""+CMStrings.removeColors((target==null)?mob.name(target):target.name(mob))+"\"^>"+str,"^T^<SAY \""
 					+CMStrings.removeColors(mob.name(target))+"\"^>"+str,"^T^<SAY \""+CMStrings.removeColors(mob.name(target))+"\"^>"+str);
 			gmcpSaySend("say",mob, target, msg);
 			if(location.okMessage(mob,msg))
@@ -587,24 +680,48 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 	protected void gmcpSaySend(final String sayName, final MOB mob, final MOB target, final CMMsg msg)
 	{
 		final String player=CMStrings.removeAllButLettersAndDigits(CMStrings.removeColors(mob.name(target)));
-		if((mob.session()!=null)&&(mob.session().getClientTelnetMode(Session.TELNET_GMCP)))
+		final Set<MOB> skipM = new HashSet<MOB>();
+		if((mob.session()!=null)
+		&&(mob.session().getClientTelnetMode(Session.TELNET_GMCP)))
 		{
-			mob.session().sendGMCPEvent("comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
-					MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
-							CMStrings.removeColors(msg.sourceMessage()), false)).trim()
+			skipM.add(mob);
+			mob.session().sendInlineCommand(InProto.GMCP,
+					"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+					MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
+							CMStrings.removeColors(msg.sourceMessage()), false)).trim())
+					+"\",\"player\":\""+player+"\"}");
+		}
+		if((target != null)
+		&&(!skipM.contains(target))
+		&&(msg.targetMessage()!=null)
+		&&(target.session()!=null)
+		&&(target.session().getClientTelnetMode(Session.TELNET_GMCP)))
+		{
+			skipM.add(target);
+			target.session().sendInlineCommand(InProto.GMCP,
+					"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+					MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, target, mob, target, null,
+							CMStrings.removeColors(msg.targetMessage()), false)).trim())
 					+"\",\"player\":\""+player+"\"}");
 		}
 		final Room R=mob.location();
-		if(R!=null)
-		for(int i=0;i<R.numInhabitants();i++)
+		if((R!=null)&&(msg.othersMessage()!=null))
 		{
-			final MOB M=R.fetchInhabitant(i);
-			if((M!=null)&&(M!=msg.source())&&(M.session()!=null)&&(M.session().getClientTelnetMode(Session.TELNET_GMCP)))
+			for(int i=0;i<R.numInhabitants();i++)
 			{
-				M.session().sendGMCPEvent("comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
-						MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
-								CMStrings.removeColors(msg.othersMessage()), false)).trim()
-						+"\",\"player\":\""+player+"\"}");
+				final MOB M=R.fetchInhabitant(i);
+				if((M!=null)
+				&&(!skipM.contains(M))
+				&&(M.session()!=null)
+				&&(M.session().getClientTelnetMode(Session.TELNET_GMCP)))
+				{
+					skipM.add(M);
+					M.session().sendInlineCommand(InProto.GMCP,
+							"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+							MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
+									CMStrings.removeColors(msg.othersMessage()), false))).trim()
+							+"\",\"player\":\""+player+"\"}");
+				}
 			}
 		}
 	}
@@ -837,11 +954,12 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		if((mob==null)||(CMSecurity.isDisabled(CMSecurity.DisFlag.ALL_AGEING)))
 			return;
 		final long minutesEllapsed=(millisSinceLast / 60000);
-		mob.setAgeMinutes(mob.getAgeMinutes()+minutesEllapsed); // this is really minutes
+		if(minutesEllapsed > 0)
+			mob.setAgeMinutes(mob.getAgeMinutes()+minutesEllapsed); // this is really minutes
 		if((minutesEllapsed>0)
 		&&((!CMLib.flags().isCloaked(mob))
 		  ||(!CMSecurity.isAllowed(mob, mob.location(), CMSecurity.SecFlag.CMDROOMS))))
-			CMLib.players().bumpPrideStat(mob,AccountStats.PrideStat.MINUTES_ON, (int)minutesEllapsed);
+			CMLib.players().bumpPrideStat(mob,PrideStats.PrideStat.MINUTES_ON, (int)minutesEllapsed);
 
 		final PlayerStats stats = mob.playerStats();
 		if(stats==null)
@@ -869,6 +987,10 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 					&&(mob.getAgeMinutes() > 10))
 						mob.tell(L("Happy Birthday!"));
 					mob.baseCharStats().setStat(CharStats.STAT_AGE,mob.baseCharStats().getStat(CharStats.STAT_AGE)+1);
+					final Room R = mob.location();
+					final CMMsg msg2 = CMClass.getMsg(mob, null, null, CMMsg.MASK_ALWAYS|CMMsg.TYP_AGE, CMMsg.NO_EFFECT, CMMsg.NO_EFFECT, null);
+					if((R!=null)&&R.okMessage(mob, msg2))
+						R.send(mob, msg2);
 					mob.recoverCharStats();
 					mob.recoverPhyStats();
 					mob.recoverMaxState();
@@ -1042,13 +1164,16 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 			&&((mob==null)||(mobInt>3)))
 				response.append(L("It appears to be a bundle of `@x1`.  ",item.rawSecretIdentity()));
 
-			if((mob!=null)&&(mobInt<10))
-				response.append(L("It is mostly made of a kind of @x1.  ",RawMaterial.Material.findByMask(item.material()&RawMaterial.MATERIAL_MASK).noun()));
-			else
-			if((item instanceof RawMaterial)&&(((RawMaterial)item).getSubType().length()>0))
-				response.append(L("It is mostly made of @x1.  ",((RawMaterial)item).getSubType().toLowerCase()));
-			else
-				response.append(L("It is mostly made of @x1.  ",RawMaterial.CODES.NAME(item.material()).toLowerCase()));
+			if(item.material() != 0)
+			{
+				if((mob!=null)&&(mobInt<10))
+					response.append(L("It is mostly made of a kind of @x1.  ",RawMaterial.Material.findByMask(item.material()&RawMaterial.MATERIAL_MASK).noun()));
+				else
+				if((item instanceof RawMaterial)&&(((RawMaterial)item).getSubType().length()>0))
+					response.append(L("It is mostly made of @x1.  ",((RawMaterial)item).getSubType().toLowerCase()));
+				else
+					response.append(L("It is mostly made of @x1.  ",RawMaterial.CODES.NAME(item.material()).toLowerCase()));
+			}
 			if(item instanceof RecipesBook)
 			{
 				final String[] recipeCodeLines = ((RecipesBook)item).getRecipeCodeLines();
@@ -1137,15 +1262,16 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 							break;
 						}
 					}
-					final String[] nstrs=new String[] {
-						"sip",
-						"swallow",
-						"quaff",
-						"swig",
-						"gulp",
-						"guzzle"
-					};
-					final String drNoun=nstrs[drNDex];
+					String drNoun = "";
+					switch(drNDex)
+					{
+					case 0: drNoun = L("sip"); break;
+					case 1: drNoun = L("swallow"); break;
+					case 2: drNoun = L("quaff"); break;
+					case 3: drNoun = L("swig"); break;
+					case 4: drNoun = L("gulp"); break;
+					case 5: drNoun = L("guzzle"); break;
+					}
 					final int adjSize=(int)Math.round(CMath.div(namts[drNDex] , sipSize));
 					final int[] aamts=new int[] {
 						2,
@@ -1163,20 +1289,21 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 							break;
 						}
 					}
-					final String[] astrs=new String[] {
-						"tiny",
-						"small",
-						"average",
-						"large",
-						"huge",
-						"humongous"
-					};
-					final String drAdj=astrs[drADex];
+					String drAdj = "";
+					switch(drADex)
+					{
+					case 0: drAdj = L("tiny"); break;
+					case 1: drAdj = L("small"); break;
+					case 2: drAdj = L("average"); break;
+					case 3: drAdj = L("large"); break;
+					case 4: drAdj = L("huge"); break;
+					case 5: drAdj = L("humongous"); break;
+					}
 					final int numSips = remain / sipSize;
 					if(numSips <= 1)
-						response.append(L("There is about 1 "+drAdj+" "+drNoun+" remaining.  "));
+						response.append(L("There is about 1 @x1 @x2 remaining.  ",drAdj,drNoun));
 					else
-						response.append(L("There are about @x1 "+drAdj+" "+drNoun+"(s) remaining.  ",""+numSips));
+						response.append(L("There are about @x1 @x2 @x3(s) remaining.  ",""+numSips,drAdj,drNoun));
 				}
 			}
 			else
@@ -1224,7 +1351,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 					1000,
 					5000
 				};
-				int eatNDex=namts.length;
+				int eatNDex=namts.length-1;
 				for(int i=0;i<namts.length;i++)
 				{
 					if(namts[i]>biteSize)
@@ -1233,15 +1360,16 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 						break;
 					}
 				}
-				final String[] nstrs=new String[] {
-					"crumb",
-					"nibble",
-					"bite",
-					"morsel",
-					"mouthful",
-					"gorging"
-				};
-				final String eatNoun=nstrs[eatNDex];
+				String eatNoun = "";
+				switch(eatNDex)
+				{
+				case 0: eatNoun = L("crumb"); break;
+				case 1: eatNoun = L("nibble"); break;
+				case 2: eatNoun = L("bite"); break;
+				case 3: eatNoun = L("morsel"); break;
+				case 4: eatNoun = L("mouthful"); break;
+				case 5: eatNoun = L("gorging"); break;
+				}
 				final int adjSize=(int)Math.round(CMath.div(namts[eatNDex] , biteSize));
 				final int[] aamts=new int[] {
 					2,
@@ -1250,7 +1378,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 					5,
 					10
 				};
-				int eatADex=aamts.length;
+				int eatADex=aamts.length-1;
 				for(int i=0;i<aamts.length;i++)
 				{
 					if(aamts[i]>adjSize)
@@ -1259,20 +1387,21 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 						break;
 					}
 				}
-				final String[] astrs=new String[] {
-					"tiny",
-					"small",
-					"average",
-					"large",
-					"huge",
-					"humongous"
-				};
-				final String eatAdj=astrs[eatADex];
+				String eatAdj= "";
+				switch(eatADex)
+				{
+				case 0: eatAdj = L("tiny"); break;
+				case 1: eatAdj = L("small"); break;
+				case 2: eatAdj = L("average"); break;
+				case 3: eatAdj = L("large"); break;
+				case 4: eatAdj = L("huge"); break;
+				case 5: eatAdj = L("humongous"); break;
+				}
 				final int numBites = remain / biteSize;
 				if(numBites <= 1)
-					response.append(L("There is about 1 "+eatAdj+" "+eatNoun+" remaining.  "));
+					response.append(L("There is about 1 @x1 @x2 remaining.  ",eatAdj,eatNoun));
 				else
-					response.append(L("There are about @x1 "+eatAdj+" "+eatNoun+"(s) remaining.  ",""+numBites));
+					response.append(L("There are about @x1 @x2 @x3(s) remaining.  ",""+numBites,eatAdj,eatNoun));
 			}
 
 			if(item instanceof Ammunition)
@@ -1320,18 +1449,18 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 						final String wornString=codes.name(wornCode);
 						if(wornString.length()>0)
 						 {
-							response.append(CMStrings.capitalizeAndLower(wornString)+" ");
+							response.append(CMStrings.capitalizeAndLower(wornString));
 							if(item.rawLogicalAnd())
-								response.append(L("and "));
+								response.append(L(" and "));
 							else
-								response.append(L("or "));
+								response.append(L(" or "));
 						}
 					}
 				}
-				if(response.toString().endsWith(" and "))
+				if(response.toString().endsWith(L(" and ")))
 					response.delete(response.length()-5,response.length());
 				else
-				if(response.toString().endsWith(" or "))
+				if(response.toString().endsWith(L(" or ")))
 					response.delete(response.length()-4,response.length());
 				response.append(".  ");
 				if(mobLevel >= item.phyStats().level()+CMath.div(100.0, mobInt<=0?1:mobInt))
@@ -1340,9 +1469,9 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 					if(layer!=0)
 					{
 						if(layer < 0)
-							response.append("It is worn "+(-layer)+" layers beneath other clothing.  ");
+							response.append(L("It is worn @x1 layers beneath other clothing.  ",""+(-layer)));
 						else
-							response.append("It is worn "+(layer)+" layers over other clothing.  ");
+							response.append(L("It is worn @x1 layers over other clothing.  ",""+(layer)));
 					}
 				}
 			}
@@ -1519,14 +1648,15 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 				if((item instanceof LiquidHolder)
 				&&(((LiquidHolder)item).liquidRemaining()>0))
 				{
-					final RawMaterial l=(RawMaterial)CMClass.getItem("GenLiquidResource");
 					final int myResource=((LiquidHolder)item).liquidType();
+					final String myResourceName = ((LiquidHolder)item).liquidTypeName();
+					final RawMaterial l=(RawMaterial)CMClass.getItem("GenLiquidResource");
 					l.setMaterial(myResource);
 					((LiquidHolder)l).setLiquidType(myResource);
 					l.setBaseValue(RawMaterial.CODES.VALUE(myResource));
 					l.basePhyStats().setWeight(1);
-					final String name=RawMaterial.CODES.NAME(myResource).toLowerCase();
-					l.setName(L("some @x1",name));
+					//TODO: having sub-types for proper naming sure would be nice.
+					l.setName(L("some @x1",myResourceName));
 					l.setDisplayText(L("some @x1 sits here.",name));
 					l.setDescription("");
 					CMLib.materials().addEffectsToResource(l);
@@ -1592,12 +1722,12 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 			if(me.isPlayer())
 			{
 				if(CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_PC)!=0)
-					CMLib.leveler().postRPExperience(speaker, "INTRODUCTION:", me, L(""), CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_PC), false);
+					CMLib.leveler().postRPExperience(speaker, "INTRODUCTION:", me, "", CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_PC), false);
 			}
 			else
 			{
 				if(CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_NPC)!=0)
-					CMLib.leveler().postRPExperience(speaker, "INTRODUCTION:", me, L(""), CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_NPC), false);
+					CMLib.leveler().postRPExperience(speaker, "INTRODUCTION:", me, "", CMProps.getIntVar(CMProps.Int.RP_INTRODUCE_NPC), false);
 			}
 			if(me.playerStats()!=null)
 				me.playerStats().introduceTo(speaker.Name());
@@ -1781,6 +1911,8 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 							for(int k=0;k<keyWords.size();k++)
 							{
 								word=keyWords.elementAt(k);
+								if(CMLib.english().isAnArticle(word))
+									continue;
 								x=roomDesc.toUpperCase().indexOf(word);
 								while(x>=0)
 								{
@@ -1923,9 +2055,9 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 						if(compress)
 							finalLookStr.append(flags.getDispositionBlurbs(mob2,mob)+"^M ");
 						if((displayText.length()>0)&&(!useName))
-							finalLookStr.append(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(displayText)));
+							finalLookStr.append(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(displayText), '.'));
 						else
-							finalLookStr.append(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(mob2.name())));
+							finalLookStr.append(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(mob2.name()), '.'));
 						if(mob2 instanceof ShopKeeper)
 							finalLookStr.append("^</RShopM^>");
 						else
@@ -1975,7 +2107,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		if(msg.targetMinor()!=CMMsg.TYP_EXAMINE)
 			lookCode=((msg.sourceMessage()==null)||mob.isAttributeSet(MOB.Attrib.COMPRESS))?LookView.LOOK_BRIEFOK:LookView.LOOK_NORMAL;
 
-		sess.setStat("ROOMLOOK", ""+room.hashCode()); // for gmcp/protocol notifications
+		sess.doPing(SessionPing.ROOMLOOK, null);
 
 		final String finalLookStr=getFullRoomView(mob, room, lookCode, sess.getClientTelnetMode(Session.TELNET_MXP));
 
@@ -2467,7 +2599,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 				if((text!=null)
 				&&(text.length()>0))
 				{
-					if(text.toUpperCase().startsWith("FILE="))
+					if(text.toUpperCase().startsWith(Readable.FILE_PREFIX))
 					{
 						final StringBuffer buf=Resources.getFileResource(text.substring(5),true);
 						if((buf!=null)&&(buf.length()>0))
@@ -2579,10 +2711,8 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 			item.unWear();
 			if((!CMath.bset(msg.targetMajor(),CMMsg.MASK_OPTIMIZE))&&(R!=null))
 				R.recoverRoomStats();
-			if(item instanceof Coins)
-				((Coins)item).putCoinsBack();
-			if(item instanceof RawMaterial)
-				((RawMaterial)item).rebundle();
+			if(item instanceof AutoBundler)
+				((AutoBundler)item).autoBundle();
 		}
 		if(CMLib.flags().isCataloged(item))
 			CMLib.catalog().bumpDeathPickup(item);
@@ -2615,10 +2745,8 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		item.setContainer(null);
 		if(!msg.targetMajor(CMMsg.MASK_INTERMSG))
 		{
-			if(item instanceof Coins)
-				((Coins)item).putCoinsBack();
-			if(item instanceof RawMaterial)
-				((RawMaterial)item).rebundle();
+			if(item instanceof AutoBundler)
+				((AutoBundler)item).autoBundle();
 		}
 	}
 
@@ -2635,7 +2763,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 			return;
 		}
 		item.unWear();
-		if(!CMath.bset(msg.targetMajor(),CMMsg.MASK_OPTIMIZE))
+		if(!CMath.bset(msg.targetMajor(),CMMsg.MASK_OPTIMIZE) && (mob.location()!=null))
 			mob.location().recoverRoomStats();
 	}
 
@@ -2645,7 +2773,7 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		if(!(msg.target() instanceof Item))
 			return;
 		final Item item=(Item)msg.target();
-		final long wearLocation = (msg.value()<=0)?0:((long)(1<<msg.value())/2);
+		final long wearLocation = (msg.value()<=0)?0:((1L<<msg.value())/2);
 		final MOB mob=msg.source();
 		if(item.canWear(mob,wearLocation))
 		{
@@ -2715,21 +2843,21 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		{
 			final Exit exit=room.getExitInDir(d);
 			final Room room2=room.getRoomInDir(d);
-			StringBuilder Say=new StringBuilder("");
+			StringBuilder str=new StringBuilder("");
 			if(exit!=null)
-				Say=exit.viewableText(mob, room2);
+				str=exit.viewableText(mob, room2);
 			else
 			if((room2!=null)&&(mob.isAttributeSet(MOB.Attrib.SYSOPMSGS)))
-				Say.append(room2.roomID()+" via NULL");
-			if(Say.length()>0)
+				str.append(room2.roomID()+" via NULL");
+			if(str.length()>0)
 			{
 				Dir=CMStrings.padRightPreserve(CMLib.directions().getDirectionName(d,dirType),5);
 				if((mob.playerStats()!=null)
 				&&(room2!=null)
 				&&(mob.playerStats().hasVisited(room2)))
-					buf.append("^D^<EX^>" + Dir+"^</EX^>:^.^N ^d"+Say+"^.^N\n\r");
+					buf.append("^D^<EX^>" + Dir+"^</EX^>:^.^N ^d"+str+"^.^N\n\r");
 				else
-					buf.append("^U^<EX^>" + Dir+"^</EX^>:^.^N ^u"+Say+"^.^N\n\r");
+					buf.append("^U^<EX^>" + Dir+"^</EX^>:^.^N ^u"+str+"^.^N\n\r");
 			}
 		}
 		boolean noBoardableShips = false;
@@ -2812,72 +2940,92 @@ public class CommonMsgs extends StdLibrary implements CommonCommands
 		boolean addMe = true;
 		while(aligatorDex>=0)
 		{
-			for(final VariationCode code : VariationCode.values())
+			int codeDex = aligatorDex+1;
+			VaryNode n = varyRoot;
+			while (aligatorDex < text.length() && n != null)
 			{
-				if(text.startsWith(code.openTag, aligatorDex))
+				final int x = text.charAt(codeDex)-'A';
+				if((x<0)||(x>=n.next.length))
+					break;
+				n = n.next[x];
+				if((n==null)||(n.code!=null))
+					break;
+				codeDex++;
+			}
+			if((n != null) && (n.code != null))
+			{
+				final VariationCode code=n.code;
+				buf.append(text.substring(curDex, aligatorDex));
+				final int openLen;
+				int y;
+				if(code == VariationCode.MASK)
 				{
-					buf.append(text.substring(curDex, aligatorDex));
-					final int openLen;
-					int y;
-					if(code == VariationCode.MASK)
+					final int x=text.indexOf('>',aligatorDex+1);
+					final int z=text.indexOf(' ',aligatorDex+1);
+					if((z<0)||(x<0)||(z>x))
+						break;
+					final String openTag="<"+text.substring(aligatorDex+1,z)+">";
+					y=text.indexOf("</"+openTag.substring(1),x);
+					if(y<0)
 					{
-						final int x=text.indexOf('>',aligatorDex+1);
-						final int z=text.indexOf(' ',aligatorDex+1);
-						if((z<0)||(x<0)||(z>x))
-							break;
-						final String openTag="<"+text.substring(aligatorDex+1,z)+">";
-						y=text.indexOf("</"+openTag.substring(1),x);
-						if(y<0)
-						{
-							curDex = text.length();
-							y=text.length();
-						}
-						else
-							curDex = y+openTag.length()+1;
-						openLen=x-aligatorDex+1;
-						addMe = CMLib.masking().maskCheck(CMLib.xml().restoreAngleBrackets(text.substring(z,x)), mob, true);
+						curDex = text.length();
+						y=text.length();
 					}
 					else
+						curDex = y+openTag.length()+1;
+					openLen=x-aligatorDex+1;
+					addMe = CMLib.masking().maskCheck(CMLib.xml().restoreAngleBrackets(text.substring(z,x)), mob, true);
+				}
+				else
+				{
+					openLen=code.openTag.length();
+					y=text.indexOf(code.closeTag,aligatorDex+openLen);
+					if(y<0)
 					{
-						openLen=code.openTag.length();
-						y=text.indexOf(code.closeTag,aligatorDex+openLen);
-						if(y<0)
+						curDex = text.length();
+						y=text.length();
+					}
+					else
+						curDex = y+code.closeTag.length();
+					switch(code.c)
+					{
+					case '\n':
+						addMe = !addMe;
+						break;
+					case '\r':
+						addMe = true;
+						break;
+					case 'W':
+						addMe = A.getClimateObj().weatherType(null) == code.num;
+						break;
+					case 'C':
+						addMe = A.getTimeObj().getTODCode().ordinal() == code.num;
+						break;
+					case 'S':
+						addMe = A.getTimeObj().getSeasonCode().ordinal() == code.num;
+						break;
+					case 'M':
+						addMe = ((mob != null) && (CMath.bset(mob.phyStats().disposition(), code.num)));
+						break;
+					case 'V':
+						addMe = ((mob != null) && (mob.playerStats() != null) && (mob.playerStats().hasVisited(room)));
+						break;
+					case 'F':
+						if((mob != null)&&(mob.lastLocation()!=null))
 						{
-							curDex = text.length();
-							y=text.length();
+							if(code.num < 0)
+								addMe = CMLib.map().getRoomDir(mob.lastLocation(), room) < 0;
+							else
+								addMe = mob.lastLocation().getRoomInDir(Directions.getOpDirectionCode(code.num)) == room;
 						}
 						else
-							curDex = y+code.closeTag.length();
-						switch(code.c)
-						{
-						case '\n':
-							addMe = !addMe;
-							break;
-						case '\r':
-							addMe = true;
-							break;
-						case 'W':
-							addMe = A.getClimateObj().weatherType(null) == code.num;
-							break;
-						case 'C':
-							addMe = A.getTimeObj().getTODCode().ordinal() == code.num;
-							break;
-						case 'S':
-							addMe = A.getTimeObj().getSeasonCode().ordinal() == code.num;
-							break;
-						case 'M':
-							addMe = ((mob != null) && (CMath.bset(mob.phyStats().disposition(), code.num)));
-							break;
-						case 'V':
-							addMe = ((mob != null) && (mob.playerStats() != null) && (mob.playerStats().hasVisited(room)));
-							break;
-						}
+							addMe = code.num < 0;
+						break;
 					}
-					if(addMe)
-						buf.append(parseVariesCodes(mob,A,room,text.substring(aligatorDex+openLen,y)));
-					aligatorDex=curDex-1;
-					break;
 				}
+				if(addMe)
+					buf.append(parseVariesCodes(mob,A,room,text.substring(aligatorDex+openLen,y)));
+				aligatorDex=curDex-1;
 			}
 			if(aligatorDex >= text.length()-1)
 				break;

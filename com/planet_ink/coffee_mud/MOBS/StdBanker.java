@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.MOBS;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -12,7 +13,7 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
@@ -20,7 +21,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,6 +46,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 	protected double					coinInterest	= -0.000;
 	protected double					itemInterest	= -0.0001;
 	protected double					loanInterest	= 0.01;
+	protected StdBanker					me				= this;
 	protected static Map<String, Long>	bankTimes		= new Hashtable<String, Long>();
 
 	public StdBanker()
@@ -103,171 +105,13 @@ public class StdBanker extends StdShopKeeper implements Banker
 	@Override
 	public void addDepositInventory(final String depositorName, final Item item, final Item container)
 	{
-		final String classID;
-		if((item instanceof Coins)&&(container == null))
-		{
-			((Coins)item).setCurrency(CMLib.beanCounter().getCurrency(this));
-			classID="COINS";
-		}
-		else
-			classID=item.ID();
-		CMLib.catalog().updateCatalogIntegrity(item);
-		final String key=""+item+item.hashCode();
-		if(container != null)
-		{
-			final String containerKey=""+container+container.hashCode();
-			CMLib.database().DBCreatePlayerData(depositorName,bankChain(),key,classID+";CONTAINER="+containerKey+";"+CMLib.coffeeMaker().getEnvironmentalMiscTextXML(item,true));
-		}
-		else
-			CMLib.database().DBCreatePlayerData(depositorName,bankChain(),key,classID+";"+CMLib.coffeeMaker().getEnvironmentalMiscTextXML(item,true));
-	}
-
-	protected Pair<Item,String> makeItemContainer(final String data)
-	{
-		int x=data.indexOf(';');
-		if(x<0)
-			return null;
-		Item I=null;
-		if(data.substring(0,x).equals("COINS"))
-			I=CMClass.getItem("StdCoins");
-		else
-			I=CMClass.getItem(data.substring(0,x));
-		if(I!=null)
-		{
-			String container="";
-			String xml = data.substring(x+1);
-			if(xml.startsWith("CONTAINER="))
-			{
-				x=xml.indexOf(';');
-				if(x>0)
-				{
-					container=xml.substring(10,x);
-					xml=xml.substring(x+1);
-				}
-			}
-			CMLib.coffeeMaker().unpackEnvironmentalMiscTextXML(I,xml,true);
-			if((I instanceof Coins)
-			&&(((Coins)I).getDenomination()==0.0)
-			&&(((Coins)I).getNumberOfCoins()>0))
-				((Coins)I).setDenomination(1.0);
-			I.recoverPhyStats();
-			I.text();
-			return new Pair<Item,String>(I,container);
-		}
-		return null;
-	}
-
-	protected List<Item> findDeleteRecursiveDepositInventoryByContainerKey(final Container C, final List<PlayerData> rawInventoryV, final String key)
-	{
-		final List<Item> inventory=new LinkedList<Item>();
-		for(int v=rawInventoryV.size()-1;v>=0;v--)
-		{
-			final DatabaseEngine.PlayerData PD=rawInventoryV.get(v);
-			final int IDx=PD.xml().indexOf(';');
-			if(IDx>0)
-			{
-				if(PD.xml().substring(IDx+1).startsWith("CONTAINER="+key+";"))
-				{
-					final Item I=makeItemContainer(PD.xml()).first;
-					I.setContainer(C);
-					inventory.add(I);
-					rawInventoryV.remove(v);
-					if(I instanceof Container)
-						inventory.addAll(findDeleteRecursiveDepositInventoryByContainerKey((Container)I,rawInventoryV,PD.key()));
-					CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
-				}
-			}
-		}
-		return inventory;
+		CMLib.beanCounter().addBankDepositInventory(depositorName, bankChain(), item, container);
 	}
 
 	@Override
 	public List<Item> delDepositInventory(final String depositorName, final Item likeItem)
 	{
-		final List<PlayerData> rawInventoryV=getRawPDDepositInventory(depositorName);
-		final List<Item> items = new ArrayList<Item>();
-		if(likeItem.container()==null)
-		{
-			if(likeItem instanceof Coins)
-			{
-				for(int v=rawInventoryV.size()-1;v>=0;v--)
-				{
-					final DatabaseEngine.PlayerData PD=rawInventoryV.get(v);
-					if(PD.xml().startsWith("COINS;"))
-					{
-						CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
-						items.add(makeItemContainer(PD.xml()).first);
-					}
-				}
-			}
-			else
-			{
-				for(int v=rawInventoryV.size()-1;v>=0;v--)
-				{
-					final DatabaseEngine.PlayerData PD=rawInventoryV.get(v);
-					if(PD.xml().startsWith(likeItem.ID()+";") && (!PD.xml().startsWith(likeItem.ID()+";CONTAINER=")))
-					{
-						final Pair<Item,String> pI=makeItemContainer(PD.xml());
-						if((pI!=null) && likeItem.sameAs(pI.first))
-						{
-							pI.first.setContainer(null);
-							if(pI.first instanceof Container)
-							{
-								items.add(pI.first);
-								final Hashtable<String,List<DatabaseEngine.PlayerData>> pairings=new Hashtable<String,List<DatabaseEngine.PlayerData>>();
-								for(final PlayerData PDp : rawInventoryV)
-								{
-									final int IDx=PDp.xml().indexOf(';');
-									if(IDx>0)
-									{
-										final String subXML=PDp.xml().substring(IDx+1);
-										if(subXML.startsWith("CONTAINER="))
-										{
-											final int x=subXML.indexOf(';');
-											if(x>0)
-											{
-												final String contKey=subXML.substring(10,x);
-												if(!pairings.containsKey(contKey))
-													pairings.put(contKey, new LinkedList<DatabaseEngine.PlayerData>());
-												pairings.get(contKey).add(PDp);
-											}
-										}
-									}
-								}
-								CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
-								final Map<String,Container> containerMap=new Hashtable<String,Container>();
-								containerMap.put(PD.key(), (Container)pI.first);
-								while(containerMap.size()>0)
-								{
-									final String contKey=containerMap.keySet().iterator().next();
-									final Container container=containerMap.remove(contKey);
-									final List<DatabaseEngine.PlayerData> contents=pairings.get(contKey);
-									if(contents != null)
-									{
-										for(final DatabaseEngine.PlayerData PDi : contents)
-										{
-											final Pair<Item,String> pairI=makeItemContainer(PDi.xml());
-											CMLib.database().DBDeletePlayerData(PDi.who(),PDi.section(),PDi.key());
-											pairI.first.setContainer(container);
-											items.add(pairI.first);
-											if(pairI.first instanceof Container)
-												containerMap.put(PDi.key(), (Container)pairI.first);
-										}
-									}
-								}
-							}
-							else
-							{
-								items.add(pI.first);
-								CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
-							}
-							break;
-						}
-					}
-				}
-			}
-		}
-		return items;
+		return CMLib.beanCounter().delBankDepositInventory(bankChain(), depositorName, likeItem);
 	}
 
 	@Override
@@ -285,30 +129,10 @@ public class StdBanker extends StdShopKeeper implements Banker
 	@Override
 	public List<Item> getDepositedItems(final String depositorName)
 	{
-		if((depositorName==null)||(depositorName.length()==0))
-			return new ArrayList<Item>();
-		final List<Item> items=new Vector<Item>();
-		final Hashtable<String,Pair<Item,String>> pairings=new Hashtable<String,Pair<Item,String>>();
-		for(final PlayerData PD : getRawPDDepositInventory(depositorName))
-		{
-			final Pair<Item,String> pair=makeItemContainer(PD.xml());
-			if(pair!=null)
-				pairings.put(PD.key(), pair);
-		}
-		for(final Pair<Item,String> pair : pairings.values())
-		{
-			if(pair.second.length()>0)
-			{
-				final Pair<Item,String> otherPair = pairings.get(pair.second);
-				if((otherPair != null)&&(otherPair.first instanceof Container))
-					pair.first.setContainer((Container)otherPair.first);
-			}
-			items.add(pair.first);
-		}
-		return items;
+		return CMLib.beanCounter().getBankDepositedItems(bankChain(), depositorName);
 	}
 
-	protected List<PlayerData> getRawPDDepositInventory(final String depositorName)
+	protected List<PAData> getRawPDDepositInventory(final String depositorName)
 	{
 		return CMLib.database().DBReadPlayerData(depositorName,bankChain());
 	}
@@ -346,32 +170,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 	@Override
 	public Item findDepositInventory(final String depositorName, final String itemName)
 	{
-		final List<PlayerData> V=getRawPDDepositInventory(depositorName);
-		if(CMath.s_int(itemName)>0)
-		{
-			for(int v=0;v<V.size();v++)
-			{
-				final DatabaseEngine.PlayerData PD=V.get(v);
-				if(PD.xml().startsWith("COINS;"))
-					return makeItemContainer(PD.xml()).first;
-			}
-		}
-		else
-		for(int v=0;v<V.size();v++)
-		{
-			final DatabaseEngine.PlayerData PD=V.get(v);
-			if(PD.xml().lastIndexOf(";CONTAINER=",81)<0)
-			{
-				final Pair<Item,String> pair=makeItemContainer(PD.xml());
-				if(pair!=null)
-				{
-					if(CMLib.english().containsString(pair.first.Name(),itemName))
-						return pair.first;
-					pair.first.destroy();
-				}
-			}
-		}
-		return null;
+		return CMLib.beanCounter().findBankDepositInventory(bankChain(), depositorName, itemName);
 	}
 
 	public long timeInterval()
@@ -431,136 +230,154 @@ public class StdBanker extends StdShopKeeper implements Banker
 		return null;
 	}
 
-	protected void processAccounts()
+	protected class ProcessAccounts implements Runnable
 	{
-		boolean proceed=false;
-		Long L=bankTimes.get(bankChain());
-		long timeInterval=1;
-		if(((L==null)||(L.longValue()<System.currentTimeMillis()))
-		&&(location!=null)
-		&&(location.getArea()!=null)
-		&&(location.getArea().getTimeObj()!=null)
-		&&(CMLib.flags().isInTheGame(this,true)))
+		AtomicBoolean flag;
+		public ProcessAccounts(final AtomicBoolean flag)
 		{
-			timeInterval=timeInterval();
-			L=Long.valueOf(System.currentTimeMillis()+timeInterval);
-			proceed=true;
-			bankTimes.remove(bankChain());
-			bankTimes.put(bankChain(),L);
+			this.flag=flag;
 		}
-		if(proceed)
+
+		@Override
+		public void run()
 		{
-			final List<String> bankDataV=CMLib.database().DBReadPlayerDataPlayersBySection(bankChain());
-			final Set<String> userNames=new HashSet<String>();
-			for(int v=0;v<bankDataV.size();v++)
+			try
 			{
-				final String name=bankDataV.get(v);
-				if(!userNames.contains(name))
+				boolean proceed=false;
+				Long L=bankTimes.get(bankChain());
+				long timeInterval=1;
+				if(((L==null)||(L.longValue()<System.currentTimeMillis()))
+				&&(location!=null)
+				&&(location.getArea()!=null)
+				&&(location.getArea().getTimeObj()!=null)
+				&&(CMLib.flags().isInTheGame(me,true)))
 				{
-					if(!CMLib.players().playerExistsAllHosts(name))
-					{
-						if((CMLib.clans().getClanAnyHost(name))==null)
-							delAllDeposits(name);
-						else
-							userNames.add(name);
-					}
-					else
-						userNames.add(name);
+					timeInterval=timeInterval();
+					L=Long.valueOf(System.currentTimeMillis()+timeInterval);
+					proceed=true;
+					bankTimes.remove(bankChain());
+					bankTimes.put(bankChain(),L);
 				}
-			}
-			final List<MoneyLibrary.DebtItem> debts=CMLib.beanCounter().getDebtOwed(bankChain());
-			for(final Iterator<String> i=userNames.iterator();i.hasNext();)
-			{
-				final String name=i.next();
-				Coins coinItem=null;
-				int totalValue=0;
-				final List<Item> items=getDepositedItems(name);
-				for(int v=0;v<items.size();v++)
+				if(proceed)
 				{
-					final Item I=items.get(v);
-					if(I instanceof Coins)
-						coinItem=(Coins)I;
-					else
-					if(itemInterest!=0.0)
-						totalValue+=I.value();
-				}
-				double newBalance=0.0;
-				if(coinItem!=null)
-					newBalance=coinItem.getTotalValue();
-				newBalance+=CMath.mul(newBalance,coinInterest);
-				if(totalValue>0)
-					newBalance+=CMath.mul(totalValue,itemInterest);
-				for(int d=debts.size()-1;d>=0;d--)
-				{
-					final MoneyLibrary.DebtItem debtItem=debts.get(d);
-					final String debtor=debtItem.debtor();
-					if(debtor.equalsIgnoreCase(name))
+					final List<String> bankDataV=CMLib.database().DBReadPlayerDataPlayersBySection(bankChain());
+					final Set<String> userNames=new HashSet<String>();
+					for(int v=0;v<bankDataV.size();v++)
 					{
-						final long debtDueAt = debtItem.due();
-						final double intRate = debtItem.interest();
-						final double dueAmount = debtItem.amt();
-						final String reason = debtItem.reason();
-						final double intDue = CMath.mul(intRate, dueAmount);
-						final long timeRemaining = debtDueAt - System.currentTimeMillis();
-						if((timeRemaining<0)&&(newBalance<((dueAmount)+intDue)))
-							newBalance=-1.0;
-						else
+						final String name=bankDataV.get(v);
+						if(!userNames.contains(name))
 						{
-							final double amtDueNow=(timeRemaining<0)?(dueAmount+intDue):CMath.div((dueAmount+intDue),(timeRemaining/timeInterval));
-							if(newBalance>=amtDueNow)
+							if(!CMLib.players().playerExistsAllHosts(name))
 							{
-								CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(this)+": Withdrawal of "+CMLib.beanCounter().nameCurrencyShort(this,amtDueNow)+": Loan payment made.");
-								CMLib.beanCounter().adjustDebt(debtor,bankChain(),intDue-amtDueNow,reason,intRate,debtDueAt);
-								newBalance-=amtDueNow;
+								if((CMLib.clans().getClanAnyHost(name))==null)
+									delAllDeposits(name);
+								else
+									userNames.add(name);
 							}
 							else
-								CMLib.beanCounter().adjustDebt(debtor,bankChain(),intDue,reason,intRate,debtDueAt);
+								userNames.add(name);
 						}
-						debts.remove(d);
 					}
-				}
-				if(newBalance<0)
-				{
-					for(int v=0;v<items.size();v++)
+					final List<MoneyLibrary.DebtItem> debts=CMLib.beanCounter().getDebtOwed(bankChain());
+					for(final Iterator<String> i=userNames.iterator();i.hasNext();)
 					{
-						final Item I=items.get(v);
-						if((I instanceof LandTitle)&&(((LandTitle)I).getOwnerName().length()>0))
+						final String name=i.next();
+						Coins coinItem=null;
+						int totalValue=0;
+						final List<Item> items=getDepositedItems(name);
+						for(int v=0;v<items.size();v++)
 						{
-							((LandTitle)I).setOwnerName("");
-							((LandTitle)I).updateTitle();
-							((LandTitle)I).updateLot(null);
+							final Item I=items.get(v);
+							if(I instanceof Coins)
+								coinItem=(Coins)I;
+							else
+							if(itemInterest!=0.0)
+								totalValue+=I.value();
 						}
-						if(!(I instanceof Coins))
-							getShop().addStoreInventory(I);
-					}
-					delAllDeposits(name);
-					CMLib.beanCounter().delAllDebt(name,bankChain());
-				}
-				else
-				if((coinItem==null)||(newBalance!=coinItem.getTotalValue()))
-				{
-					if(coinItem!=null)
-					{
-						if(newBalance>coinItem.getTotalValue())
-							CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(this)+": Deposit of "+CMLib.beanCounter().nameCurrencyShort(this,newBalance-coinItem.getTotalValue())+": Interest paid.");
+						double newBalance=0.0;
+						if(coinItem!=null)
+							newBalance=coinItem.getTotalValue();
+						newBalance+=CMath.mul(newBalance,coinInterest);
+						if(totalValue>0)
+							newBalance+=CMath.mul(totalValue,itemInterest);
+						for(int d=debts.size()-1;d>=0;d--)
+						{
+							final MoneyLibrary.DebtItem debtItem=debts.get(d);
+							final String debtor=debtItem.debtor();
+							if(debtor.equalsIgnoreCase(name))
+							{
+								final long debtDueAt = debtItem.due();
+								final double intRate = debtItem.interest();
+								final double dueAmount = debtItem.amt();
+								final String reason = debtItem.reason();
+								final double intDue = CMath.mul(intRate, dueAmount);
+								final long timeRemaining = debtDueAt - System.currentTimeMillis();
+								if((timeRemaining<0)&&(newBalance<((dueAmount)+intDue)))
+									newBalance=-1.0;
+								else
+								{
+									final double amtDueNow=(timeRemaining<0)?(dueAmount+intDue):CMath.div((dueAmount+intDue),(timeRemaining/timeInterval));
+									if(newBalance>=amtDueNow)
+									{
+										CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(me)+": Withdrawal of "+CMLib.beanCounter().nameCurrencyShort(me,amtDueNow)+": Loan payment made.");
+										CMLib.beanCounter().adjustDebt(debtor,bankChain(),intDue-amtDueNow,reason,intRate,debtDueAt);
+										newBalance-=amtDueNow;
+									}
+									else
+										CMLib.beanCounter().adjustDebt(debtor,bankChain(),intDue,reason,intRate,debtDueAt);
+								}
+								debts.remove(d);
+							}
+						}
+						if(newBalance<0)
+						{
+							for(int v=0;v<items.size();v++)
+							{
+								final Item I=items.get(v);
+								if((I instanceof LandTitle)&&(((LandTitle)I).getOwnerName().length()>0))
+								{
+									((LandTitle)I).setOwnerName("");
+									((LandTitle)I).updateTitle();
+									((LandTitle)I).updateLot(null);
+								}
+								if(!(I instanceof Coins))
+									getShop().addStoreInventory(I);
+							}
+							delAllDeposits(name);
+							CMLib.beanCounter().delAllDebt(name,bankChain());
+						}
 						else
-							CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(this)+": Withdrawl of "+CMLib.beanCounter().nameCurrencyShort(this,coinItem.getTotalValue()-newBalance)+": Interest charged.");
-						delDepositInventory(name,coinItem);
+						if((coinItem==null)||(newBalance!=coinItem.getTotalValue()))
+						{
+							if(coinItem!=null)
+							{
+								if(newBalance>coinItem.getTotalValue())
+									CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(me)+": Deposit of "+CMLib.beanCounter().nameCurrencyShort(me,newBalance-coinItem.getTotalValue())+": Interest paid.");
+								else
+									CMLib.beanCounter().addToBankLedger(bankChain(),name,CMLib.utensils().getFormattedDate(me)+": Withdrawl of "+CMLib.beanCounter().nameCurrencyShort(me,coinItem.getTotalValue()-newBalance)+": Interest charged.");
+								delDepositInventory(name,coinItem);
+							}
+							final String currency=CMLib.beanCounter().getCurrency(me);
+							coinItem=CMLib.beanCounter().makeBestCurrency(currency,newBalance);
+							if(coinItem!=null)
+								addDepositInventory(name,coinItem,null);
+						}
+						for(int v=0;v<items.size();v++)
+						{
+							final Item I=items.get(v);
+							if(I!=null)
+								I.destroy();
+						}
 					}
-					final String currency=CMLib.beanCounter().getCurrency(this);
-					coinItem=CMLib.beanCounter().makeBestCurrency(currency,newBalance);
-					if(coinItem!=null)
-						addDepositInventory(name,coinItem,null);
-				}
-				for(int v=0;v<items.size();v++)
-				{
-					final Item I=items.get(v);
-					if(I!=null)
-						I.destroy();
+					for(int d=debts.size()-1;d>=0;d--)
+						CMLib.beanCounter().delAllDebt(debts.get(d).debtor(),bankChain());
 				}
 			}
-			for(int d=debts.size()-1;d>=0;d--)
-				CMLib.beanCounter().delAllDebt(debts.get(d).debtor(),bankChain());
+			finally
+			{
+				if(flag != null)
+					flag.set(false);
+			}
 		}
 	}
 
@@ -569,7 +386,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 	{
 		if(!super.tick(ticking,tickID))
 			return false;
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return true;
 		try
 		{
@@ -594,23 +411,10 @@ public class StdBanker extends StdShopKeeper implements Banker
 						processingMap.put(bankChain(), flag);
 					}
 				}
-				boolean isProcessing=true;
 				synchronized(flag)
 				{
-					isProcessing = flag.get();
-					if(!isProcessing)
-						flag.set(true);
-				}
-				if(!isProcessing)
-				{
-					try
-					{
-						processAccounts();
-					}
-					finally
-					{
-						flag.set(false);
-					}
+					if(!flag.getAndSet(true))
+						CMLib.threads().executeRunnable(new ProcessAccounts(flag));
 				}
 			}
 		}
@@ -653,7 +457,11 @@ public class StdBanker extends StdShopKeeper implements Banker
 		{
 			final Item I=V.get(v);
 			if(!(I instanceof Coins))
-				min+=CMLib.coffeeShops().pawningPrice(this, buyer, I, this, shop).absoluteGoldPrice;
+			{
+				final Cost C = CMLib.coffeeShops().pawningPrice(this, buyer, I, this);
+				if((C!=null)&&(C.type()==CostType.GOLD))
+					min+=C.priceD();
+			}
 			I.destroy();
 		}
 		return min;
@@ -774,7 +582,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 							}
 						}
 						CMLib.commands().postSay(this,mob,L("Thank you, @x1 is safe with us.",items.get(0).name()),true,false);
-						((Item)msg.tool()).destroy();
+						msg.tool().destroy();
 					}
 				}
 				if ((CMSecurity.isAllowed(msg.source(), location(), CMSecurity.SecFlag.ORDER)
@@ -798,7 +606,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 						if(location().okMessage(this,newMsg))
 						{
 							location().send(this,newMsg);
-							((Coins)old).putCoinsBack();
+							((Coins)old).autoBundle();
 						}
 						else
 							CMLib.commands().postDrop(this,old,true,false,false);
@@ -847,7 +655,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 							if(location().okMessage(this,newMsg))
 							{
 								location().send(this,newMsg);
-								((Coins)old).putCoinsBack();
+								((Coins)old).autoBundle();
 							}
 							else
 								CMLib.commands().postDrop(this,old,true,false,false);
@@ -997,7 +805,11 @@ public class StdBanker extends StdShopKeeper implements Banker
 							final double dueAmount=debt.amt();
 							final long timeRemaining=debtDueAt-System.currentTimeMillis();
 							if(timeRemaining>0)
-								str.append(L("\n\r@x1 owe ^H@x2^? in debt.\n\rMonthly interest is @x3%.  The loan must be paid in full in @x4 months.",((isSold(ShopKeeper.DEAL_CLANBANKER))?CMStrings.capitalizeFirstLetter(listerName):L("You")),CMLib.beanCounter().nameCurrencyLong(this,dueAmount),""+(intRate*100.0),""+(timeRemaining/timeInterval())));
+							{
+								str.append(L("\n\r@x1 owe ^H@x2^? in debt.\n\rMonthly interest is @x3%.  The loan must be paid in full in @x4 months.",
+										((isSold(ShopKeeper.DEAL_CLANBANKER))?CMStrings.capitalizeFirstLetter(listerName):
+											L("You")),CMLib.beanCounter().nameCurrencyLong(this,dueAmount),""+(intRate*100.0),""+(timeRemaining/timeInterval())));
+							}
 						}
 					}
 					if(coinInterest!=0.0)
@@ -1281,7 +1093,7 @@ public class StdBanker extends StdShopKeeper implements Banker
 					CMLib.commands().postSay(this,mob,str.toString()+"^T",true,false);
 					return false;
 				}
-				return super.stdokMessage(myHost, msg);
+				return super.stdMOBokMessage(myHost, msg);
 			}
 			default:
 				break;

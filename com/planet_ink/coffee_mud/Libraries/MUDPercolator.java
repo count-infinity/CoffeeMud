@@ -4,6 +4,7 @@ import com.planet_ink.coffee_mud.core.exceptions.CMException;
 import com.planet_ink.coffee_mud.core.exceptions.MQLException;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.Bool;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -18,8 +19,11 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AreaGenerationLibrary.LayoutFlags;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AreaGenerationLibrary.LayoutNode;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AreaGenerationLibrary.LayoutTags;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.LLMSession;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.AbilityMapping;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -28,11 +32,16 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.io.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -57,13 +66,15 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	protected final static char[] splitters=new char[]{'<','>','=','{','}'};
 	protected final static CraftorFilter emptyMetacraftFilter = new CraftorFilter();
 	protected final static String POST_PROCESSING_STAT_SETS="___POST_PROCESSING_SETS___";
+	protected final static String POST_PROCESSING_FLAG="___IS_POST_PROCESSING___";
 	protected final static Set<String> UPPER_REQUIRES_KEYWORDS=new XHashSet<String>(new String[]{"INT","INTEGER","$","STRING","ANY","DOUBLE","#","NUMBER"});
 	protected final static CMParms.DelimiterChecker REQUIRES_DELIMITERS=CMParms.createDelimiter(new char[]{' ','\t',',','\r','\n'});
 	protected final static List<String> ITEM_IGNORE_STATS = Arrays.asList(GenericBuilder.GenItemCode.getAllCodeNames());
 	protected final static List<String> MOB_IGNORE_STATS =new XVector<String>(Arrays.asList(GenericBuilder.GenMOBCode.getAllCodeNames())).append("GENDER");
+	protected final static String[] LLM_CATEGORIES = new String[] { ProtocolLibrary.LLMCat.PERCOLATOR.name() };
 
 	protected Map<Integer,List<Item>> farmablesCache = new Hashtable<Integer,List<Item>>();
-
+	protected AtomicInteger specialMarker = new AtomicInteger(0);
 
 	protected static enum MQLSpecialFromSet
 	{
@@ -78,6 +89,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		PLAYER,
 		MOBS,
 		MOB,
+		GROUP,
 		NPCS,
 		NPC,
 		ITEMS,
@@ -93,7 +105,8 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		RACES,
 		SHOP,
 		SHOPS,
-		SHOPITEMS
+		SHOPITEMS,
+		TAGGED
 	}
 
 	private final SHashtable<String,Class<LayoutManager>> mgrs = new SHashtable<String,Class<LayoutManager>>();
@@ -122,7 +135,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			return (obj != null)
 				&& (!obj.isPlayer())
-				&&((obj.amFollowing()==null)||(!obj.amUltimatelyFollowing().isPlayer()));
+				&& (!obj.getGroupLeader().isPlayer());
 		}
 
 	};
@@ -231,7 +244,6 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		}
 	};
 
-
 	@Override
 	public LayoutManager getLayoutManager(final String named)
 	{
@@ -257,7 +269,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			return;
 		for(int v=0;v<xmlRoot.size();v++)
 		{
-			final XMLLibrary.XMLTag piece = xmlRoot.get(v);
+			final XMLTag piece = xmlRoot.get(v);
 			final String id = piece.getParmValue("ID");
 			if((id!=null)&&(id.length()>0))
 			{
@@ -367,7 +379,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 								else
 									Log.errOut("Unable to merge SELECT parm on tags with ID: "+id+".");
 							}
-							for(final XMLLibrary.XMLTag subPiece : src.contents())
+							for(final XMLTag subPiece : src.contents())
 							{
 								final Boolean subMergeVal;
 								if((subPiece.parms()==null)||(!subPiece.parms().containsKey("MERGE")))
@@ -516,10 +528,10 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	{
 		final String filePath="com/planet_ink/coffee_mud/Libraries/layouts";
 		final CMProps page = CMProps.instance();
-		final Vector<Object> layouts=CMClass.loadClassList(filePath,page.getStr("LIBRARY"),"/layouts",LayoutManager.class,true);
+		final List<Object> layouts=CMClass.loadClassList(filePath,page.getStr("LIBRARY"),"/layouts",LayoutManager.class,true);
 		for(int f=0;f<layouts.size();f++)
 		{
-			final LayoutManager lmgr= (LayoutManager)layouts.elementAt(f);
+			final LayoutManager lmgr= (LayoutManager)layouts.get(f);
 			final Class<LayoutManager> lmgrClass=(Class<LayoutManager>)lmgr.getClass();
 			mgrs.put(lmgr.name().toUpperCase().trim(),lmgrClass);
 		}
@@ -546,10 +558,29 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	{
 		protected Map<String,Object> defined=null;
 		protected boolean firstRun=true;
+		protected boolean substitute=false;
 		public abstract String attempt() throws CMException,PostProcessException;
 	}
-
+	
 	@SuppressWarnings("unchecked")
+	protected final void addPostProcessAttempt(final Map<String,Object> defined, final PostProcessAttempt attempter)
+	{
+		List<PostProcessAttempt> posties=(List<PostProcessAttempt>)defined.get(MUDPercolator.POST_PROCESSING_STAT_SETS);
+		if(posties==null)
+		{
+			posties=new Vector<PostProcessAttempt>();
+			defined.put(MUDPercolator.POST_PROCESSING_STAT_SETS, posties);
+		}
+		attempter.firstRun=false;
+		final Map<String,Object> definedCopy;
+		if(defined instanceof Hashtable)
+			definedCopy=(Map<String,Object>)((Hashtable<String,Object>)defined).clone();
+		else
+			definedCopy=new Hashtable<String,Object>(defined);
+		attempter.defined=definedCopy;
+		posties.add(attempter);
+	}
+
 	protected final String PostProcessAttempter(final Map<String,Object> defined, final PostProcessAttempt attempter) throws CMException
 	{
 		try
@@ -560,20 +591,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		}
 		catch(final PostProcessException pe)
 		{
-			List<PostProcessAttempt> posties=(List<PostProcessAttempt>)defined.get(MUDPercolator.POST_PROCESSING_STAT_SETS);
-			if(posties==null)
-			{
-				posties=new Vector<PostProcessAttempt>();
-				defined.put(MUDPercolator.POST_PROCESSING_STAT_SETS, posties);
-			}
-			attempter.firstRun=false;
-			final Map<String,Object> definedCopy;
-			if(defined instanceof Hashtable)
-				definedCopy=(Map<String,Object>)((Hashtable<String,Object>)defined).clone();
-			else
-				definedCopy=new Hashtable<String,Object>(defined);
-			attempter.defined=definedCopy;
-			posties.add(attempter);
+			addPostProcessAttempt(defined, attempter);
 			return null;
 		}
 	}
@@ -597,7 +615,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 
 	// vars created: ROOM_CLASS, ROOM_TITLE, ROOM_DESCRIPTION, ROOM_CLASSES, ROOM_TITLES, ROOM_DESCRIPTIONS
 	@Override
-	public Room buildRoom(final XMLTag piece, final Map<String,Object> defined, final Exit[] exits, final int direction) throws CMException
+	public Room buildRoom(final Area A, final XMLTag piece, final Map<String,Object> defined, final Exit[] exits, final int direction) throws CMException
 	{
 		addDefinition("DIRECTION",CMLib.directions().getDirectionName(direction).toLowerCase(),defined);
 
@@ -631,9 +649,9 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		final List<Ability> aV = findAffects(R,piece,defined,null);
 		for(int i=0;i<aV.size();i++)
 		{
-			final Ability A=aV.get(i);
-			A.setSavable(true);
-			R.addNonUninvokableEffect(A);
+			final Ability ableA=aV.get(i);
+			ableA.setSavable(true);
+			R.addNonUninvokableEffect(ableA);
 		}
 		final List<Behavior> bV = findBehaviors(R,piece,defined);
 		for(int i=0;i<bV.size();i++)
@@ -642,26 +660,70 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			B.setSavable(true);
 			R.addBehavior(B);
 		}
-		for(int dir=0;dir<Directions.NUM_DIRECTIONS();dir++)
+		try
 		{
-			Exit E=exits[dir];
-			if((E==null)&&(defined.containsKey("ROOMLINK_"+CMLib.directions().getDirectionChar(dir).toUpperCase())))
+			final List<XMLTag> choices = getAllChoices(R,null,null,"EXIT", piece, defined,true);
+			if((choices!=null)&&(choices.size()>0))
 			{
-				defined.put("ROOMLINK_DIR",CMLib.directions().getDirectionChar(dir).toUpperCase());
-				final Exit E2=findExit(R,piece, defined);
-				if(E2!=null)
-					E=E2;
-				defined.remove("ROOMLINK_DIR");
-				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
-					Log.debugOut("MUDPercolator","EXIT:NEW:"+((E==null)?"null":E.ID())+":DIR="+CMLib.directions().getDirectionChar(dir).toUpperCase()+":ROOM="+R.getStat("DISPLAY"));
+				for(int dir=0;dir<Directions.NUM_DIRECTIONS();dir++)
+				{
+					Room linkR = null;
+					Exit E=exits[dir];
+					final String dirChar = CMLib.directions().getDirectionChar(dir).toUpperCase();
+					if(defined.containsKey("ROOMLINK_"+dirChar))
+					{
+						if(E==null)
+						{
+							final Pair<Exit,Room> E2=findExit(A, R, choices, defined, dir, true);
+							if(E2!=null)
+							{
+								E=E2.first;
+								linkR = E2.second;
+							}
+							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
+								Log.debugOut("MUDPercolator","EXIT:NEW:"+((E==null)?"null":E.ID())+":DIR="+dirChar+":ROOM="+R.getStat("DISPLAY"));
+						}
+						else
+						if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
+							Log.debugOut("MUDPercolator","EXIT:OLD:"+E.ID()+":DIR="+dirChar+":ROOM="+R.getStat("DISPLAY"));
+					}
+					else
+					if(E == null)
+					{
+						final Pair<Exit,Room> E2=findExit(A, R, choices, defined, dir, false);
+						if(E2!=null)
+						{
+							E=E2.first;
+							linkR = E2.second;
+						}
+					}
+					R.setRawExit(dir, E);
+					if(linkR != null)
+					{
+						R.setRawDoor(dir, linkR);
+						if((!linkR.getArea().isRoom(linkR))
+						&&(CMLib.map().getRoom(linkR.roomID())==null))
+						{
+							linkR.setRawDoor(Directions.getOpDirectionCode(dir), R);
+							linkR.setRawExit(Directions.getOpDirectionCode(dir), E);
+							linkR.setRoomID(A.getNewRoomID(null,-1));
+							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
+								Log.debugOut("MUDPercolator","ROOMID: "+R.roomID()+"/"+R.displayText());
+							if(!A.isRoom(linkR))
+							{
+								linkR.setArea(A);
+								A.addProperRoom(linkR);
+							}
+						}
+					}
+				}
 			}
-			else
-			if((CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
-			&&defined.containsKey("ROOMLINK_"+CMLib.directions().getDirectionChar(dir).toUpperCase()))
-				Log.debugOut("MUDPercolator","EXIT:OLD:"+((E==null)?"null":E.ID())+":DIR="+CMLib.directions().getDirectionChar(dir).toUpperCase()+":ROOM="+R.getStat("DISPLAY"));
-			R.setRawExit(dir, E);
-			R.startItemRejuv();
 		}
+		catch(final PostProcessException pe)
+		{
+			throw new CMException("Unable to post process this object type: "+pe.getMessage(),pe);
+		}
+		R.startItemRejuv();
 		return R;
 	}
 
@@ -679,6 +741,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			{
 				try
 				{
+					stat.defined.put(POST_PROCESSING_FLAG, "TRUE");
 					stat.attempt();
 				}
 				catch(final PostProcessException pe)
@@ -730,14 +793,14 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final String tagName="AREA";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 			{
 				return null;
 			}
 			while(choices.size()>0)
 			{
-				final XMLLibrary.XMLTag valPiece = choices.get(CMLib.dice().roll(1,choices.size(),-1));
+				final XMLTag valPiece = choices.get(CMLib.dice().roll(1,choices.size(),-1));
 				choices.remove(valPiece);
 				if(valPiece.parms().containsKey("VALIDATE") && !testCondition(null,null,null,CMLib.xml().restoreAngleBrackets(valPiece.getParmValue("VALIDATE")),valPiece, defined))
 					continue;
@@ -841,6 +904,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		final List<LayoutNode> roomsToLayOut = layoutManager.generate(size,direction);
 		if((roomsToLayOut==null)||(roomsToLayOut.size()==0))
 			throw new CMException("Unable to fill area of size "+size+" off layout "+layoutManager.name());
+		defined.put("LAYOUT_NODES",new XVector<LayoutNode>(roomsToLayOut));
 		final Map<Integer,LayoutNode> mostRooms = new HashMap<Integer,LayoutNode>();
 		final LayoutNode magicRoomNode = roomsToLayOut.get(0);
 		final List<Integer> useExits = new XArrayList<Integer>(
@@ -1127,7 +1191,10 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		}
 
 		Map<String,Object> groupDefined = groupDefinitions.get(magicGroup);
+		final int preNum = A.properSize();
 		final Room magicRoom = processRoom(A,direction,piece,magicRoomNode,groupDefined);
+		if(!magicRoom.roomID().endsWith("#"+preNum))
+			Log.errOut("MudPercolator","Magic room id "+magicRoom.roomID()+" is not #"+preNum+", LM="+layoutManager.name());
 		if(produceExternalExits)
 			mostRooms.put(Integer.valueOf(opDirection), magicRoomNode);
 		for(final Map<String,Object> otherDefineds : groupDefinitions.values())
@@ -1255,6 +1322,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		if(layoutManager == null)
 			throw new CMException("Undefined Layout "+layoutType);
 		defined.put("AREA_LAYOUT",layoutManager.name());
+		defined.put("LAYOUT_MANAGER",layoutManager);
 		String size = findStringNow("size",piece,defined);
 		if(CMath.isMathExpression(size))
 			size=Integer.toString(CMath.parseIntExpression(size));
@@ -1306,16 +1374,17 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		final Exit[] exits=new Exit[Directions.NUM_DIRECTIONS()];
 		for(final Integer linkDir : node.links().keySet())
 		{
+			final String dirChar = CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase();
 			final LayoutNode linkNode = node.links().get(linkDir);
 			if(linkNode.room() != null)
 			{
 				final int opDir=Directions.getOpDirectionCode(linkDir.intValue());
 				exits[linkDir.intValue()]=linkNode.room().getExitInDir(opDir);
-				groupDefined.put("ROOMTITLE_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase(),linkNode.room().displayText(null));
+				groupDefined.put("ROOMTITLE_"+dirChar,linkNode.room().displayText(null));
 			}
-			groupDefined.put("NODETYPE_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase(),linkNode.type().name());
+			groupDefined.put("NODETYPE_"+dirChar,linkNode.type().name());
 			//else groupDefined.put("ROOMTITLE_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase(),"");
-			groupDefined.put("ROOMLINK_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase(),"true");
+			groupDefined.put("ROOMLINK_"+dirChar,"true");
 		}
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
 		{
@@ -1330,7 +1399,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			throw new CMException("Failure to generate room from "+piece.value());
 		R.setRoomID(A.getNewRoomID(null,-1));
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
-			Log.debugOut("MUDPercolator","ROOMID: "+R.roomID());
+			Log.debugOut("MUDPercolator","ROOMID: "+R.roomID()+"/"+R.displayText());
 		R.setArea(A);
 		A.addProperRoom(R);
 		node.setRoom(R);
@@ -1340,9 +1409,10 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			groupDefined.remove("ROOMTAG_"+key.toString().toUpperCase());
 		for(final Integer linkDir : node.links().keySet())
 		{
-			groupDefined.remove("NODETYPE_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase());
-			groupDefined.remove("ROOMLINK_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase());
-			groupDefined.remove("ROOMTITLE_"+CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase());
+			final String dirChar = CMLib.directions().getDirectionChar(linkDir.intValue()).toUpperCase();
+			groupDefined.remove("NODETYPE_"+dirChar);
+			groupDefined.remove("ROOMLINK_"+dirChar);
+			groupDefined.remove("ROOMTITLE_"+dirChar);
 		}
 		return R;
 	}
@@ -1359,7 +1429,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			final List<MOB> V = new Vector<MOB>();
 			final String tagName="MOB";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -1390,14 +1460,12 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final String tagName="ROOM";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
-			{
 				return null;
-			}
 			while(choices.size()>0)
 			{
-				final XMLLibrary.XMLTag valPiece = choices.get(CMLib.dice().roll(1,choices.size(),-1));
+				final XMLTag valPiece = choices.get(CMLib.dice().roll(1,choices.size(),-1));
 				choices.remove(valPiece);
 				if(valPiece.parms().containsKey("VALIDATE") && !testCondition(null,null,null,CMLib.xml().restoreAngleBrackets(valPiece.getParmValue("VALIDATE")),valPiece, defined))
 					continue;
@@ -1418,12 +1486,15 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 					if((!CMath.isInteger(size))||(CMath.s_int(size)<=0))
 						throw new CMException("Unable to build room layout of size "+size);
 					defined.put("ROOM_SIZE",size);
+					final int magicDir = Directions.getOpDirectionCode(directions);
+					rDefined.put("ROOMTAG_NODEGATEEXIT", CMLib.directions().getDirectionName(magicDir));
+					rDefined.put("ROOMTAG_NODEGATEEXIT"+magicDir, CMLib.directions().getDirectionName(magicDir));
 					R=layOutRooms(A, layoutManager, CMath.s_int(size), directions, valPiece, rDefined);
 				}
 				else
 				{
 					final Exit[] rExits=exits.clone();
-					R=buildRoom(valPiece,rDefined,rExits,directions);
+					R=buildRoom(A, valPiece,rDefined,rExits,directions);
 					for(int e=0;e<rExits.length;e++)
 						exits[e]=rExits[e];
 				}
@@ -1446,13 +1517,13 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		return null;
 	}
 
-	protected PairVector<Room,Exit[]> findRooms(final XMLTag piece, final Map<String,Object> defined, final Exit[] exits, final int direction) throws CMException
+	protected PairVector<Room,Exit[]> findRooms(final Area A, final XMLTag piece, final Map<String,Object> defined, final Exit[] exits, final int direction) throws CMException
 	{
 		try
 		{
 			final PairVector<Room,Exit[]> DV = new PairVector<Room,Exit[]>();
 			final String tagName="ROOM";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return DV;
 			for(int c=0;c<choices.size();c++)
@@ -1464,7 +1535,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 				final Exit[] theseExits=exits.clone();
 				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
 					Log.debugOut("MUDPercolator","Build Room: "+CMStrings.limit(CMStrings.deleteCRLFTAB(valPiece.value()),80)+"...");
-				final Room R=buildRoom(valPiece,defined,theseExits,direction);
+				final Room R=buildRoom(A,valPiece,defined,theseExits,direction);
 				DV.addElement(R,theseExits);
 			}
 			return DV;
@@ -1475,34 +1546,78 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		}
 	}
 
-	protected Exit findExit(final Modifiable M, final XMLTag piece, final Map<String,Object> defined) throws CMException
+	protected Pair<Exit,Room> findExit(final Area A, final Room R, final List<XMLTag> choices, final Map<String,Object> defined,
+									   final int dir, final boolean required) throws CMException
 	{
+		final String dirChar = CMLib.directions().getDirectionChar(dir);
+		defined.put("ROOMLINK_DIR",dirChar);
+		defined.put("ROOMLINK_REQUIRED",""+required);
 		try
 		{
-			final String tagName="EXIT";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(M,null,null,tagName, piece, defined,true);
-			if((choices==null)||(choices.size()==0))
-				return null;
-			final List<Exit> exitChoices = new Vector<Exit>();
+			final List<XMLTag> exitChoices = new ArrayList<XMLTag>(choices.size());
 			for(int c=0;c<choices.size();c++)
 			{
 				final XMLTag valPiece = choices.get(c);
-				if(valPiece.parms().containsKey("VALIDATE") && !testCondition(M,null,null,CMLib.xml().restoreAngleBrackets(valPiece.getParmValue("VALIDATE")),valPiece, defined))
+				if(valPiece.parms().containsKey("VALIDATE")
+				&& !testCondition(R,null,null,CMLib.xml().restoreAngleBrackets(valPiece.getParmValue("VALIDATE")),valPiece, defined))
 					continue;
-				defineReward(M,null,null,valPiece.getParmValue("DEFINE"),valPiece,null,defined,true);
-				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
-					Log.debugOut("MUDPercolator","Build Exit: "+CMStrings.limit(CMStrings.deleteCRLFTAB(valPiece.value()),80)+"...");
-				final Exit E=buildExit(valPiece,defined);
-				if(E!=null)
-					exitChoices.add(E);
+				final String forceDir = valPiece.parms().get("DIRECTION");
+				if((forceDir != null)&&(forceDir.length()>0))
+				{
+					if(!dirChar.equalsIgnoreCase(forceDir.substring(0,1)))
+						continue;
+				}
+				else
+				if(!required)
+					continue;
+				exitChoices.add(valPiece);
 			}
 			if(exitChoices.size()==0)
 				return null;
-			return exitChoices.get(CMLib.dice().roll(1,exitChoices.size(),-1));
+			final XMLTag chosenETag = exitChoices.get(CMLib.dice().roll(1,exitChoices.size(),-1));
+			defineReward(R,null,null,chosenETag.getParmValue("DEFINE"),chosenETag,null,defined,true);
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
+				Log.debugOut("MUDPercolator","Build Exit: "+CMStrings.limit(CMStrings.deleteCRLFTAB(chosenETag.value()),80)+"...");
+			final Exit E=buildExit(chosenETag,defined);
+			Room linkR = null;
+			if(!required)
+			{
+				final String roomLinkID =
+						this.findOptionalString(E, null, null, "ROOMLINK", chosenETag, defined, false);
+				if(roomLinkID != null)
+				{
+					final Room R2 = CMLib.map().getRoom(roomLinkID);
+					if(R2 == null)
+						throw new CMException("Unable to find room '"+roomLinkID+"' for exit "+dirChar+" on "+R.roomID());
+					linkR = R2;
+				}
+				else
+				{
+					final Exit[] exits=new Exit[Directions.NUM_DIRECTIONS()];
+					final Map<String,Object> otherDefined = new XHashtable<String,Object>(defined);
+					for(final Iterator<String> i=otherDefined.keySet().iterator();i.hasNext();)
+					{
+						final String key = i.next();
+						if(key.toUpperCase().startsWith("ROOM_")||(key.toUpperCase().startsWith("EXIT_")))
+							i.remove();
+					}
+					final Room nR = this.findRoom(A, chosenETag, otherDefined, exits, dir);
+					if(nR != null)
+						linkR = nR;
+					else
+						throw new CMException("Unable to link room for exit "+dirChar+" on "+R.roomID());
+				}
+			}
+			return new Pair<Exit,Room>(E,linkR);
 		}
 		catch(final PostProcessException pe)
 		{
 			throw new CMException("Unable to post process this object type: "+pe.getMessage(),pe);
+		}
+		finally
+		{
+			defined.remove("ROOMLINK_DIR");
+			defined.remove("ROOMLINK_REQUIRED");
 		}
 	}
 
@@ -1527,6 +1642,11 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		final List<Varidentifier> list=new XVector<Varidentifier>();
 		while((x>=0)&&(x<str.length()-1))
 		{
+			if((x>0)&&(str.charAt(x-1)=='\\'))
+			{
+				x=str.indexOf('$',x+1);
+				continue;
+			}
 			final Varidentifier var = new Varidentifier();
 			var.outerStart=x;
 			x++;
@@ -1665,9 +1785,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	{
 		final String[] statCodes = E.getStatCodes();
 		for (final String stat : statCodes)
-		{
 			fillOutStatCode(E,ignoreStats,defPrefix,stat,piece,defined, false);
-		}
 	}
 
 	protected void fillOutCopyStats(final Modifiable E, final Modifiable E2)
@@ -1889,7 +2007,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			@Override
 			public String attempt() throws CMException, PostProcessException
 			{
-				final List<XMLLibrary.XMLTag> choices = getAllChoices(mob,ignoreStats,"MOB_","FACTION", piece, this.defined, true);
+				final List<XMLTag> choices = getAllChoices(mob,ignoreStats,"MOB_","FACTION", piece, this.defined, true);
 				if((choices!=null)&&(choices.size()>0))
 				{
 					for(int c=0;c<choices.size();c++)
@@ -1910,7 +2028,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		fillOutStatCodes(M.baseState(),MOB_IGNORE_STATS,"MOB_",piece,defined);
 		M.recoverCharStats();
 		M.recoverPhyStats();
-		M.recoverMaxState();
+		M.resetToMaxState();
 
 		final List<Item> items = findItems(piece,defined);
 		for(int i=0;i<items.size();i++)
@@ -1929,6 +2047,38 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			A.setSavable(true);
 			M.addNonUninvokableEffect(A);
 		}
+		PostProcessAttempter(defined,new PostProcessAttempt()
+		{
+			final MOB M = mob;
+			@Override
+			public String attempt() throws CMException, PostProcessException
+			{
+				String power = findOptionalString(M,ignoreStats,"MOB_","MOB_POWERBONUS",piece,defined, false);
+				if((power==null)||(!CMath.isInteger(power)))
+					power = findOptionalString(M,ignoreStats,"MOB_","POWERBONUS",piece,defined, false);
+				if((power!=null)&&(CMath.isInteger(power))&&(M.fetchEffect("Prop_Adjuster")==null))
+				{
+					final MOB compM1 = CMLib.leveler().fillOutMOB(null,M.basePhyStats().level());
+					final MOB compM2 = CMLib.leveler().fillOutMOB(null,M.basePhyStats().level()+CMath.s_int(power));
+					M.basePhyStats().setSpeed(M.basePhyStats().speed()+(compM2.basePhyStats().speed()-compM1.basePhyStats().speed()));
+					M.basePhyStats().setArmor(M.basePhyStats().armor()+(compM2.basePhyStats().armor()-compM1.basePhyStats().armor()));
+					M.basePhyStats().setDamage(M.basePhyStats().damage()+(compM2.basePhyStats().damage()-compM1.basePhyStats().damage()));
+					M.basePhyStats().setAttackAdjustment(M.basePhyStats().attackAdjustment()+(compM2.basePhyStats().attackAdjustment()-compM1.basePhyStats().attackAdjustment()));
+					final Ability A = CMClass.getAbility("Prop_Adjuster");
+					final StringBuilder parms = new StringBuilder("");
+					parms.append("hp+"+ (compM2.baseState().getHitPoints()-compM1.baseState().getHitPoints())).append(" ");
+					parms.append("man+"+ (compM2.baseState().getMana()-compM1.baseState().getMana())).append(" ");
+					parms.append("mov+"+ (compM2.baseState().getMovement()-compM1.baseState().getMovement())).append(" ");
+					A.setMiscText(parms.toString());
+					M.addNonUninvokableEffect(A);
+					compM1.destroy();
+					compM2.destroy();
+					M.recoverPhyStats();
+					M.resetToMaxState();
+				}
+				return "";
+			}
+		});
 		final List<Behavior> bV= findBehaviors(M,piece,defined);
 		for(int i=0;i<bV.size();i++)
 		{
@@ -1971,7 +2121,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			final List<Exit> V = new Vector<Exit>();
 			final String tagName="EXIT";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2036,7 +2186,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final List<Triad<Environmental,Integer,Long>> V = new Vector<Triad<Environmental,Integer,Long>>();
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,"SHOPINVENTORY", piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,null,"SHOPINVENTORY", piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2143,7 +2293,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			final List<Item> V = new Vector<Item>();
 			final String tagName="ITEM";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2184,7 +2334,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			final List<Item> V = new Vector<Item>();
 			final String tagName="CONTENT";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(null,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2283,7 +2433,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	protected List<ItemCraftor.CraftedItem> craftAllOfThisRecipe(final ItemCraftor skill, final int material, final Map<String,Object> defined)
 	{
 		List<ItemCraftor.CraftedItem> skillContents;
-		if(CMSecurity.isDisabled(CMSecurity.DisFlag.ITEMGENCACHE))
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.ITEMGENCACHE)||CMProps.getBoolVar(Bool.GENERATEDITEMSNOCACHE))
 			skillContents=(List<ItemCraftor.CraftedItem>)defined.get("____COFFEEMUD_"+skill.ID()+"_"+material+"_true");
 		else
 			skillContents=(List<ItemCraftor.CraftedItem>)Resources.getResource("SYSTEM_ITEMGEN_"+skill.ID()+"_"+material+"_true");
@@ -2295,7 +2445,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 				skillContents=skill.craftAllItemSets(true);
 			if(skillContents==null)
 				return null;
-			if(CMSecurity.isDisabled(CMSecurity.DisFlag.ITEMGENCACHE))
+			if(CMSecurity.isDisabled(CMSecurity.DisFlag.ITEMGENCACHE)||CMProps.getBoolVar(Bool.GENERATEDITEMSNOCACHE))
 				defined.put("____COFFEEMUD_"+skill.ID()+"_"+material+"_true",skillContents);
 			else
 				Resources.submitResource("SYSTEM_ITEMGEN_"+skill.ID()+"_"+material+"_true", skillContents);
@@ -2322,7 +2472,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		return false;
 	}
 
-	protected List<Item> buildItem(final XMLTag piece, final Map<String,Object> defined) throws CMException
+	protected List<Item> buildItem(final XMLTag piece, final Map<String,Object> defined) throws CMException, PostProcessException
 	{
 		final SHashtable<String,Object> preContentDefined = new SHashtable<String,Object>(defined);
 		final String classID = findStringNow("class",piece,defined);
@@ -2359,12 +2509,8 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if(craftorPrototypes == null)
 			{
 				craftorPrototypes=new Vector<ItemCraftor>();
-				for(final Enumeration<Ability> e=CMClass.abilities();e.hasMoreElements();)
-				{
-					final Ability A=e.nextElement();
-					if(A instanceof ItemCraftor)
-						craftorPrototypes.add((ItemCraftor)A);
-				}
+				for(final Enumeration<ItemCraftor> e=CMClass.craftorAbilities();e.hasMoreElements();)
+					craftorPrototypes.add(e.nextElement());
 				defined.put("____SYSTEM_FILTERED_ITEM_CRAFTORS", craftorPrototypes);
 			}
 			final List<ItemCraftor> craftors = new ArrayList<ItemCraftor>(craftorPrototypes.size());
@@ -2655,12 +2801,10 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			final Item I=contents.get(it);
 			fillOutStatCodes(I,ignoreStats,"ITEM_",piece,defined);
 			I.recoverPhyStats();
-			CMLib.itemBuilder().balanceItemByLevel(I);
 			I.recoverPhyStats();
 			fillOutStatCodes(I,ignoreStats,"ITEM_",piece,defined);
 			fillOutStatCodes(I.basePhyStats(),ITEM_IGNORE_STATS,"ITEM_",piece,defined);
 			I.recoverPhyStats();
-
 			if(I instanceof Container)
 			{
 				if((definedCopy == null)||(definedCopy.isDirty()))
@@ -2682,6 +2826,26 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 					I.addNonUninvokableEffect(A);
 				}
 			}
+			PostProcessAttempter(defined,new PostProcessAttempt()
+			{
+				@Override
+				public String attempt() throws CMException, PostProcessException
+				{
+					String power = findOptionalString(I,ignoreStats,"ITEM_","ITEM_POWERBONUS",piece,defined, false);
+					if((power==null)||(!CMath.isInteger(power)))
+						power = findOptionalString(I,ignoreStats,"ITEM_","POWERBONUS",piece,defined, false);
+					if((power!=null)&&(CMath.isInteger(power))&&(I.fetchEffect("Prop_Adjuster")==null))
+					{
+						final int bonus=CMath.s_int(power);
+						I.basePhyStats().setLevel(I.basePhyStats().level()+bonus);
+						I.phyStats().setLevel(I.basePhyStats().level()+bonus);
+						CMLib.itemBuilder().balanceItemByLevel(I);
+						I.basePhyStats().setLevel(I.basePhyStats().level()-bonus);
+						I.recoverPhyStats();
+					}
+					return "";
+				}
+			});
 			final List<Behavior> V = findBehaviors(I,piece,defined);
 			for(int i=0;i<V.size();i++)
 			{
@@ -2713,7 +2877,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final List<Ability> V = new Vector<Ability>();
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2744,7 +2908,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			final List<Behavior> V = new Vector<Behavior>();
 			final String tagName="BEHAVIOR";
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2770,7 +2934,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 	{
 		final List<Race> V = new Vector<Race>();
 		final String tagName="RACE";
-		final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
+		final List<XMLTag> choices = getAllChoices(E,null,null,tagName, piece, defined,true);
 		if((choices==null)||(choices.size()==0))
 			return V;
 		for(int c=0;c<choices.size();c++)
@@ -2838,7 +3002,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final List<AbilityMapping> V = new Vector<AbilityMapping>();
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,prefix,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,prefix,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -2897,7 +3061,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		try
 		{
 			final List<Item> V = new Vector<Item>();
-			final List<XMLLibrary.XMLTag> choices = getAllChoices(E,null,prefix,tagName, piece, defined,true);
+			final List<XMLTag> choices = getAllChoices(E,null,prefix,tagName, piece, defined,true);
 			if((choices==null)||(choices.size()==0))
 				return V;
 			for(int c=0;c<choices.size();c++)
@@ -3236,77 +3400,145 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		return value;
 	}
 
-	protected String findString(final Modifiable E, final List<String> ignoreStats, final String defPrefix, String tagName, XMLTag piece, final Map<String,Object> defined) throws CMException,PostProcessException
+	protected String processLLMTag(final XMLTag valPiece, String value, final Modifiable E, final String tagName, final Map<String,Object> defined)
+		throws CMException, PostProcessException
 	{
-		tagName=tagName.toUpperCase().trim();
-
-		if(tagName.startsWith("SYSTEM_RANDOM_NAME:"))
+		final String llm = valPiece.getParmValue("LLM");
+		if((llm != null) && (llm.length()>1) 
+		&& ("tTcC".indexOf(llm.charAt(0))>=0) 
+		&& (value.trim().length()>0)
+		&& (CMLib.protocol().isLLMInstalled(LLM_CATEGORIES[0])))
 		{
-			final String[] split=tagName.substring(19).split("-");
-			if((split.length==2)&&(CMath.isInteger(split[0]))&&(CMath.isInteger(split[1])))
-				return CMLib.login().generateRandomName(CMath.s_int(split[0]), CMath.s_int(split[1]));
-			throw new CMException("Bad random name range in '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
-		}
-		else
-		if(tagName.equals("ROOM_AREAGATE"))
-		{
-			if(E instanceof Environmental)
+			final boolean concurrent = "cC".indexOf(llm.charAt(0))>=0;
+			if(concurrent)
 			{
-				final Room R=CMLib.map().roomLocation((Environmental)E);
-				if(R!=null)
+				String hexString = "FUTURE_" + String.format("%08X", Integer.valueOf(E.hashCode()^tagName.hashCode()));
+				if(defined.containsKey(hexString))
 				{
-					boolean foundOne=false;
-					for(int d=0;d<Directions.NUM_DIRECTIONS();d++)
+					try
 					{
-						final Room R2=R.getRoomInDir(d);
-						foundOne=(R2!=null) || foundOne;
-						if((R2!=null) && (R2.roomID().length()>0) && (R.getArea()!=R2.getArea()))
-							return CMLib.directions().getDirectionName(d);
+						@SuppressWarnings("unchecked")
+						final Future<String> future = (Future<String>)defined.get(hexString);
+						value = future.get();
+						return value;
 					}
-					if(!foundOne)
-						throw new PostProcessException("No exits at all on on object "+R.roomID()+" in variable '"+tagName+"'");
+					catch(final Exception e)
+					{
+						throw new CMException("Ended because of failed LLM access.",e);
+					}
+				}
+				else
+				if(!defined.containsKey(POST_PROCESSING_FLAG))
+				{
+					final ProtocolLibrary.LLMSession session = CMLib.protocol().createLLMSession(LLM_CATEGORIES, null,Integer.valueOf(1));
+					final String[] answer = new String[] {""};
+					final Future<String> chatFutureResponse = new Future<String>()
+					{
+						private final ProtocolLibrary.LLMSession chatSession = session;
+						private boolean cancelled = false; 
+						private final String[] result = answer;
+						private volatile long startTime = System.currentTimeMillis();
+
+						@Override
+						public boolean cancel(boolean mayInterruptIfRunning)
+						{
+							cancelled = true;
+							return true;
+						}
+
+						@Override
+						public boolean isCancelled()
+						{
+							return cancelled;
+						}
+
+						@Override
+						public boolean isDone()
+						{
+							return cancelled || !chatSession.isChatting();
+						}
+
+						@Override
+						public String get() throws InterruptedException, ExecutionException
+						{
+							try
+							{
+								return get(chatSession.getTimeoutSeconds()+5, TimeUnit.SECONDS);
+							}
+							catch (TimeoutException e)
+							{
+								Log.debugOut(e.getMessage());
+								return "";
+							}
+						}
+
+						@Override
+						public String get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException
+						{
+							startTime = System.currentTimeMillis();
+							long nanosTimeout = unit.toNanos(timeout);
+							while (!isDone()) 
+							{
+								if (Thread.interrupted())
+									throw new InterruptedException("Task interrupted");
+								long remainingNanos = nanosTimeout - TimeUnit.MILLISECONDS.toNanos(System.currentTimeMillis() - startTime);
+								if (remainingNanos <= 0)
+									throw new TimeoutException("Timed out waiting for result");
+								CMLib.s_sleep(10);
+								if (cancelled)
+									throw new InterruptedException("Task was cancelled");
+							}
+							return result[0];
+						}
+					};
+					final String finalPrompt = value;
+					CMLib.threads().executeRunnable(new Runnable() 
+					{
+						final LLMSession sess = session;
+						final String prompt = finalPrompt;
+						final String[] ans = answer;
+						@Override
+						public void run()
+						{
+							try
+							{
+								ans[0] = sess.chat(prompt);
+							}
+							catch(final Exception e)
+							{
+							}
+						}
+						
+					});
+					defined.put(hexString, chatFutureResponse);
+					throw new PostProcessException("Concurrent LLM processing for "+tagName+" on "+E+" scheduled.");
 				}
 			}
-			return "";
+			final ProtocolLibrary.LLMSession session = CMLib.protocol().createLLMSession(LLM_CATEGORIES, null,Integer.valueOf(1));
+			try
+			{
+				value = session.chat(value);
+			}
+			catch(final Exception e)
+			{
+				throw new CMException("Ended because of failed LLM access.",e);
+			}
 		}
-		if(defPrefix != null)
-		{
-			final Object asPreviouslyDefined = defined.get((defPrefix+tagName).toUpperCase());
-			if(asPreviouslyDefined instanceof String)
-				return strFilter(E,ignoreStats,defPrefix,(String)asPreviouslyDefined,piece, defined);
-		}
-
-		final String asParm = piece.getParmValue(tagName);
-		if(asParm != null)
-			return strFilter(E,ignoreStats,defPrefix,asParm,piece, defined);
-
-		final Object asDefined = defined.get(tagName);
-		if(asDefined instanceof String)
-			return (String)asDefined;
-
-		final String contentload = piece.getParmValue("CONTENT_LOAD");
-		if((contentload!=null)
-		&&(contentload.length()>0))
-		{
-			final CMFile file = new CMFile(contentload,null,CMFile.FLAG_LOGERRORS|CMFile.FLAG_FORCEALLOW);
-			if(file.exists() && file.canRead())
-				return strFilter(E, ignoreStats, defPrefix,file.text().toString(), piece, defined);
-			else
-				throw new CMException("Bad content_load filename in '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
-		}
-
-		XMLTag processDefined=null;
-		if(asDefined instanceof XMLTag)
-		{
-			piece=(XMLTag)asDefined;
-			processDefined=piece;
-			tagName=piece.tag();
-		}
-		final List<XMLLibrary.XMLTag> choices = getAllChoices(E,ignoreStats,defPrefix,tagName, piece, defined,true);
+		return value;
+	}
+	
+	protected PairList<XMLTag,String> findStrings(final boolean optional, final Modifiable E, final List<String> ignoreStats, final String defPrefix,
+												  String tagName, final XMLTag piece, final Map<String,Object> defined, final XMLTag processDefined) throws CMException,PostProcessException
+	{
+		tagName=tagName.toUpperCase().trim();
+		final PairList<XMLTag, String> found = new PairVector<XMLTag, String>();
+		final List<XMLTag> choices = getAllChoices(E, ignoreStats, defPrefix, tagName, piece, defined, true);
 		if((choices==null)||(choices.size()==0))
-			throw new CMDataException("Unable to find tag '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
-		StringBuffer finalValue = new StringBuffer("");
-
+		{
+			if(!optional)
+				throw new CMDataException("Unable to find tag '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
+			return found;
+		}
 		for(int c=0;c<choices.size();c++)
 		{
 			final XMLTag valPiece = choices.get(c);
@@ -3330,32 +3562,131 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 					throw new CMException("Ended because of a stack overflow.  See the log.");
 				}
 			}
-
+			value = this.processLLMTag(valPiece, value, E, tagName, defined); 
 			if(processDefined!=valPiece)
 				defineReward(E,ignoreStats,defPrefix,valPiece.getParmValue("DEFINE"),valPiece,value,defined,true);
+			found.add(valPiece, value);
+		}
+		return found;
+	}
 
-			String action = valPiece.getParmValue("ACTION");
-			if(action==null)
+	protected String findString(final Modifiable E, final List<String> ignoreStats, final String defPrefix, String tagName,
+								XMLTag piece, final Map<String,Object> defined) throws CMException,PostProcessException
+	{
+		tagName=tagName.toUpperCase().trim();
+
+		switch(tagName.charAt(0))
+		{
+		case 'S':
+			if(tagName.startsWith("SYSTEM_RANDOM_NAME:"))
+			{
+				final String[] split=tagName.substring(19).split("-");
+				if((split.length==2)&&(CMath.isInteger(split[0]))&&(CMath.isInteger(split[1])))
+					return CMLib.login().generateRandomName(CMath.s_int(split[0]), CMath.s_int(split[1]));
+				throw new CMException("Bad random name range in '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
+			}
+			break;
+		case 'R':
+			if(tagName.equals("ROOM_AREAGATE"))
+			{
+				if(E instanceof Environmental)
+				{
+					final Room R=CMLib.map().roomLocation((Environmental)E);
+					if(R!=null)
+					{
+						boolean foundOne=false;
+						for(int d=0;d<Directions.NUM_DIRECTIONS();d++)
+						{
+							final Room R2=R.getRoomInDir(d);
+							foundOne=(R2!=null) || foundOne;
+							if((R2!=null) && (R2.roomID().length()>0) && (R.getArea()!=R2.getArea()))
+								return CMLib.directions().getDirectionName(d);
+						}
+						if(!foundOne)
+							throw new PostProcessException("No exits at all on on object "+R.roomID()+" in variable '"+tagName+"'");
+					}
+				}
+				return "";
+			}
+			break;
+		default:
+			break;
+		}
+		if(defPrefix != null)
+		{
+			final Object asPreviouslyDefined = defined.get(defPrefix.toUpperCase()+tagName);
+			if(asPreviouslyDefined instanceof String)
+				return CMStrings.replaceAll(strFilter(E,ignoreStats,defPrefix,(String)asPreviouslyDefined,piece, defined),"\\$","$");
+		}
+
+		final String asParm = piece.getParmValue(tagName);
+		if(asParm != null)
+			return CMStrings.replaceAll(strFilter(E,ignoreStats,defPrefix,asParm,piece, defined),"\\$","$");
+
+		final Object asDefined = defined.get(tagName);
+		if(asDefined instanceof String)
+			return (String)asDefined;
+
+		final String contentload = piece.getParmValue("CONTENT_LOAD");
+		if((contentload!=null)
+		&&(contentload.length()>0))
+		{
+			final CMFile file = new CMFile(contentload,null,CMFile.FLAG_LOGERRORS|CMFile.FLAG_FORCEALLOW);
+			if(file.exists() && file.canRead())
+				return CMStrings.replaceAll(strFilter(E, ignoreStats, defPrefix,file.text().toString(), piece, defined),"\\$","$");
+			else
+				throw new CMException("Bad content_load filename in '"+tagName+"' on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
+		}
+
+		XMLTag processDefined=null;
+		if(asDefined instanceof XMLTag)
+		{
+			piece=(XMLTag)asDefined;
+			processDefined=piece;
+			tagName=piece.tag();
+		}
+		StringBuffer finalValue = new StringBuffer("");
+		for(final Pair<XMLTag,String> valPair :
+			this.findStrings(false, E, ignoreStats, defPrefix, tagName, piece, defined, processDefined))
+		{
+			final XMLTag valPiece = valPair.first;
+			final String value = valPair.second;
+
+			final String action = valPiece.getParmValue("ACTION");
+			if((action==null) || (action.length()==0))
 				finalValue.append(" ").append(value);
 			else
+			switch(action.charAt(0))
 			{
-				action=action.toUpperCase().trim();
-				if((action.length()==0)||(action.equals("APPEND")))
-					finalValue.append(" ").append(value);
-				else
-				if(action.equals("REPLACE"))
+			case 'a': case 'A':
+				if(action.equalsIgnoreCase("APPEND"))
+				{
+					finalValue.append(" ").append(value); //append
+					break;
+				}
+				//$FALL-THROUGH$
+			case 'r': case 'R': // replace
+				if(action.equalsIgnoreCase("REPLACE"))
+				{
 					finalValue = new StringBuffer(value);
-				else
-				if(action.equals("PREPEND"))
+					break;
+				}
+				//$FALL-THROUGH$
+			case 'p': case 'P':
+				if(action.equalsIgnoreCase("PREPEND"))
+				{
 					finalValue.insert(0,' ').insert(0,value);
-				else
-					throw new CMException("Unknown action '"+action+" on subPiece "+valPiece.tag()+" on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
+					break;
+				}
+				//$FALL-THROUGH$
+			default:
+				throw new CMException("Unknown action '"+action+" on subPiece "+valPiece.tag()+" on piece '"+piece.tag()+"', Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
 			}
 		}
 		final String finalFinalValue=finalValue.toString().trim();
 		if(processDefined!=null)
 			defineReward(E,ignoreStats,defPrefix,piece.getParmValue("DEFINE"),processDefined,finalFinalValue,defined,true);
-		return finalFinalValue;
+		return CMStrings.deEscape(finalFinalValue,"$\\");
 	}
 
 	@Override
@@ -3403,12 +3734,12 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		}
 		if(asDefined == null)
 			processDefined=piece;
-		final List<XMLLibrary.XMLTag> choices =new ArrayList<XMLLibrary.XMLTag>();
+		final List<XMLTag> choices =new ArrayList<XMLTag>();
 
 		// so, this looks at sub-tags JUST to see what type they are.  If they are something interesting,
 		// then choices are grabbed, on THIS xml piece, with that tag id.
 		final Set<String> done=new HashSet<String>();
-		for(final XMLLibrary.XMLTag subTag : piece.contents())
+		for(final XMLTag subTag : piece.contents())
 		{
 			if(done.contains(subTag.tag()))
 				continue;
@@ -3591,7 +3922,9 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		else
 		if(piece.tag().equalsIgnoreCase(tagName))
 		{
-			if((piece.parms().containsKey("LAYOUT")) && (piece.tag().equalsIgnoreCase("ROOM")) && (!defined.containsKey("ROOM_LAYOUT")))
+			if((piece.parms().containsKey("LAYOUT"))
+			&& (piece.tag().equalsIgnoreCase("ROOM"))
+			&& (!defined.containsKey("ROOM_LAYOUT")))
 				return new XVector<XMLTag>(processLikeParm(tagName,piece,defined));
 
 			boolean container=false;
@@ -3632,11 +3965,13 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 
 	protected boolean testCondition(final Modifiable E, final List<String> ignoreStats, final String defPrefix, final String condition, final XMLTag piece, final Map<String,Object> defined) throws PostProcessException
 	{
+		if(CMath.s_bool(piece.getParmValue("LLM"))&&(!CMLib.protocol().isLLMInstalled(ProtocolLibrary.LLMCat.PERCOLATOR.name())))
+			return false;
+		if((condition == null)||(condition.length()==0))
+			return true;
 		final Map<String,Object> fixed=new HashMap<String,Object>();
 		try
 		{
-			if(condition == null)
-				return true;
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.MUDPERCOLATOR))
 				Log.debugOut("MudPercolator","START-TEST "+piece.tag()+": "+condition);
 			final List<Varidentifier> ids=parseVariables(condition);
@@ -3873,7 +4208,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		if(selection == null)
 			return choices;
 		selection=selection.toUpperCase().trim();
-		List<XMLLibrary.XMLTag> selectedChoicesV=null;
+		List<XMLTag> selectedChoicesV=null;
 		if(selection.equals("NONE"))
 			selectedChoicesV= new Vector<XMLTag>();
 		else
@@ -3935,7 +4270,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if((num<0)||(num>choices.size()))
 				throw new CMException("Can't pick "+num+" of "+choices.size()+" on piece '"+piece.tag()+"', Tag: "+tagName+", Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
 			selectedChoicesV=new Vector<XMLTag>();
-			final List<XMLLibrary.XMLTag> cV=new XArrayList<XMLLibrary.XMLTag>(choices);
+			final List<XMLTag> cV=new XArrayList<XMLTag>(choices);
 			final List<Integer> wV=new XArrayList<Integer>(choices.size(),true);
 			for(int c=0;c<cV.size();c++)
 			{
@@ -4002,7 +4337,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if((num<0)||(num>choices.size()))
 				throw new CMException("Can't pick last "+num+" of "+choices.size()+" on piece '"+piece.tag()+"', Tag: "+tagName+", Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
 			selectedChoicesV=new Vector<XMLTag>();
-			final List<XMLLibrary.XMLTag> cV=new XArrayList<XMLLibrary.XMLTag>(choices);
+			final List<XMLTag> cV=new XArrayList<XMLTag>(choices);
 			for(int v=0;v<num;v++)
 			{
 				final int x=CMLib.dice().roll(1,cV.size(),-1);
@@ -4017,7 +4352,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if(num<0)
 				throw new CMException("Can't pick last "+num+" of "+choices.size()+" on piece '"+piece.tag()+"', Tag: "+tagName+", Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
 			selectedChoicesV=new Vector<XMLTag>();
-			final List<XMLLibrary.XMLTag> cV=new XArrayList<XMLLibrary.XMLTag>(choices);
+			final List<XMLTag> cV=new XArrayList<XMLTag>(choices);
 			for(int v=0;v<num;v++)
 			{
 				final int x=CMLib.dice().roll(1,cV.size(),-1);
@@ -4031,7 +4366,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if((num<0)||(num>choices.size()))
 				throw new CMException("Can't pick any "+num+" of "+choices.size()+" on piece '"+piece.tag()+"', Tag: "+tagName+", Data: "+CMParms.toKeyValueSlashListString(piece.parms())+":"+CMStrings.limit(piece.value(),100));
 			selectedChoicesV=new Vector<XMLTag>();
-			final List<XMLLibrary.XMLTag> cV=new XArrayList<XMLLibrary.XMLTag>(choices);
+			final List<XMLTag> cV=new XArrayList<XMLTag>(choices);
 			for(int v=0;v<num;v++)
 			{
 				final int x=CMLib.dice().roll(1,cV.size(),-1);
@@ -5151,11 +5486,11 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		if(str.startsWith("<AREAS>"))
 		{
 			final List<Area> areaList=new LinkedList<Area>();
-			final List<List<XMLLibrary.XMLTag>> areas=new ArrayList<List<XMLLibrary.XMLTag>>();
+			final List<List<XMLTag>> areas=new ArrayList<List<XMLTag>>();
 			String err=CMLib.coffeeMaker().fillAreasVectorFromXML(str,areas,null,null);
 			if((err!=null)&&(err.length()>0))
 				throw new MQLException("CMFile "+F.getAbsolutePath()+" failed area parsing '"+err+"' in "+mql);
-			for(final List<XMLLibrary.XMLTag> area : areas)
+			for(final List<XMLTag> area : areas)
 				err=CMLib.coffeeMaker().unpackAreaFromXML(area, null, null, true, false);
 			for(final Area A : areaList)
 			{
@@ -5171,8 +5506,8 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			final List<Room> roomList=new LinkedList<Room>();
 			final Area dumbArea=CMClass.getAreaType("StdArea");
 			CMLib.flags().setSavable(dumbArea, false);
-			final List<XMLLibrary.XMLTag> tags=CMLib.xml().parseAllXML(str);
-			final String err=CMLib.coffeeMaker().unpackRoomFromXML(dumbArea, tags, true, false);
+			final List<XMLTag> tags=CMLib.xml().parseAllXML(str);
+			final String err=CMLib.coffeeMaker().unpackRoomFromXML(dumbArea, tags, true, false, false);
 			if((err!=null)&&(err.length()>0)||(!dumbArea.getProperMap().hasMoreElements()))
 				throw new MQLException("CMFile "+F.getAbsolutePath()+" failed room parsing '"+err+"' in "+mql);
 			roomList.add(dumbArea.getProperMap().nextElement());
@@ -5229,13 +5564,24 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			from.addAll(doMQLSelectObjs(E, ignoreStats, defPrefix, fromClause[0], piece, defined));
 			return from;
 		}
-		for(final String f : fromClause)
+
+		for(int fi=0;fi<fromClause.length;fi++)
 		{
+			final String f=fromClause[fi];
 			final MQLSpecialFromSet set=(MQLSpecialFromSet)CMath.s_valueOf(MQLSpecialFromSet.class, f);
 			if(set != null)
 			{
 				switch(set)
 				{
+				case TAGGED:
+					if(fi<fromClause.length-1)
+					{
+						from.addAll(new XArrayList<Taggable>(CMLib.map().getTaggedObjects(fromClause[fi + 1])));
+						fi++;
+					}
+					else
+						throw new MQLException("Missing tag value after TAGGED in " + mql);
+					break;
 				case AREA:
 					if(from.size()==0)
 					{
@@ -5478,6 +5824,41 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 						}
 					}
 					break;
+				case GROUP:
+				{
+					if(from.size()==0)
+					{
+						final Environmental oE=(E instanceof MOB) ? (Environmental)E : null;
+						if(oE==null)
+							throw new MQLException("Unknown sub-from "+f+" on "+(""+E)+" in "+mql);
+						else
+						if(!from.contains(oE))
+							from.add(oE);
+					}
+					if((from.size()==0)||(!(from.get(0) instanceof MOB)))
+						throw new MQLException("Invalid sub-from "+f+" on "+(""+from.get(0))+" in "+mql);
+					final List<Object> old = new ArrayList<Object>(from.size());
+					old.addAll(from);
+					from.clear();
+					final Set<MOB> done = new HashSet<MOB>();
+					final Set<MOB> grp = new HashSet<MOB>();
+					for(final Object o : old)
+					{
+						if((!(o instanceof MOB))||(done.contains(o)))
+							continue;
+						final MOB M = (MOB)o;
+						done.add(M);
+						from.add(M);
+						grp.clear();
+						for(final MOB M2 : M.getGroupMembers(grp))
+							if(!done.contains(M2))
+							{
+								done.add(M2);
+								from.add(M2);
+							}
+					}
+					break;
+				}
 				case MOB:
 					if(from.size()==0)
 					{
@@ -6596,7 +6977,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if(e instanceof MQLException)
 				throw (MQLException)e;
 			else
-				throw new MQLException("MQL failure on $"+strpath,e);
+				throw new MQLException("MQL failure on $"+CMParms.combine(Arrays.asList(strpath),0),e);
 		}
 		return finalO;
 	}
@@ -6804,7 +7185,8 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 				final List lrhso=(List)rhso;
 				for(final Object o2 : lrhso)
 				{
-					if(doMQLComparison(lhso, MQLClause.WhereComparator.EQ, o2, allFrom, from,E,ignoreStats,defPrefix,piece,defined))
+					final Object o3 = (o2 instanceof Environmental)?((Environmental)o2).ID():o2;
+					if(doMQLComparison(lhso, MQLClause.WhereComparator.EQ, o3, allFrom, from,E,ignoreStats,defPrefix,piece,defined))
 						return comp==(MQLClause.WhereComparator.IN);
 				}
 				return comp==(MQLClause.WhereComparator.NOTIN);
@@ -6838,6 +7220,21 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		case LIKE:
 			if(!(rhso instanceof String))
 				throw new MQLException("Nothing can ever be LIKE '"+rhstr+"'");
+			if(lhso instanceof String)
+			{
+				final String str=(String)lhso;
+				final String mask=(String)rhso;
+				if(mask.startsWith("%"))
+				{
+					if(mask.endsWith("%"))
+						return str.toLowerCase().indexOf(mask.toLowerCase().substring(1,mask.length()-1))>=0;
+					else
+						return (str.toLowerCase().endsWith(mask.toLowerCase().substring(1)));
+				}
+				else
+				if(mask.endsWith("%"))
+					return (str.toLowerCase().startsWith(mask.toLowerCase().substring(0,mask.length()-1)));
+			}
 			if(lhso instanceof Environmental)
 			{
 				return CMLib.masking().maskCheck(rhstr, (Environmental)lhso, true)
@@ -7536,6 +7933,9 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 			if(V.var.length()==0)
 				continue;
 			else
+			if(V.var.equals("$"))
+				val="$";
+			else
 				val = defined.get(V.var.toUpperCase().trim());
 			if(val instanceof XMLTag)
 			{
@@ -7630,7 +8030,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		boolean changeMade=false;
 		try
 		{
-			room.toggleMobility(false);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMSYNC);
 			CMLib.threads().suspendResumeRecurse(room, false, true);
 			if(CMLib.law().getLandTitle(room)!=null)
 				return false;
@@ -7715,7 +8115,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 						for(final Iterator<CoffeeShop.ShelfProduct> i=SK.getShop().getStoreShelves();i.hasNext();)
 						{
 							final CoffeeShop.ShelfProduct P=i.next();
-							final Environmental E2=P.product;
+							final Environmental E2=P.product();
 							if((E2 instanceof Item)||(E2 instanceof MOB))
 							{
 								final Physical P2=(Physical)E2;
@@ -7766,7 +8166,7 @@ public class MUDPercolator extends StdLibrary implements AreaGenerationLibrary
 		{
 			room.recoverRoomStats();
 			CMLib.threads().suspendResumeRecurse(room, false, false);
-			room.toggleMobility(true);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()&~PhyStats.SENSE_ROOMSYNC);
 			room.recoverRoomStats();
 		}
 		return changeMade;

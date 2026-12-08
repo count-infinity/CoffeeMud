@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -126,6 +126,16 @@ public class IndoorUnderWater extends StdRoom implements Drink
 	{
 		return Integer.MAX_VALUE - 1000;
 	}
+
+	@Override
+	public String liquidTypeName()
+	{
+		return RawMaterial.CODES.NAME(liquidType()).toLowerCase();
+	}
+
+	@Override
+	public void setLiquidTypeName(final String name)
+	{}
 
 	@Override
 	public int liquidType()

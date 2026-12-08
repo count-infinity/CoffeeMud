@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -109,8 +109,7 @@ public class Chant_SummonAnimal extends Chant
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
 		super.executeMsg(myHost,msg);
-		if((affected!=null)
-		&&(affected instanceof MOB)
+		if((affected instanceof MOB)
 		&&(msg.amISource((MOB)affected)
 			||msg.amISource(((MOB)affected).amFollowing())
 			||(msg.source()==invoker()))
@@ -241,6 +240,12 @@ public class Chant_SummonAnimal extends Chant
 		"Tarantula", "Walrus", "Worm"
 	};
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([MOB_ID(prompt=MOB ID/colh=MOB)])/([RACE_ID(prompt=Race/colh=Race)]))";
+	}
+
 	protected static MOB determineMonster(final MOB caster, int level, String text)
 	{
 		MOB newMOB=null;
@@ -288,6 +293,7 @@ public class Chant_SummonAnimal extends Chant
 		genM.setLocation(caster.location());
 		genM.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		CMLib.leveler().fillOutMOB(genM,genM.basePhyStats().level());
 		genM.setMoney(0);
 		genM.setMoneyVariation(0);

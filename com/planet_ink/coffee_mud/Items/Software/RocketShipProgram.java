@@ -30,7 +30,7 @@ import java.util.*;
 import javax.xml.transform.Source;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -100,6 +100,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 		||uword.equals("STOP")
 		||uword.equals("LAND")
 		||uword.equals("LAUNCH")
+		||uword.equals("ORBIT")
 		||uword.equals("ACTIVATE")
 		||uword.equals("DEACTIVATE")
 		||uword.equals("TARGET")
@@ -149,10 +150,15 @@ public class RocketShipProgram extends ShipTacticalProgram
 				if(orb instanceof Area)
 				{
 					final long distance=CMLib.space().getDistanceFrom(shipSpaceObject, orb);
-					if((distance > orb.radius())&&(distance < (orb.radius()*SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)))
+					final double maxDistance = CMath.mul(orb.radius(), SpaceObject.MULTIPLIER_ORBITING_RADIUS_MAX);
+					if((distance > orb.radius()) && (distance < maxDistance))
 						altitudePlanet=orb; // since they are sorted, this would be the nearest.
-					if((distance > orb.radius()*SpaceObject.MULTIPLIER_ORBITING_RADIUS_MIN)&&(distance<orb.radius()*SpaceObject.MULTIPLIER_ORBITING_RADIUS_MAX))
-						orbitingPlanet=orb; // since they are sorted, this would be the nearest.
+					if((distance > orb.radius()*SpaceObject.MULTIPLIER_ORBITING_RADIUS_MIN) && (distance<maxDistance))
+					{
+						final Triad<Dir3D, Double, Coord3D> t = CMLib.space().getOrbitalMaintenance(ship, altitudePlanet, distance);
+						if((t != null)&&(Math.abs(ship.speed()-t.second.doubleValue())<2.0))
+							orbitingPlanet=orb; // since they are sorted, this would be the nearest.
+					}
 					break;
 				}
 			}
@@ -160,13 +166,13 @@ public class RocketShipProgram extends ShipTacticalProgram
 			str.append("^H").append(CMStrings.padRight(L("Speed"),10));
 			str.append("^N").append(CMStrings.padRight(displayPerSec(Math.round(ship.speed())),25));
 			str.append("^H").append(CMStrings.padRight(L("Direction"),10));
-			final String dirStr=display(ship.direction());
+			final String dirStr=display(ship.direction().toDoubles());
 			str.append("^N").append(CMStrings.padRight(dirStr,15));
 			if(orbitingPlanet!=null)
 			{
 				str.append("\n\r");
 				str.append("^H").append(CMStrings.padRight(L("Orbiting"),10));
-				str.append("^N").append(CMStrings.padRight(orbitingPlanet.name(),20));
+				str.append("^N").append(CMStrings.padRight(orbitingPlanet.name(),25));
 			}
 			else
 			if(altitudePlanet != null)
@@ -182,10 +188,10 @@ public class RocketShipProgram extends ShipTacticalProgram
 				str.append("^N").append(CMStrings.padRight(CMLib.space().getSectorName(ship.coordinates()),50));
 				str.append("\n\r");
 				str.append("^H").append(CMStrings.padRight(L("Location"),10));
-				str.append("^N").append(CMStrings.padRight(CMLib.english().coordDescShort(CMLib.space().getInSectorCoords(shipSpaceObject.coordinates())),25));
+				str.append("^N").append(CMStrings.padRight(CMLib.english().coordDescShort(CMLib.space().getInSectorCoords(shipSpaceObject.coordinates()).toLongs()),25));
 			}
 			str.append("^H").append(CMStrings.padRight(L("Facing"),10));
-			final String facStr=display(ship.facing());
+			final String facStr=display(ship.facing().toDoubles());
 			str.append("^N").append(CMStrings.padRight(facStr,15));
 		}
 		str.append("^.^N\n\r");
@@ -236,7 +242,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 				if(sensor.powerCapacity()==0) // its just a window
 					continue;
 				str.append("^H").append(CMStrings.padRight(L("SENSOR@x1",""+sensorNumber),9));
-				str.append(CMStrings.padRight(sensor.activated()?L("^gA"):L("^rI"),2));
+				str.append(CMStrings.padRight(sensor.activated()?("^gA"):("^rI"),2));
 				str.append("^H").append(CMStrings.padRight(L("Pow."),5));
 				str.append("^N").append(CMStrings.padRight(Long.toString(sensor.powerRemaining()),11));
 				str.append("^H").append(CMStrings.padRight(sensor.name(),31));
@@ -252,6 +258,26 @@ public class RocketShipProgram extends ShipTacticalProgram
 						final List<SpaceObject> sortedReport = new ArrayList<SpaceObject>(localSensorReport.size());
 						sortedReport.addAll(localSensorReport);
 						Collections.sort(sortedReport, new DistanceSorter(spaceMe));
+						final int[] cols = new int[] {
+							CMLib.lister().fixColWidth(19, 78),
+							CMLib.lister().fixColWidth(10, 78),
+							CMLib.lister().fixColWidth(12, 78),
+							CMLib.lister().fixColWidth(10, 78),
+							CMLib.lister().fixColWidth(10, 78)
+						};
+						boolean withSpaceObject = false;
+						for(final Object o : sortedReport)
+							withSpaceObject = withSpaceObject || ((o instanceof SpaceObject)&&(o != spaceObject));
+						if(withSpaceObject)
+						{
+							str.append("  ^w")
+								.append(CMStrings.padRight(L("Desc"),cols[0]))
+								.append(CMStrings.padRight(L("Dist"),cols[1]))
+								.append(CMStrings.padRight(L("Dir"),cols[2]))
+								.append(CMStrings.padRight(L("Mass"),cols[3]))
+								.append(CMStrings.padRight(L("Size"),cols[4]))
+								.append("^N\n\r");
+						}
 						for(final Object o : sortedReport)
 						{
 							if(o == spaceObject)
@@ -260,23 +286,25 @@ public class RocketShipProgram extends ShipTacticalProgram
 							{
 								final SpaceObject obj = (SpaceObject)o;
 								final long distance = CMLib.space().getDistanceFrom(spaceMe.coordinates(), obj.coordinates()) - spaceMe.radius() - obj.radius();
-								final double[] direction = CMLib.space().getDirection(spaceMe, obj);
-								int pos=0;
-								final int max = 60;
+								final Dir3D direction = CMLib.space().getDirection(spaceMe, obj);
 								if((currentTarget!=null)
 								&&((currentTarget==o)||(currentTarget.ID().equals(obj.ID()))))
-									pos = appendToLength(str, "^r*^N ", pos, max);
-								pos = appendToLength(str, "^W" + obj.name(), pos, max);
-								if(!Arrays.equals(obj.coordinates(),emptyCoords))
-									pos = appendToLength(str, "^N, ^WDist: ^N" + CMLib.english().distanceDescShort(distance), pos, max);
-								if(!Arrays.equals(obj.coordinates(),emptyCoords))
-									pos = appendToLength(str, "^N, ^WDir: ^N" + CMLib.english().directionDescShortest(direction), pos, max);
-								if(obj.getMass()>0)
-									pos = appendToLength(str, "^N, ^WMass: ^N" + CMath.abbreviateLong(obj.getMass()), pos, max);
-								if(obj.radius()>0)
-									pos = appendToLength(str, "^N, ^WSize: ^N" + CMLib.english().distanceDescShort(obj.radius()), pos, max);
+									str.append("^r*^W");
+								else
+									str.append(" ^W");
+								str.append(" ")
+									.append(CMStrings.padRight(obj.name(),cols[0])).append("^.^N")
+									.append(CMStrings.padRight(CMLib.english().distanceDescShort(distance),cols[1]))
+									.append(CMStrings.padRight(CMLib.english().directionDescShortest(direction.toDoubles()),cols[2]))
+									.append(CMStrings.padRight(CMath.abbreviateLong(obj.getMass()),cols[3]))
+									.append(CMStrings.padRight(CMLib.english().distanceDescShort(obj.radius()),cols[4]))
+									.append("\n\r");
 							}
-							else
+						}
+						for(final Object o : sortedReport)
+						{
+							if(o instanceof SpaceObject)
+								continue;
 							if(o instanceof CMObject)
 								str.append("^W").append(L("Found: ")).append("^N").append(((CMObject)o).name());
 							else
@@ -307,7 +335,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 			for(final ShipEngine engine : engines)
 			{
 				str.append("^H").append(CMStrings.padRight(L("ENGINE@x1",""+engineNumber),9));
-				str.append(CMStrings.padRight(engine.activated()?L("^gA"):L("^rI"),2));
+				str.append(CMStrings.padRight(engine.activated()?("^gA"):("^rI"),2));
 				if(engine instanceof FuelConsumer)
 				{
 					str.append("^H").append(CMStrings.padRight(L("Fuel"),5));
@@ -326,7 +354,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 			for(final TechComponent weapon : weapons)
 			{
 				str.append("^H").append(CMStrings.padRight(L("WEAPON@x1",""+weaponNumber),9));
-				str.append(CMStrings.padRight(weapon.activated()?L("^gA"):L("^rI"),2));
+				str.append(CMStrings.padRight(weapon.activated()?("^gA"):("^rI"),2));
 				str.append("^H").append(CMStrings.padRight(L("Pow."),5));
 				str.append("^N").append(CMStrings.padRight(Long.toString(weapon.powerRemaining()),11));
 				str.append("^H").append(CMStrings.padRight(weapon.name(),31));
@@ -337,7 +365,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 			for(final TechComponent shield : shields)
 			{
 				str.append("^H").append(CMStrings.padRight(L("SHIELD@x1",""+shieldNumber),9));
-				str.append(CMStrings.padRight(shield.activated()?L("^gA"):L("^rI"),2));
+				str.append(CMStrings.padRight(shield.activated()?("^gA"):("^rI"),2));
 				str.append("^H").append(CMStrings.padRight(L("Pow."),5));
 				str.append("^N").append(CMStrings.padRight(Long.toString(shield.powerTarget()),11));
 				str.append("^H").append(CMStrings.padRight(shield.name(),31));
@@ -348,7 +376,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 			for(final TechComponent component : getSystemMiscComponents())
 			{
 				str.append("^H").append(CMStrings.padRight(L("SYSTEM@x1",""+systemNumber),9));
-				str.append(CMStrings.padRight(component.activated()?L("^gA"):L("^rI"),2));
+				str.append(CMStrings.padRight(component.activated()?("^gA"):("^rI"),2));
 				str.append("^H").append(CMStrings.padRight(L("Pow."),5));
 				if(component instanceof Computer)
 					str.append("^N").append(CMStrings.padRight(Long.toString(component.powerTarget()),11));
@@ -385,7 +413,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 			str.append("\n\r^.^N"+systemsReportMenu);
 		str.append("\n\r^.^N");
 		if(engines.size()==0)
-			str.append("^rNo engine systems found.");
+			str.append(L("^rNo engine systems found."));
 		return trimColorsAndTrim(str.toString())+"^.^N";
 	}
 
@@ -433,6 +461,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 							+ "^wTARGET [NAME]          ^N: target a sensor object\n\r"
 							+ "^wFACE [NAME]            ^N: face a sensor object\n\r"
 							+ "^wAPPROACH [NAME]        ^N: approach a sensor object\n\r"
+							+ "^wCOURSE [NAME]          ^N: plot a course\n\r"
 							+ "^wMOON [NAME]            ^N: moon a sensor object\n\r"
 							+ "^w[SENSOR NAME] [DIR]    ^N: aim/use a sensor\n\r"
 							+ "^wFIRE [WEAPON]          ^N: fire weapon at target\n\r"
@@ -451,7 +480,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 						super.addScreenMessage(
 							L("^HHELP:^N\n\r"
 							+"^H[ENGINE#/NAME] ([AFT/PORT/STARBOARD/DORSEL/VENTRAL]) [AMT]\n\r"
-							+ "^N"+"The ENGINE command instructs the given " +
+							+ "^NThe ENGINE command instructs the given " +
 							"engine number or name to fire in the appropriate direction. What happens, " +
 							"and how quickly, depends largely on the capabilities of the engine. " +
 							"Giving a direction is optional, and if not given, AFT is assumed. All "+
@@ -470,7 +499,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 					+"Power       : "+E.powerRemaining()+"/"+E.powerCapacity()+"\n\r"
 					+(E.subjectToWearAndTear()
 					?"Status      : "+E.usesRemaining()+"%\n\r":"")
-					+"Efficiency  : "+Math.round(E1.getFuelEfficiency()*100)+"%\n\r"
+					+"Efficiency  : "+Math.round(E1.getSpecificImpulse()*100)+"%\n\r"
 					+"Min Thrust  : "+E1.getMinThrust()+"\n\r"
 					+"Max Thrust  : "+E1.getMaxThrust()+"\n\r"
 					+"Curr Thrust : "+(Math.round(E1.getThrust()*10000)/1000.0)+"\n\r"
@@ -491,7 +520,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 					final Electronics E=this.findSensorByName(secondWord);
 					if(E==null)
 					{
-						super.addScreenMessage(L("^HINFO:^N\n\r^N"+"Specified sensor system not found.  No information available."));
+						super.addScreenMessage(L("^HINFO:^N\n\r^NSpecified sensor system not found.  No information available."));
 						return;
 					}
 					final String activated = E.activated()?" (activated)":"";
@@ -514,7 +543,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 					final Electronics E=findComponentByName(others,"SYSTEM",secondWord);
 					if(E==null)
 					{
-						super.addScreenMessage(L("^HINFO:^N\n\r^N"+"Specified system not found.  No information available."));
+						super.addScreenMessage(L("^HINFO:^N\n\r^NSpecified system not found.  No information available."));
 						return;
 					}
 					final String[] marks=CMProps.getListFileStringList(CMProps.ListFile.TECH_LEVEL_NAMES);
@@ -532,7 +561,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 				}
 				else
 				{
-					super.addScreenMessage(L("^HHELP:^N\n\r^N"+"No help on "+secondWord.toUpperCase()+" available."));
+					super.addScreenMessage(L("^HHELP:^N\n\r^NNo help on @x1 available.",secondWord.toUpperCase()));
 					return;
 				}
 			}
@@ -548,9 +577,15 @@ public class RocketShipProgram extends ShipTacticalProgram
 					return;
 			}
 			else
-			if(uword.equalsIgnoreCase("LAUNCH") || uword.equalsIgnoreCase("ORBIT"))
+			if(uword.equalsIgnoreCase("LAUNCH"))
 			{
 				if(!launchProcedure.execute(this, uword, mob, message, parsed))
+					return;
+			}
+			else
+			if(uword.equalsIgnoreCase("ORBIT"))
+			{
+				if(!orbitProcedure.execute(this, uword, mob, message, parsed))
 					return;
 			}
 			else
@@ -631,7 +666,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 				final ShipEngine engineE=findEngineByName(uword);
 				if(engineE==null)
 				{
-					addScreenMessage(L("Error: Unknown engine name or command word '"+uword+"'.   Try HELP."));
+					addScreenMessage(L("Error: Unknown engine name or command word '@x1'.   Try HELP.",uword));
 					return;
 				}
 				if(!engineProcedure.execute(this, uword, mob, message, parsed))
@@ -682,7 +717,7 @@ public class RocketShipProgram extends ShipTacticalProgram
 		final CMMsg msg=CMClass.getMsg(mob, E, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_DEACTIVATE|CMMsg.MASK_CNTRLMSG, "", CMMsg.NO_EFFECT,null);
 		if(E.owner() instanceof Room)
 		{
-			if(((Room)E.owner()).okMessage(mob, msg))
+			if(E.owner().okMessage(mob, msg))
 				((Room)E.owner()).send(mob, msg);
 		}
 		else

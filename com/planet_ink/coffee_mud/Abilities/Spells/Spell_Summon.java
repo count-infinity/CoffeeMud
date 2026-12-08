@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -187,7 +187,13 @@ public class Spell_Summon extends Spell
 
 		if(success&&(!auto)&&(!mob.mayIFight(target))&&(!mob.getGroupMembers(new HashSet<MOB>()).contains(target)))
 		{
-			mob.tell(L("@x1 is a player, so you must be group members, or your playerkill flags must be on for this to work.",target.name(mob)));
+			if(!target.isMonster())
+				mob.tell(L("@x1 will not come; you are not close enough.",target.name(mob)));
+			else
+			if(target.amFollowing()!=null)
+				mob.tell(L("@x1 already answers to another.",target.name(mob)));
+			else
+				mob.tell(L("@x1 will not leave its post.",target.name(mob)));
 			success=false;
 		}
 

@@ -25,7 +25,7 @@ import java.net.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -1366,14 +1366,15 @@ public class CMSecurity
 			if(flagList.size()>0)
 			{
 				final String flag = getFinalSpecialXableFlagName(flagList.get(0));
-				if(!set.containsKey(flag))
+				if((!set.containsKey(flag))
+				||(CMClass.getCharClass(flag)!=null))
 				{
 					flagList.remove(0);
 					set.put(flag,flagList.toArray(new String[0]));
 					return true;
 				}
 				else
-				if(CMProps.getBoolVar(Bool.MUDSTARTED))
+				if(CMProps.isState(CMProps.HostState.RUNNING))
 					return true;
 			}
 		}
@@ -2189,26 +2190,6 @@ public class CMSecurity
 	}
 
 	/**
-	 * Returns the String version of the socket ip address,
-	 * or the word 'unknown'.
-	 *
-	 * @param sock the socket to get the address from
-	 * @return the word 'unknown' or the socket address
-	 */
-	public static final String getSocketAddress(final Socket sock)
-	{
-		String address="unknown";
-		try
-		{
-			address=sock.getInetAddress().getHostAddress().trim();
-		}
-		catch(final Exception e)
-		{
-		}
-		return address;
-	}
-
-	/**
 	 * Returns the Resource-global list of ip address statistics.
 	 * @return the Resource-global list of ip address statistics.
 	 */
@@ -2225,13 +2206,37 @@ public class CMSecurity
 	}
 
 	/**
+	 * Returns the Resource-global set of automatically blocked ip addresses.
+	 *
+	 * @return the Resource-global set of automatically blocked ip addresses.
+	 */
+	@SuppressWarnings("unchecked")
+	public static final Set<String> getIPAutoblockSet()
+	{
+		final String ID="SYSTEM_IPACCESS_AUTOBLOCK";
+		Set<String> autoblocked= (Set<String>)Resources.staticInstance()._getResource(ID);
+		if(autoblocked == null)
+		{
+			synchronized(CMClass.getSync(ID))
+			{
+				autoblocked= (Set<String>)Resources.staticInstance()._getResource(ID);
+				if(autoblocked == null)
+				{
+					autoblocked= new TreeSet<String>();
+					Resources.staticInstance()._submitResource(ID,autoblocked);
+				}
+			}
+		}
+		return autoblocked;
+	}
+
+	/**
 	 * If the given socket appears on the temporary ip block list,
 	 * then this will remove the entry.
-	 * @param sock the socket to prevent blockage for
+	 * @param address the socket to prevent blockage for
 	 */
-	public static final void clearConnectState(final Socket sock)
+	public static final void clearConnectState(final String address)
 	{
-		final String address=getSocketAddress(sock);
 		if(!isDisabled(DisFlag.CONNSPAMBLOCK))
 		{
 			if(!CMProps.isOnWhiteList(CMProps.WhiteList.IPSCONN, address))
@@ -2260,13 +2265,12 @@ public class CMSecurity
 	 *
 	 * @see CMSecurity.ConnectState
 	 *
-	 * @param sock the socket to check and bump
+	 * @param address the address to check and bump
 	 * @param numAtAddress null, or a 1 dimensional array to return the number of recent conns
 	 * @return the connect state
 	 */
-	public static final ConnectState getConnectState(final Socket sock, final int[] numAtAddress)
+	public static final ConnectState getConnectState(final String address, final int[] numAtAddress)
 	{
-		final String address=getSocketAddress(sock);
 		ConnectState proceed=ConnectState.NORMAL;
 		if(isBanned(address))
 			proceed=ConnectState.BANNED;
@@ -2301,25 +2305,22 @@ public class CMSecurity
 							accessed.add(new Triad<String,Long,Integer>(address.trim(),Long.valueOf(System.currentTimeMillis()),Integer.valueOf(1)));
 					}
 				}
-				@SuppressWarnings("unchecked")
-				Set<String> autoblocked= (Set<String>)Resources.staticInstance()._getResource("SYSTEM_IPACCESS_AUTOBLOCK");
-				if(autoblocked == null)
+				final Set<String> autoblocked= getIPAutoblockSet();
+				synchronized(autoblocked)
 				{
-					autoblocked= new TreeSet<String>();
-					Resources.staticInstance()._submitResource("SYSTEM_IPACCESS_AUTOBLOCK",autoblocked);
-				}
-				if(autoblocked.contains(address.toUpperCase()))
-				{
-					if(!anyAtThisAddress)
-						autoblocked.remove(address.toUpperCase());
+					if(autoblocked.contains(address.toUpperCase()))
+					{
+						if(!anyAtThisAddress)
+							autoblocked.remove(address.toUpperCase());
+						else
+							proceed=ConnectState.BLOCKED;
+					}
 					else
+					if(numAtThisAddress>=CONN_MAX_PER_ADDR)
+					{
+						autoblocked.add(address.toUpperCase());
 						proceed=ConnectState.BLOCKED;
-				}
-				else
-				if(numAtThisAddress>=CONN_MAX_PER_ADDR)
-				{
-					autoblocked.add(address.toUpperCase());
-					proceed=ConnectState.BLOCKED;
+					}
 				}
 			}
 		}
@@ -2342,7 +2343,7 @@ public class CMSecurity
 		ABILITIES, ABOVELAW, AFTER, AHELP, ALLSKILLS, ANNOUNCE, AS, ASYNC, AT, BAN,
 		BEACON, BOOT, CARRYALL, CATALOG, CHARGEN, CLOAK, CMD, CMDABILITIES,
 		CMDAREAS, CMDCLANS, CMDCLASSES, CMDEXITS, CMDFACTIONS, CMDITEMS,
-		CMDMOBS, CMDPLAYERS, CMDQUESTS, CMDRACES, CMDRECIPES, CMDROOMS,
+		CMDMOBS, CMDPLAYERS, CMDQUESTS, CMDRACES, CMDRECIPES, CMDROOMS, CMDCOMMANDS,
 		CMDSOCIALS, COMPONENTS, COPY, COPYITEMS, COPYMOBS, COPYROOMS,
 		DUMPFILE, EXPERTISE, EXPERTISES, EXPORT, EXPORTFILE, EXPORTPLAYERS,
 		GMODIFY, GOTO, I3, IDLEOK, IMC2, IMMORT, IMPORT, IMPORTITEMS, IMPORTMOBS,
@@ -2351,7 +2352,7 @@ public class CMSecurity
 		PAUSE, PKILL, POLLS, POSSESS, PURGE, RESET, RESETUTILS, RESTRING,
 		SESSIONS, SHUTDOWN, SNOOP, STAT, SUPERSKILL, SYSMSGS, TICKTOCK, TITLES,
 		TRAILTO, TRANSFER, WHERE, WIZEMOTE, WIZINV, MISC, CMDDATABASE, EVERY,
-		ACHIEVEMENTS, PLANES, CMDHELP, CMDCRON, AUTOAWARDS,
+		ACHIEVEMENTS, PLANES, CMDHELP, CMDCRON, AUTOAWARDS, GRAPEVINE,
 
 		AREA_ABILITIES, AREA_ABOVELAW, AREA_AFTER, AREA_AHELP, AREA_ALLSKILLS,
 		AREA_ANNOUNCE, AREA_AS, AREA_ASYNC, AREA_AT, AREA_BAN, AREA_BEACON, AREA_BOOT,
@@ -2914,7 +2915,10 @@ public class CMSecurity
 		RITUALS("rituals and services"),
 		CRONTRACE("cron job tracing"),
 		CALENDAR("calendar event tracing"),
-		TROPHIES("clan trophy logic tracing")
+		TROPHIES("clan trophy logic tracing"),
+		PROPTAXES("property tax changes"),
+		RANDOMQUESTS("random quests generated"),
+		AUTOAWARDS("auto-awards system"),
 		;
 		private final String desc;
 
@@ -2967,6 +2971,7 @@ public class CMSecurity
 		WEATHER("area weather"),
 		WEATHERCHANGES("weather changes"),
 		WEATHERNOTIFIES("notification of weather changes"),
+		TODNOTIFIES("notification of time of day changes"),
 		QUESTS("quest system"),
 		SCRIPTABLEDELAY("script event delay"),
 		SCRIPTING("MOBPROG scripting"),
@@ -3022,7 +3027,8 @@ public class CMSecurity
 		HYGIENE("hygiene system"),
 		ANSIPROMPT("ANSI Y/N Prompt"),
 		FOODROT("food/milk rot"),
-		SHOWXP("show experience"),
+		SHOWXP("show experience reports"),
+		SHOWXPGAINS("show xp gains/losses"),
 		LANGUAGES("language system"),
 		COMBATSTATS("player combat stats"),
 		MQLCACHE("parsed mql cache"),
@@ -3036,9 +3042,16 @@ public class CMSecurity
 		SPACETHREAD("space thread"),
 		CRONJOBS("cron jobs"),
 		AUTOAWARDS("auto-awards system"),
+		NPCAUTOAWARDS("auto-awards system for npcs"),
 		FATIGUE("fatigue system"),
 		UNLEVELXP("unleveling from xp"),
-		UNLEVEL("unleveling at all")
+		UNLEVEL("unleveling at all"),
+		CHARCRSTAT("stat choices in char creation"),
+		CHARCRRACE("race picking in char creation"),
+		CHARCRCLASS("class picking in char creation"),
+		CHARCRGENDER("gender picking in char creation"),
+		FULLSTATS("full stat selection in STAT command"),
+		GRAPEVINE("grapevine intermud service")
 		;
 		private final String desc;
 

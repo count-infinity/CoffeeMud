@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -68,6 +68,16 @@ public class BrotherHelper extends StdBehavior
 					num=CMath.s_int(s);
 			}
 		}
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "((" 
+				+"([CHECK(name=NAMEONLY/prompt=Name Only/colh=NO)])/"
+				+"([NUMBER(prompt=Num/colh=Num)])/"
+				+"(MSG=(\")[STRING(prompt=Message/colh=Msg)...](\"))"
+				+")...)";
 	}
 
 	public static boolean isBrother(final MOB target, final MOB observer, final boolean nameOnly)

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,6 +42,7 @@ public class Prop_RoomRedirect extends Property
 	}
 
 	final PairSVector<String, String>			rawRedirects	= new PairSVector<String, String>();
+	final List<String>							rawArrivals		= new Vector<String>();
 	final PairSVector<CompiledZMask, Object>	redirects		= new PairSVector<CompiledZMask, Object>();
 
 	@Override
@@ -59,29 +60,111 @@ public class Prop_RoomRedirect extends Property
 	@Override
 	public String accountForYourself()
 	{
-		return "Redirects you somewhere else..";
+		return "Sends you somewhere else, or receives you from somewhere else..";
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"((#[NUMBER(prompt=Room #/colh=Rm#)])/"
+				+"([CHECK(name=BEACON/prompt=Beacon/colh=Beacon)])/"
+				+"([CHECK(name=HOME/prompt=Home/colh=Home)])/"
+				+"([NUMBER(prompt=Room #/colh=Rm#)])/"
+				+"([CHOICES(choices=FROM:,TO:/prompt=Remote/colh=rem)][STRING(prompt=Remote Room ID/colh=RRID)..@]@[STRING(prompt=hostname/colh=host)..:]:[NUMBER(prompt=port/colh=port)])"
+				+"([ROOM_ID(prompt=Room ID/colh=RID)..=]))"
+				+"="
+				+"[ZAPPERMASK(prompt=Mask/colh=Mask)..;]"
+				+")..;)";
+	}
+
+	protected Triad<String,Integer,String> makeRemoteTriad(final String roomIdStr)
+	{
+		if((roomIdStr.indexOf('@')>0)
+		&&(roomIdStr.indexOf(':')>roomIdStr.lastIndexOf('@')))
+		{
+			int hostDex = roomIdStr.lastIndexOf('@');
+			int portDex = roomIdStr.indexOf(':',hostDex);
+			final String remoteRoomId = roomIdStr.substring(0,hostDex).trim();
+			final String remoteHost = roomIdStr.substring(hostDex+1,portDex).trim();
+			final int port = CMath.s_int(roomIdStr.substring(portDex+1).trim());
+			if((port>0)&&(port<=65535))
+				return new Triad<String,Integer,String>(remoteHost,Integer.valueOf(port),remoteRoomId);
+		}
+		return null;
+	}
+	
+	protected void registerRemotes()
+	{
+		if((affected!=null)
+		&&(this.rawArrivals.size()>0)
+		&&(CMLib.map().roomLocation(affected)!=null))
+		{
+			for(int p=rawArrivals.size()-1;p>=0;p--)
+			{
+				final Triad<String,Integer,String> tri = makeRemoteTriad(rawArrivals.get(p));
+				if(tri != null)
+					CMLib.map().registerArrivalRoom(tri.first, tri.second.intValue(), tri.third, CMLib.map().roomLocation(affected));
+			}
+		}
+	}
+	
 	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText((newMiscText==null) ? "" : newMiscText.trim());
+		unregisterRemotes();
 		this.rawRedirects.clear();
+		this.rawArrivals.clear();
 		this.redirects.clear();
 		final String[] pairs = this.miscText.split(";");
 		for(final String pair : pairs)
 		{
 			final int x=pair.indexOf('=');
 			if(x>=0)
-				rawRedirects.add(new Pair<String,String>(pair.substring(0,x).trim(),pair.substring(x+1).trim()));
+			{
+				String spec=pair.substring(0,x).trim();
+				final String upper=spec.toUpperCase();
+				final boolean arrival=(upper.startsWith("FROM "))||(upper.startsWith("FROM:"));
+				if((arrival)||(upper.startsWith("TO "))||(upper.startsWith("TO:")))
+					spec=spec.substring(arrival?5:3).trim();
+				if(arrival)
+					rawArrivals.add(spec);
+				else
+					rawRedirects.add(new Pair<String,String>(spec,pair.substring(x+1).trim()));
+			}
+		}
+		this.registerRemotes();
+	}
+
+	protected void unregisterRemotes()
+	{
+		if(this.rawArrivals.size()>0)
+		{
+			// when property is removed from its host, remove the room redirect registrations
+			for(int p=rawArrivals.size()-1;p>=0;p--)
+			{
+				Triad<String,Integer,String> triad = this.makeRemoteTriad(rawArrivals.get(p));
+				if(triad != null)
+					CMLib.map().registerArrivalRoom(triad.first,triad.second.intValue(),triad.third,null);
+			}
 		}
 	}
 
+	@Override
+	public void setAffectedOne(final Physical P)
+	{
+		unregisterRemotes();
+		super.setAffectedOne(P);
+		if((affected != null)&&((this.rawRedirects.size()>0)||(this.rawArrivals.size()>0)))
+			this.registerRemotes();
+	}
+	
 	protected synchronized final PairList<CompiledZMask, Object> getRedirects()
 	{
 		if(rawRedirects.size() != redirects.size())
 		{
-			redirects.clear();
+			this.redirects.clear();
 			final Set<String> foundMasks = new HashSet<String>();
 			final String roomID=(affected instanceof Environmental)?affected.Name():"";
 			for(int p=rawRedirects.size()-1;p>=0;p--)
@@ -111,6 +194,20 @@ public class Prop_RoomRedirect extends Property
 					if(CMath.isInteger(roomIdStr))
 						redirects.add(mask, "#"+roomIdStr);
 					else
+					if((roomIdStr.indexOf('@')>0)
+					&&(roomIdStr.indexOf(':')>roomIdStr.lastIndexOf('@')))
+					{
+						final Triad<String,Integer,String> tri = makeRemoteTriad(roomIdStr);
+						if(tri != null)
+							redirects.add(mask, tri);
+					}
+					else
+					if(roomIdStr.equalsIgnoreCase("beacon"))
+						redirects.add(mask, "BEACON");
+					else
+					if(roomIdStr.equalsIgnoreCase("home"))
+						redirects.add(mask, "HOME");
+					else
 					{
 						Log.errOut("Prop_RoomRedirect '"+roomID+"' has invalid room id '"+roomIdStr+"'.");
 						rawRedirects.remove(p);
@@ -123,7 +220,8 @@ public class Prop_RoomRedirect extends Property
 		return redirects;
 	}
 
-	public Room getRedirectRoom(final MOB mob)
+	@SuppressWarnings("unchecked")
+	public Room getRedirectRoom(final MOB mob, boolean look)
 	{
 		final PairList<CompiledZMask, Object> redirects = this.getRedirects();
 		Area area=CMLib.map().areaLocation(mob);
@@ -137,13 +235,63 @@ public class Prop_RoomRedirect extends Property
 				if(o instanceof Room)
 					return CMLib.map().getRoom((Room)o);
 				else
-				if((o instanceof String)
-				&&(((String)o).startsWith("#"))
-				&&(area!=null))
+				if(o instanceof Triad)
 				{
-					final Room R=area.getRoom(area.Name()+(String)o);
-					if(R!=null)
+					if(look)
+						return null;
+					final Triad<String,Integer,String> tri = (Triad<String,Integer,String>)o;
+					final Room foreignR = CMClass.getLocale("TransferRoom");
+					if(!(foreignR instanceof ForeignObject))
+						return null;
+					foreignR.setArea(area);
+					foreignR.setRoomID(tri.third);
+					((ForeignObject)foreignR).setForeignHost(tri.first, tri.second.intValue());
+					return foreignR;
+				}
+				else
+				if(o instanceof String)
+				{
+					final String s = (String)o;
+					if(s.startsWith("#")&&(area!=null))
+					{
+						final Room R=area.getRoom(area.Name()+s);
+						if(R!=null)
+							return R;
+					}
+					else
+					if(s.equals("BEACON"))
+					{
+						// handle recall or dock
+						if(mob.riding() instanceof Boardable)
+						{
+							final Room R = CMLib.map().getRoom(((Boardable)mob.riding()).getHomePortID());
+							if(R != null)
+								return R;
+						}
+						else
+							return mob.getStartRoom();
+					}
+					else
+					if(s.equals("HOME"))
+					{
+						if(look)
+							return null;
+						final PlayerStats.IMudTransferData fxfer = (mob.playerStats() != null)
+								? mob.playerStats().getIMudTransferData() : null;
+						if((fxfer != null) && (!fxfer.isLocal) && (fxfer.host != null))
+						{
+							final Room foreignR = CMClass.getLocale("TransferRoom");
+							if(!(foreignR instanceof ForeignObject))
+								return null;
+							foreignR.setArea(area);
+							((ForeignObject)foreignR).setForeignHost(fxfer.host, fxfer.port);
+							return foreignR;
+						}
+						final Room R = mob.getStartRoom();
+						if((R == null) || (R == mob.location()))
+							return null;
 						return R;
+					}
 				}
 			}
 		}
@@ -181,7 +329,7 @@ public class Prop_RoomRedirect extends Property
 			case CMMsg.TYP_RECALL:
 				if(!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 				{
-					final Room realRoom=this.getRedirectRoom(msg.source());
+					final Room realRoom=this.getRedirectRoom(msg.source(),false);
 					if(realRoom != null)
 					{
 						if(msg.source().isPlayer())
@@ -199,7 +347,7 @@ public class Prop_RoomRedirect extends Property
 				if((!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 				&&(isReallyHere(msg.source())))
 				{
-					final Room realRoom=this.getRedirectRoom(msg.source());
+					final Room realRoom=this.getRedirectRoom(msg.source(),true);
 					if(realRoom != null)
 					{
 						msg.setTarget(realRoom);
@@ -232,7 +380,7 @@ public class Prop_RoomRedirect extends Property
 			case CMMsg.TYP_RECALL:
 				if(!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 				{
-					final Room realRoom=this.getRedirectRoom(msg.source());
+					final Room realRoom=this.getRedirectRoom(msg.source(),false);
 					if(realRoom != null)
 					{
 						msg.setTarget(realRoom);
@@ -243,7 +391,7 @@ public class Prop_RoomRedirect extends Property
 			case CMMsg.TYP_LOOK_EXITS:
 				if(!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 				{
-					final Room realRoom=this.getRedirectRoom(msg.source());
+					final Room realRoom=this.getRedirectRoom(msg.source(),true);
 					if(realRoom != null)
 					{
 						msg.setTarget(realRoom);
@@ -258,7 +406,7 @@ public class Prop_RoomRedirect extends Property
 			case CMMsg.TYP_EXAMINE:
 				if(!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 				{
-					final Room realRoom=this.getRedirectRoom(msg.source());
+					final Room realRoom=this.getRedirectRoom(msg.source(),true);
 					if(realRoom != null)
 					{
 						msg.setTarget(realRoom);
@@ -273,7 +421,7 @@ public class Prop_RoomRedirect extends Property
 		{
 			if(!msg.source().isAttributeSet(MOB.Attrib.SYSOPMSGS))
 			{
-				final Room realRoom=this.getRedirectRoom(msg.source());
+				final Room realRoom=this.getRedirectRoom(msg.source(),false);
 				if(realRoom != null)
 				{
 					msg.setTarget(realRoom);

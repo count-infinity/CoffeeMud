@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -62,7 +62,8 @@ public class GrinderMobs
 		LIBMAXDAYS,LIBMAXBORROW,ISLIBRARIAN,LIBCMASK,
 		STATESTR,STATESUBJSTR,RIDERSTR,MOUNTSTR,DISMOUNTSTR,
 		ISDRINK, LIQUIDHELD, QUENCHED, LIQUIDTYPES, SIVIEWTYPES,
-		CURRENCIES, CURRENCY,CATARATE,CATALIVE,CATAMASK,CATACAP
+		CURRENCIES, CURRENCY,CATARATE,CATALIVE,CATAMASK,CATACAP,
+		ISBROKER, BROCHAIN, MAXLISTINGS, COMMISSIONPCT, TAGS
 		;
 
 		public boolean isGenField;
@@ -738,6 +739,15 @@ public class GrinderMobs
 							M.addTattoo(((Tattoo)CMClass.getCommon("DefaultTattoo")).parse(tatt));
 					}
 					break;
+				case TAGS: // tags
+					{
+						final List<String> V=CMParms.parseSemicolons(old,true);
+						for(final Enumeration<String> e=M.tags();e.hasMoreElements();)
+							M.delTag(e.nextElement());
+						for(final String tatt : V)
+							M.addTag(tatt);
+					}
+					break;
 				case EXPERTISES: // expertises
 					{
 						final List<String> V=CMParms.parseSemicolons(old,true);
@@ -817,6 +827,14 @@ public class GrinderMobs
 					if(M instanceof Librarian)
 						((Librarian)M).setMaxOverdueDays(CMath.s_int(old));
 					break;
+				case MAXLISTINGS: // max listings
+					if(M instanceof CraftBroker)
+						((CraftBroker)M).setMaxListings(CMath.s_int(old));
+					break;
+				case COMMISSIONPCT:
+					if(M instanceof CraftBroker)
+						((CraftBroker)M).setCommissionPct(CMath.s_pct(old));
+					break;
 				case LIBMAXBORROW: // library max borrowed
 					if(M instanceof Librarian)
 						((Librarian)M).setMaxBorrowed(CMath.s_int(old));
@@ -840,6 +858,10 @@ public class GrinderMobs
 				case AUCCHAIN: // auction house
 					if(M instanceof Auctioneer)
 						((Auctioneer)M).setAuctionHouse(old);
+					break;
+				case BROCHAIN: // auction house
+					if(M instanceof CraftBroker)
+						((CraftBroker)M).setBrokerChain(old);
 					break;
 				case LIVELIST: // live list
 					//if(M instanceof Auctioneer)
@@ -890,6 +912,14 @@ public class GrinderMobs
 						else
 							((Auctioneer)M).setMaxTimedAuctionDays(CMath.s_int(old));
 					}
+					else
+					if(M instanceof CraftBroker)
+					{
+						if(old.length()==0)
+							((CraftBroker)M).setMaxTimedListingDays(-1);
+						else
+							((CraftBroker)M).setMaxTimedListingDays(CMath.s_int(old));
+					}
 					break;
 				case MINDAYS: // min days
 					if(M instanceof Auctioneer)
@@ -901,6 +931,8 @@ public class GrinderMobs
 					}
 					break;
 				case ISAUCTION: // is auction
+					break;
+				case ISBROKER: // is broker
 					break;
 				case DEITYID: // deity
 					/*
@@ -970,9 +1002,6 @@ public class GrinderMobs
 				error=GrinderMobs.senses(M,httpReq,parms);
 				if(error.length()>0)
 					return error;
-				error=GrinderAreas.doAffects(M,httpReq,parms);
-				if(error.length()>0)
-					return error;
 				error=GrinderAreas.doBehavs(M,httpReq,parms);
 				if(error.length()>0)
 					return error;
@@ -980,6 +1009,9 @@ public class GrinderMobs
 				if(error.length()>0)
 					return error;
 				error=GrinderMobs.abilities(M,httpReq,parms);
+				if(error.length()>0)
+					return error;
+				error=GrinderAreas.doAffects(M,httpReq,parms); // after abilities because of auto-invoking crap
 				if(error.length()>0)
 					return error;
 				error=GrinderMobs.clans(M,httpReq,parms);

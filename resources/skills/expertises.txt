@@ -55,7 +55,7 @@ DECEPTIVE@x1=Deceptive @x2,10,LEVEL,-SKILLFLAG +DECEPTIVE,-MAXCLASSLEVEL +>={23+
 HELP_=<EXPERTISE>The ability to handle more difficult cases of deceptiveness. 
 
 CALIGRAPHY@x1=Fine Calligraphy @x2,10,LEVEL,-SKILLFLAG +CALLIGRAPHY,-MAXCLASSLEVEL +>={23+(5*@x1)},+INT {12+@x1},0,1,0,0,0
-HELP_=<EXPERTISE>The ability to handle more difficult calligraphy chores. 
+HELP_=<EXPERTISE>The ability to handle more calligraphy chores, and more efficiently. 
 
 POISONING@x1=Poisoning @x2,10,LEVEL,-SKILLS +Apothecary -SKILLFLAG +POISONING,-MAXCLASSLEVEL +>={10+(5*@x1)},+INT {12+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to make and handle more powerful poisons. 
@@ -65,6 +65,12 @@ HELP_=<EXPERTISE>The ability to better avoid, identify, handle, and disable trap
 
 TRAPPING@x1=Trapping @x2,10,LEVEL,-SKILLFLAG +TRAPPING,-MAXCLASSLEVEL +>={16+(5*@x1)},+DEX {12+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to build and deploy traps that are better made, and more lethal.
+
+NUMISMATIC@x1=Numismatically @x2,10,LEVEL,-SKILLFLAG +ECONOMIC,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {12+@x1},0,1,0,0,0
+HELP_=<EXPERTISE>The ability to enhance economic skills for better returns on investment.
+
+DIVERSIFYING@x1=Diversifying @x2,10,X1,-SKILLFLAG +ECONOMIC,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {12+@x1},0,1,0,0,0
+HELP_DIVERSIFYING=<EXPERTISE>The ability to diversify your mongering activities for broader effects and additional options.
 
 WANDUSE@x1=Arcane Lore @x2,10,LEVEL,-SKILLFLAG +ARCANE_LORE,-MAXCLASSLEVEL +>={16+(5*@x1)},+CHA {12+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>Knowledge of arcane symbology and custom for better arcane identification and wand usage.
@@ -156,16 +162,16 @@ HELP_=<EXPERTISE>The ability to do more damage when using a bashing-type unarmed
 # UNARMEDFOCUS@x1=Unarmed Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_Natural,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {10+@x1},0,1,0,0,0
 # HELP_=<EXPERTISE>The ability for fighters to wield higher level natural weapons.
 
-BLUNTSTRIKE@x1=Blunt Striking @x2,10,LEVEL,-SKILL +Specialization_BluntWeapon +Skill_InstrumentBash,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
+BLUNTSTRIKE@x1=Blunt Striking @x2,10,LEVEL,-SKILL +Specialization_BluntWeapon +Skill_InstrumentBash  +Specialization_Staff,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to hit more often when using a blunt-class weapon.
 
-BLUNTPIERCE@x1=Blunt Piercing @x2,10,X2,-SKILL +Specialization_BluntWeapon,-MAXCLASSLEVEL +>={27+(5*@x1)},+STR {15+@x1},0,1,0,0,0
+BLUNTPIERCE@x1=Blunt Piercing @x2,10,X2,-SKILL +Specialization_BluntWeapon +Specialization_Staff,-MAXCLASSLEVEL +>={27+(5*@x1)},+STR {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to do more damage when using a piercing-type blunt-class weapon.
 
-BLUNTBASH@x1=Blunt Bashing @x2,10,X3,-SKILL +Specialization_BluntWeapon,-MAXCLASSLEVEL +>={27+(5*@x1)},+STR {15+@x1},0,1,0,0,0
+BLUNTBASH@x1=Blunt Bashing @x2,10,X3,-SKILL +Specialization_BluntWeapon +Specialization_Staff,-MAXCLASSLEVEL +>={27+(5*@x1)},+STR {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to do more damage when using a bashing-type blunt-class weapon.
 
-BLUNTFOCUS@x1=Blunt Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_BluntWeapon,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {10+@x1},0,1,0,0,0
+BLUNTFOCUS@x1=Blunt Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_BluntWeapon +Specialization_Staff,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {10+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability for fighters to use wield higher level blunt-class weapons.
 
 EDGEDSTRIKE@x1=Edged Striking @x2,10,LEVEL,-SKILL +Specialization_EdgedWeapon +Specialization_Dagger,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
@@ -216,16 +222,16 @@ HELP_=<EXPERTISE>The ability to do more damage when using a piercing-type polear
 POLEFOCUS@x1=Polearm Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_Polearm,-MAXCLASSLEVEL +>={27+(5*@x1)},+STR {10+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability for fighters to wield higher level polearm-class weapons.
 
-RANGEDSTRIKE@x1=Ranged Striking @x2,10,LEVEL,-SKILL +Specialization_Ranged +Specialization_Bow +Fighter_Fragmentation +Fighter_ImprovedThrowing,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
+RANGEDSTRIKE@x1=Ranged Striking @x2,10,LEVEL,-SKILL +Specialization_ThrownWeapon +Specialization_Ranged +Specialization_Bow +Fighter_Fragmentation +Fighter_ImprovedThrowing,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to hit more often when using a ranged or thrown weapon.
 
-RANGEDPIERCE@x1=Ranged Piercing @x2,10,X2,-SKILL +Specialization_Ranged +Specialization_Bow,-MAXCLASSLEVEL +>={27+(5*@x1)},+INT {15+@x1},0,1,0,0,0
+RANGEDPIERCE@x1=Ranged Piercing @x2,10,X2,-SKILL +Specialization_ThrownWeapon +Specialization_Ranged +Specialization_Bow,-MAXCLASSLEVEL +>={27+(5*@x1)},+INT {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to do more damage when using a piercing-type ranged or thrown weapon.
 
-RANGEDBASH@x1=Ranged Bashing @x2,10,X3,-SKILL +Specialization_Ranged +Specialization_Bow,-MAXCLASSLEVEL +>={27+(5*@x1)},+INT {15+@x1},0,1,0,0,0
+RANGEDBASH@x1=Ranged Bashing @x2,10,X3,-SKILL +Specialization_ThrownWeapon +Specialization_Ranged +Specialization_Bow,-MAXCLASSLEVEL +>={27+(5*@x1)},+INT {15+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to do more damage when using a bashing-type blunt-class ranged or thrown weapon.
 
-RANGEDFOCUS@x1=Ranged Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_Ranged +Specialization_Bow,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {10+@x1},0,1,0,0,0
+RANGEDFOCUS@x1=Ranged Focus @x2,10,X4,-BASECLASS +Fighter -SKILL +Specialization_ThrownWeapon +Specialization_Ranged +Specialization_Bow +Fighter_RapidReload,-MAXCLASSLEVEL +>={27+(5*@x1)},+WIS {10+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability for fighters to wield higher level blunt-class ranged or thrown weapons.
 
 SWORDSTRIKE@x1=Sword Striking @x2,10,LEVEL,-SKILL +Specialization_Sword,-MAXCLASSLEVEL +>={24+(5*@x1)},+DEX {15+@x1},0,1,0,0,0
@@ -399,7 +405,7 @@ HELP_=<EXPERTISE>The ability to perform traveling skills at a higher power level
 EXTENDEDTRAVEL@x1=Extended Traveling @x2,10,TIME,-SKILLFLAG +TRAVEL,-MAXCLASSLEVEL +>={19+(5*@x1)},+CON {9+@x1} +STR {9+@x1},0,1,0,0,0
 HELP_=<EXPERTISE>The ability to use traveling skills that last even longer.
 
-SMARTENGINEERING@x1=Ingenious Engineering @x2,10,XPCOST,-SKILLS +Construction +Masonry +Boatwright +Shipwright +Landscaping +Excavation +Irrigation +Welding +ShipBuilding,-MAXCLASSLEVEL +>={21+(5*@x1)},+INT {12+@x1} +WIS {12+@x1},0,2,0,0,0
+SMARTENGINEERING@x1=Ingenious Engineering @x2,10,XPCOST,-SKILLS +Construction +Masonry +Boatwright +Shipwright +ClanShipwrighting +Landscaping +Excavation +Irrigation +Welding +ShipBuilding,-MAXCLASSLEVEL +>={21+(5*@x1)},+INT {12+@x1} +WIS {12+@x1},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to engineer using fewer materials.
 
 FORTBAKE@x1=Fortified Baking @x2,10,X4,-SKILL +Baking +MasterBaking,-MAXCLASSLEVEL +>={10+(7*@x1)},+CON {8+@x1},0,1,0,0,0
@@ -459,100 +465,100 @@ DATA_=Hurried,Rushed,Cruddy
 
 LITECRAFT@x1=Light Crafting @x2,3,X1,-SKILL +Carpentry +Armorsmithing +MasterArmorsmithing +Blacksmithing +Cobbling +Costuming +Fletching +JewelMaking +LeatherWorking +MasterCostuming +MasterLeatherWorking +MasterTailoring +Paladin_CraftHolyAvenger +Paladin_CraftUnholyReaver +ScrimShaw +Sculpting +Tailoring +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing +Weaving,-CLASS +Archon,+DEX {10+(4*@x1)},0,20,0,0,0
 HELP_=<EXPERTISE>The ability to craft items using less material without sacrificing quality.
-HELP_LITECRAFT1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value.
-HELP_LITECRAFT2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value.
-HELP_LITECRAFT3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value.
+HELP_LITECRAFT1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value, but take longer to make.
+HELP_LITECRAFT2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value, but take longer to make.
+HELP_LITECRAFT3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value, but take longer to make.
 DATA_=Light,Supple,Agile
 
 LITEMETAL@x1=Light Metalworking @x2,3,X1,-SKILL +JewelMaking +Blacksmithing +Armorsmithing +MasterArmorsmithing +Torturesmithing +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing,,+DEX {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items using less material without sacrificing quality.
-HELP_LITEMETAL1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value.
-HELP_LITEMETAL2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value.
-HELP_LITEMETAL3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value.
+HELP_LITEMETAL1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value, but take longer to make.
+HELP_LITEMETAL2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value, but take longer to make.
+HELP_LITEMETAL3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value, but take longer to make.
 DATA_=Light,Supple,Agile
 
 LITESEW@x1=Light Sewing @x2,3,X1,-SKILL +Tailoring +Leatherworking +Costuming +MasterTailoring +MasterLeatherworking +MasterCostuming +Cobbling +Taxidermy +Weaving,,+DEX {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items using less material without sacrificing quality.
-HELP_LITESEW1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value.
-HELP_LITESEW2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value.
-HELP_LITESEW3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value.
+HELP_LITESEW1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value, but take longer to make.
+HELP_LITESEW2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value, but take longer to make.
+HELP_LITESEW3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value, but take longer to make.
 DATA_=Light,Supple,Agile
 
 LITESHAPE@x1=Light Shaping @x2,3,X1,-SKILL +Carpentry +Sculpting +Pottery +Glassblowing +Scrimshaw +WandMaking +StaffMaking,,+DEX {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items using less material without sacrificing quality.
-HELP_LITESHAPE1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value.
-HELP_LITESHAPE2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value.
-HELP_LITESHAPE3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value.
+HELP_LITESHAPE1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value, but take longer to make.
+HELP_LITESHAPE2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value, but take longer to make.
+HELP_LITESHAPE3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value, but take longer to make.
 DATA_=Light,Supple,Agile
 
 LITEFAB@x1=Light Fabricating @x2,3,X1,-SKILL +Papermaking +Fletching +InstrumentMaking +CageBuilding +Boatwrighting +Siegecraft +Wainwrighting,,+DEX {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items using less material without sacrificing quality.
-HELP_LITEFAB1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value.
-HELP_LITEFAB2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value.
-HELP_LITEFAB3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value.
+HELP_LITEFAB1=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Light" are a little lighter, and worth a little more in value, but take longer to make.
+HELP_LITEFAB2=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Supple" are lighter, and worth more in value, but take longer to make.
+HELP_LITEFAB3=<EXPERTISE>The ability to craft items using less material without sacrificing quality. Items crafted "Agile" are much lighter, and worth much more in value, but take longer to make.
 DATA_=Light,Supple,Agile
 
 DURACRAFT@x1=Durable Crafting @x2,3,X2,-SKILL +Carpentry +Armorsmithing +MasterArmorsmithing +Cobbling +Costuming +LeatherWorking +MasterCostuming +MasterLeatherWorking +MasterTailoring +Tailoring +Weaving,-CLASS +Archon,+STR {10+(4*@x1)},0,20,0,0,0
 HELP_=<EXPERTISE>The ability to craft armors and clothing to be more protective.
-HELP_DURACRAFT1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more.
-HELP_DURACRAFT2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more.
-HELP_DURACRAFT3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more.
+HELP_DURACRAFT1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more, but take longer to make.
+HELP_DURACRAFT2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more, but take longer to make.
+HELP_DURACRAFT3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more, but take longer to make.
 DATA_=Strong,Reinforced,Fortified
 
 DURAMETAL@x1=Durable Metalworking @x2,3,X2,-SKILL +JewelMaking +Armorsmithing +MasterArmorsmithing +Torturesmithing,,+STR {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft armors and clothing to be more protective.
-HELP_DURAMETAL1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more.
-HELP_DURAMETAL2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more.
-HELP_DURAMETAL3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more.
+HELP_DURAMETAL1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more, but take longer to make.
+HELP_DURAMETAL2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more, but take longer to make.
+HELP_DURAMETAL3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more, but take longer to make.
 DATA_=Strong,Reinforced,Fortified
 
 DURASEW@x1=Durable Sewing @x2,3,X2,-SKILL +Tailoring +Leatherworking +MasterTailoring +MasterLeatherworking +Cobbling +Weaving,,+STR {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft armors and clothing to be more protective.
-HELP_DURASEW1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more.
-HELP_DURASEW2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more.
-HELP_DURASEW3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more.
+HELP_DURASEW1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more, but take longer to make.
+HELP_DURASEW2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more, but take longer to make.
+HELP_DURASEW3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more, but take longer to make.
 DATA_=Strong,Reinforced,Fortified
 
 DURASHAPE@x1=Durable Shaping @x2,3,X2,-SKILL +Carpentry +Scrimshaw,,+STR {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft armors and clothing to be more protective.
-HELP_DURASHAPE1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more.
-HELP_DURASHAPE2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more.
-HELP_DURASHAPE3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more.
+HELP_DURASHAPE1=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Strong" are a little heavier, slightly more protective, and worth a little more, but take longer to make.
+HELP_DURASHAPE2=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Reinforced" are heavier, more protective, and worth more, but take longer to make.
+HELP_DURASHAPE3=<EXPERTISE>The ability to craft armors and clothing to be more protective. Items crafted "Fortified" are much heavier, a lot more protective, and worth much more, but take longer to make.
 DATA_=Strong,Reinforced,Fortified
 
 QUALCRAFT@x1=Quality Crafting @x2,3,X3,-SKILL +Carpentry +Armorsmithing +MasterArmorsmithing +Blacksmithing +Cobbling +Costuming +Fletching +JewelMaking +LeatherWorking +MasterCostuming +MasterLeatherWorking +MasterTailoring +ScrimShaw +Sculpting +Tailoring +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing +Weaving,-CLASS +Archon,+CHA {10+(4*@x1)},0,20,0,0,0
 HELP_=<EXPERTISE>The ability to craft items of the highest quality.
-HELP_QUALCRAFT1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more.
-HELP_QUALCRAFT2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more.
-HELP_QUALCRAFT3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed.
+HELP_QUALCRAFT1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more, but take longer to make.
+HELP_QUALCRAFT2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more, but take longer to make.
+HELP_QUALCRAFT3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed, but take longer to make.
 DATA_=Fine,Beautiful,Exquisite
 
 QUALMETAL@x1=Quality Metalworking @x2,3,X3,-SKILL +JewelMaking +Blacksmithing +Armorsmithing +MasterArmorsmithing +Torturesmithing  +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing,,+CHA {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft metal items of the highest quality.
-HELP_QUALMETAL1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more.
-HELP_QUALMETAL2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more.
-HELP_QUALMETAL3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed.
+HELP_QUALMETAL1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more, but take longer to make.
+HELP_QUALMETAL2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more, but take longer to make.
+HELP_QUALMETAL3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed, but take longer to make.
 DATA_=Fine,Beautiful,Exquisite
 
 QUALSEW@x1=Quality Sewing @x2,3,X3,-SKILL +Tailoring +Leatherworking +Costuming +MasterTailoring +MasterLeatherworking +MasterCostuming +Cobbling +Taxidermy +Weaving,,+CHA {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items of the highest quality.
-HELP_QUALSEW1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more.
-HELP_QUALSEW2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more.
-HELP_QUALSEW3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed.
+HELP_QUALSEW1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more, but take longer to make.
+HELP_QUALSEW2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more, but take longer to make.
+HELP_QUALSEW3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed, but take longer to make.
 DATA_=Fine,Beautiful,Exquisite
 
 QUALSHAPE@x1=Quality Shaping @x2,3,X3,-SKILL +Carpentry +Sculpting +Pottery +Glassblowing +Scrimshaw +WandMaking +StaffMaking,,+CHA {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items of the highest quality.
-HELP_QUALSHAPE1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more.
-HELP_QUALSHAPE2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more.
-HELP_QUALSHAPE3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed.
+HELP_QUALSHAPE1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more, but take longer to make.
+HELP_QUALSHAPE2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more, but take longer to make.
+HELP_QUALSHAPE3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed, but take longer to make.
 DATA_=Fine,Beautiful,Exquisite
 
 QUALFAB@x1=Quality Fabricating @x2,3,X3,-SKILL +Papermaking +Fletching +InstrumentMaking +CageBuilding +ShipBuilding +Siegecraft +Wainwrighting,,+CHA {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft items of the highest quality.
-HELP_QUALFAB1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more.
-HELP_QUALFAB2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more.
-HELP_QUALFAB3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed.
+HELP_QUALFAB1=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Fine" are worth more, but take longer to make.
+HELP_QUALFAB2=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Beautiful" are worth more, but take longer to make.
+HELP_QUALFAB3=<EXPERTISE>The ability to craft items of the highest quality. Items crafted "Exquisite" are worth much more and grant extra charisma from being well dressed, but take longer to make.
 DATA_=Fine,Beautiful,Exquisite
 
 QUICKCRAFT@x1=Quick Worker @x2,10,TIME,-SKILLFLAG "+COMMON SKILL" +JAVACLASS -Dissertating -DiligentStudying,-CLASS +Archon,+WIS {10+@x1},0,20,0,0,0
@@ -572,16 +578,16 @@ HELP_=<EXPERTISE>The ability to build more quickly and efficiently.
 
 LTHLCRAFT@x1=Lethal Crafting @x2,3,X4,-SKILL +Carpentry +Fletching +ScrimShaw +Leatherworking +MasterLeatherworking +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing +StaffMaking,,+CON {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft weapons that are more deadly than usual.
-HELP_LTHLCRAFT1=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Damaging" are slightly more damaging, and worth slightly more.
-HELP_LTHLCRAFT2=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Brutal" are a little more damaging, and worth more.
-HELP_LTHLCRAFT3=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Lethal" are more damaging, and worth much more.
+HELP_LTHLCRAFT1=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Damaging" are slightly more damaging, and worth slightly more, but take longer to make.
+HELP_LTHLCRAFT2=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Brutal" are a little more damaging, and worth more, but take longer to make.
+HELP_LTHLCRAFT3=<EXPERTISE>The ability to craft weapons that are more deadly than usual. Items crafted "Lethal" are more damaging, and worth much more, but take longer to make.
 DATA_=Damaging,Brutal,Lethal
 
 CNTRCRAFT@x1=Counterbalance Crafting @x2,3,X5,-SKILL +Carpentry +Fletching +ScrimShaw +Weaponsmithing +MasterWeaponsmithing +LegendaryWeaponsmithing +StaffMaking +LeatherWorking +MasterLeatherWorking,,+INT {10+(4*@x1)},0,2,0,0,0
 HELP_=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual.
-HELP_CNTRCRAFT1=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Even" are slightly better for attack, and worth a little more.
-HELP_CNTRCRAFT2=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Balanced" are better for attack, and worth more.
-HELP_CNTRCRAFT3=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Counterbalanced" are much better for attack, and worth a lot more.
+HELP_CNTRCRAFT1=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Even" are slightly better for attack, and worth a little more, but take longer to make.
+HELP_CNTRCRAFT2=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Balanced" are better for attack, and worth more, but take longer to make.
+HELP_CNTRCRAFT3=<EXPERTISE>The ability to craft weapons that are more balanced for attacking than usual. Items crafted "Counterbalanced" are much better for attack, and worth a lot more, but take longer to make.
 DATA_=Even,Balanced,Counterbalanced
 
 ENERGIST@x1=Energist @x2,10,X1,-SKILLFLAG +ELECTROCUTING,-MAXCLASSLEVEL +>={26+(5*@x1)},+DEX {12+@x1} ,0,1,0,0,0

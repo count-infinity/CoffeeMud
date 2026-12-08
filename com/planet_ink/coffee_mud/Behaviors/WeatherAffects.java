@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -176,6 +176,35 @@ public class WeatherAffects extends PuddleMaker
 		resetDustTicks();
 	}
 
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+				+"(puddlepct=[NUMBER(prompt=Puddle Pct Chance 0-100/colh=Puddle)])/"
+				+"(windsheer=[NUMBER(prompt=Wind Sheer Pct Chance 0-100/colh=Wind)])/"
+				+"(rainSlipChance=[NUMBER(prompt=Rain Slip Pct Chance 0-100/colh=Rain)])/"
+				+"(snowSlipChance=[NUMBER(prompt=Snow Pct Chance 0-100/colh=Snow)])/"
+				+"(sleetSlipChance=[NUMBER(prompt=Sleet Pct Chance 0-100/colh=Sleet)])/"
+				+"(iceoverchance=[NUMBER(prompt=Freeze Pct Chance 0-100/colh=Freeze)])/"
+				+"(droughtFireChance=[NUMBER(prompt=Drought Fire Pct Chance 0-100/colh=Drought)])/"
+				+"(boatSlipChance=[NUMBER(prompt=Boat Slip Pct Chance 0-100/colh=Boat)])/"
+				+"(botherticks=[NUMBER(prompt=Bother Ticks/colh=Bother)])/"
+				+"(diseaseticks=[NUMBER(prompt=Disease Ticks/colh=Disease)])/"
+				+"(rustticks=[NUMBER(prompt=Rust Ticks/colh=Rust)])/"
+				+"(lightningticks=[NUMBER(prompt=Lightning Ticks/colh=Lightning)])/"
+				+"(rumbleticks=[NUMBER(prompt=Rumble Ticks/colh=Rumble)])/"
+				+"(gustticks=[NUMBER(prompt=Gust Ticks/colh=Gust)])/"
+				+"(tornadoticks=[NUMBER(prompt=Tornado Ticks/colh=Tornado)])/"
+				+"(hailticks=[NUMBER(prompt=Hail Ticks/colh=Hail)])/"
+				+"(dustticks=[NUMBER(prompt=Dust Ticks/colh=Dust)])/"
+				+"(shipdmgpct=(\")[CMATH_FORMULA(prompt=Ship Dmg Pct/colh=ShipDmg%)](\"))/"
+				+"(dmgship=(\")[CMATH_FORMULA(prompt=Ship Dmg/colh=ShipDmg)](\"))/"
+				+"(dmgname=(\")[STRING(prompt=Ship Dmg Name/colh=ShipDmgNm)..\"](\"))/"
+				+"(weather=(\")[WEATHER_CODE_NUM(prompt=Weather Code/colh=Weather)](\"))/"
+				+"(skyweather=(\")[WEATHER_CODE_NUM(prompt=Sky Weather Code/colh=SkyWeather)](\"))"
+				+")...)";
+	}
+
 	private void resetBotherTicks()
 	{
 		botherDown = CMParms.getParmInt(parms, "botherticks", Climate.WEATHER_TICK_DOWN / 3);
@@ -245,13 +274,15 @@ public class WeatherAffects extends PuddleMaker
 	{
 		if(room == null)
 			return Climate.WEATHER_CLEAR;
-		if(room.getArea() instanceof Boardable)
+		final Area A = room.getArea();
+		boolean hasASky = CMLib.map().hasASky(room);
+		if((A instanceof Boardable)&&(hasASky))
 		{
-			room=CMLib.map().roomLocation(((Boardable)room.getArea()).getBoardableItem());
+			room=CMLib.map().roomLocation(((Boardable)A).getBoardableItem());
 			if(room == null)
 				return Climate.WEATHER_CLEAR;
+			hasASky = CMLib.map().hasASky(room);
 		}
-		final boolean hasASky = CMLib.map().hasASky(room);
 		if(host instanceof Room)
 		{
 			if((forceSkyWeatherCode >= 0)&&(hasASky))
@@ -476,29 +507,30 @@ public class WeatherAffects extends PuddleMaker
 					case Climate.WEATHER_SNOW:
 						if(((R.getClimateType()&Places.CLIMASK_WINDY)!=0)
 						&&(CMLib.dice().rollPercentage()<boatSlipChance))
-							what="cold snowy winds"; // never L(
+							what=L("cold snowy winds");
 						break;
 					case Climate.WEATHER_RAIN:
 						if(((R.getClimateType()&Places.CLIMASK_WINDY)!=0)
 						&&(CMLib.dice().rollPercentage()<boatSlipChance))
-							what="strong rainy winds"; // never L(
+							what=L("strong rainy winds");
 						break;
 					case Climate.WEATHER_BLIZZARD:
 						if(CMLib.dice().rollPercentage()<(boatSlipChance * 1.5))
-							what="blizzard"; // never L(
+							what=L("blizzard");
 						break;
 					case Climate.WEATHER_THUNDERSTORM:
 						if(CMLib.dice().rollPercentage()<(boatSlipChance * 1.5))
-							what="thunderstorm"; // never L(
+							what=L("thunderstorm");
 						break;
 					case Climate.WEATHER_DUSTSTORM:
 						if(CMLib.dice().rollPercentage()<boatSlipChance)
-							what="strong winds"; // never L(
+							what=L("strong winds");
 						break;
 					}
 					if(what!=null)
 					{
-						final CMMsg wmsg=CMClass.getMsg(msg.source(),riding,CMMsg.MSG_WEATHER,L("^W<S-NAME> make(s) no progress in the "+what+".^?"));
+						final CMMsg wmsg=CMClass.getMsg(msg.source(),riding,CMMsg.MSG_WEATHER,
+								L("^W<S-NAME> make(s) no progress in the @x1.^?",what));
 						if(R.okMessage(msg.source(), wmsg))
 						{
 							R.send(msg.source(), wmsg);
@@ -512,7 +544,8 @@ public class WeatherAffects extends PuddleMaker
 										final Room sR=sr.nextElement();
 										if((sR!=null)
 										&&((sR.domainType()&Room.INDOORS)==0))
-											sR.show(msg.source(),null,CMMsg.MSG_OK_ACTION,L("^W<S-NAME> make(s) no progress in the "+what+".^?"));
+											sR.show(msg.source(),null,CMMsg.MSG_OK_ACTION,
+													L("^W<S-NAME> make(s) no progress in the @x1.^?",what));
 									}
 								}
 
@@ -534,16 +567,16 @@ public class WeatherAffects extends PuddleMaker
 				case Climate.WEATHER_BLIZZARD:
 				case Climate.WEATHER_SNOW:
 					if(CMLib.dice().rollPercentage()<snowSlipChance)
-						what="cold wet"; // never L(
+						what=L("cold wet");
 					break;
 				case Climate.WEATHER_RAIN:
 				case Climate.WEATHER_THUNDERSTORM:
 					if(CMLib.dice().rollPercentage()<rainSlipChance)
-						what="slippery wet"; // never L(
+						what=L("slippery wet");
 					break;
 				case Climate.WEATHER_SLEET:
 					if(CMLib.dice().rollPercentage()<sleetSlipChance)
-						what="icy"; // never L(
+						what=L("icy");
 					break;
 				}
 				if((what!=null)
@@ -552,7 +585,7 @@ public class WeatherAffects extends PuddleMaker
 				&&(msg.source().riding()==null)
 				&&(CMLib.dice().rollPercentage()>((msg.source().charStats().getStat(CharStats.STAT_DEXTERITY)*3)+25)))
 				{
-					if(R.show(msg.source(),null,CMMsg.MSG_WEATHER,L("^W<S-NAME> slip(s) on the "+what+" ground.^?")))
+					if(R.show(msg.source(),null,CMMsg.MSG_WEATHER,L("^W<S-NAME> slip(s) on the @x1 ground.^?",what)))
 					{
 						final Ability A=CMClass.getAbility("Skill_Trip");
 						A.startTickDown(msg.source(), msg.source(), 3);
@@ -990,12 +1023,18 @@ public class WeatherAffects extends PuddleMaker
 							mob.tell(L("^JThe wind gusts around you.^?@x1",CMLib.protocol().msp("wind.wav",40)));
 						break;
 					case Climate.WEATHER_HEAT_WAVE:
+					{
 						if((roomWeather(host,R,areaWeather)==Climate.WEATHER_HEAT_WAVE)
 						&&(mob.charStats().getStat(CharStats.STAT_SAVE_FIRE)<10)
 						&&((mob.fetchWornItems(Item.WORN_TORSO,(short)0,(short)0).size()>0)
 							||(mob.fetchWornItems(Item.WORN_ABOUT_BODY,(short)0,(short)0).size()>0)))
+						{
 							mob.tell(L("^JYou are sweating in the grueling heat.^?"));
+							final int factor = 4;
+							mob.curState().adjThirst(-(R.thirstPerRound()*factor),mob.maxState().maxThirst(mob.baseWeight()));
+						}
 						break;
+					}
 					case Climate.WEATHER_WINTER_COLD:
 						if((roomWeather(host,R,areaWeather)==Climate.WEATHER_WINTER_COLD)
 						&&(mob.charStats().getStat(CharStats.STAT_SAVE_COLD)<10))

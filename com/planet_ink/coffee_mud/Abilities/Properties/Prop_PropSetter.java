@@ -13,6 +13,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,7 +22,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -65,6 +66,13 @@ public class Prop_PropSetter extends Property implements TriggeredAffect
 	public long flags()
 	{
 		return 0;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([ONEWORD(prompt=Stat/colh=Stat)]=(\")[STRING(prompt=Value/colh=Value)...](\"))..."
+				+"([XML(prompt=Previous/colh=Previous).. ]))";
 	}
 
 	protected LinkedList<Quad<Integer,Modifiable,String,String>> previous =
@@ -148,8 +156,8 @@ public class Prop_PropSetter extends Property implements TriggeredAffect
 			previous.clear();
 			if(xml.length()>0)
 			{
-				final List<XMLLibrary.XMLTag> tags = CMLib.xml().parseAllXML(xml);
-				for(final XMLLibrary.XMLTag tag : tags)
+				final List<XMLTag> tags = CMLib.xml().parseAllXML(xml);
+				for(final XMLTag tag : tags)
 				{
 					if((tag.getParmValue("STAT")!=null)
 					&&(tag.getParmValue("ID")!=null))
@@ -432,24 +440,38 @@ public class Prop_PropSetter extends Property implements TriggeredAffect
 						final Modifiable M = findModifiable(affected, changeStat);
 						if(M != null)
 						{
-							final String oldValue = M.getStat(changeStat);
+							final String oldValue = CMLib.coffeeMaker().getAnyGenStat(M,changeStat);
 							if(!perm)
 								previous.add(new Quad<Integer,Modifiable,String,String>(identity,M,changeStat,oldValue));
 							String finalVal = value;
-							if((value != null) && (value.indexOf('@')>=0))
+							if((finalVal != null) && ((finalVal.indexOf('@')>=0)||(finalVal.indexOf("${")>=0)))
 							{
-								if(CMath.isMathExpression(value))
+								int xs = finalVal.indexOf("${");
+								while (xs>=0)
+								{
+									final int xe=finalVal.indexOf("}",xs+2);
+									if(xe > xs)
+									{
+										final String var = finalVal.substring(xs+2,xe);
+										final String valValue = CMLib.coffeeMaker().getAnyGenStat(M,var);
+										finalVal = finalVal.substring(0,xs)+valValue+value.substring(xe+1);
+										xs = finalVal.indexOf("${",xs);
+									}
+									else
+										xs = finalVal.indexOf("${",xs+2);
+								}
+								if(CMath.isMathExpression(finalVal))
 								{
 									final double[] vars = new double[] {
 										CMath.s_double(oldValue),
 									};
-									if((value.indexOf('.')>=0)||((oldValue!=null)&&(oldValue.indexOf('.')>=0)))
-										finalVal = "" + CMath.parseMathExpression(value,vars);
+									if((finalVal.indexOf('.')>=0)||((oldValue!=null)&&(oldValue.indexOf('.')>=0)))
+										finalVal = "" + CMath.parseMathExpression(finalVal,vars);
 									else
-										finalVal = "" + CMath.parseIntExpression(value,vars);
+										finalVal = "" + CMath.parseIntExpression(finalVal,vars);
 								}
 							}
-							M.setStat(changeStat, finalVal);
+							CMLib.coffeeMaker().setAnyGenStat(M,changeStat, finalVal);
 							affected.recoverPhyStats();
 							if(affected instanceof MOB)
 							{

@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Set;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -152,7 +152,7 @@ public class Chant_CloudWalk extends Chant
 			return false;
 		if(target.fetchEffect(ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already a cloud walker"));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already a cloud walker"), commands);
 			return false;
 		}
 

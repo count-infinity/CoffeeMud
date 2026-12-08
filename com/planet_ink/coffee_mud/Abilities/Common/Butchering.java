@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -208,13 +208,13 @@ public class Butchering extends GatheringSkill
 		   ||((DeadBody)I).isPlayerCorpse()
 		   ||(((DeadBody)I).charStats().getMyRace()==null))
 		{
-			commonTelL(mob,"You can't butcher @x1.",I.name(mob));
+			commonFaiL(mob,commands,"You can't butcher @x1.",I.name(mob));
 			return false;
 		}
 		final List<RawMaterial> resources=((DeadBody)I).charStats().getMyRace().myResources();
 		if((resources==null)||(resources.size()==0))
 		{
-			commonTelL(mob,"There doesn't appear to be any good parts on @x1.",I.name(mob));
+			commonFaiL(mob,commands,"There doesn't appear to be any good parts on @x1.",I.name(mob));
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

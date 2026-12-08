@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -378,7 +378,7 @@ public class Prayer_MalignedPortal extends Prayer
 		if(mob.isInCombat())
 		{
 			if(secondsElapsed > 0)
-				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, "<S-YOUPOSS> prayer is disrupted.");
+				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, L("<S-YOUPOSS> prayer is disrupted."));
 			else
 				mob.tell(L("Being in combat disrupts your prayer."));
 			return false;
@@ -387,7 +387,7 @@ public class Prayer_MalignedPortal extends Prayer
 		||((secondsElapsed > 1) && (this.oldRoom != mob.location())))
 		{
 			if(secondsElapsed > 0)
-				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, "<S-YOUPOSS> prayer is disrupted.");
+				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, L("<S-YOUPOSS> prayer is disrupted."));
 			else
 				mob.tell(L("You can't do that right now."));
 			return false;
@@ -395,7 +395,7 @@ public class Prayer_MalignedPortal extends Prayer
 		if(!CMLib.flags().isStanding(mob))
 		{
 			if(secondsElapsed > 0)
-				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, "<S-YOUPOSS> prayer is disrupted.");
+				oldRoom.show(mob,null,null,CMMsg.MSG_OK_VISUAL, L("<S-YOUPOSS> prayer is disrupted."));
 			else
 				mob.tell(L("You need to stand up!"));
 			return false;

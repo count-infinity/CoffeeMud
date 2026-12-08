@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,6 +99,15 @@ public interface Ability extends Environmental
 	 * @return Ability.QUALITY_* constant classification
 	 */
 	public int castingQuality(MOB mob, Physical target);
+
+	/**
+	 * Returns the number of ticks that must pass between uses of this skill.
+	 * This is not the duration of the skill, but rather the cooldown time after
+	 * use.
+	 *
+	 * @return number of ticks between uses
+	 */
+	public int getTicksBetweenCasts();
 
 	/**
 	 * Returns a bitmap giving some specific information about
@@ -871,6 +880,8 @@ public interface Ability extends Environmental
 	public static final int DOMAIN_ROPEUSE=80<<5;
 	/** constant mask returned by classificationCode() designating this ability as being a land travel skill @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#classificationCode() */
 	public static final int DOMAIN_TRAVEL=81<<5;
+	/** constant used to mask classificationCode() designating this ability as being economical skill. @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#classificationCode() */
+	public static final int DOMAIN_ECONOMIC=82<<5;
 	/** Number of base ability domains defined by the codebase */
 	public static final int NUM_BASE_DOMAINS = 82;
 	/** constant used to mask classificationCode() to return only the higher order DOMAIN_* constant. @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#classificationCode() */
@@ -900,7 +911,7 @@ public interface Ability extends Environmental
 			"SHIELD_USE","CRIMINAL","LEGAL","FITNESS","THEATRE",
 			"BUILDING","WATER_LORE","WATER_CONTROL","SEA_TRAVEL",
 			"EDUCATION_LORE","EPICUREAN","COSMOLOGY","ROPE_USE",
-			"TRAVEL"
+			"TRAVEL", "ECONOMIC"
 		}));
 		/** array of string verbs for the DOMAIN_* constants, indexed by their values */
 		public static final List<String> VERBS=new MinSizedList<String>(new XVector<String>(new String[]{
@@ -924,7 +935,7 @@ public interface Ability extends Environmental
 			"Shield Using","Crimemaking","Legalizing","Fitness","Acting",
 			"Building","Water Lore","Water Control","Sea Travel",
 			"Educating","Indulging","Cosmologing","Roping",
-			"Travelling"
+			"Travelling", "Economizing"
 		}));
 	}
 
@@ -1017,6 +1028,9 @@ public interface Ability extends Environmental
 	public static final long FLAG_FEARING=549755813888L;
 	/** constant mask for the flags() method designating that this ability is divining @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#flags() */
 	public static final long FLAG_DIVINING=1099511627776L;
+	/** constant mask for the flags() method designating that this ability is divining @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#flags() */
+	public static final long FLAG_POLYMORPHING=2199023255552L;
+
 
 	/** array of string descriptions for the FLAG_* constants, indexed by their values */
 	public static final String[] FLAG_DESCS=
@@ -1061,7 +1075,8 @@ public interface Ability extends Environmental
 		"NODISENCHANT",
 		"STEALING",
 		"FEARING",
-		"DIVINING"
+		"DIVINING",
+		"POLYMORPHING"
 	};
 
 	/** constant for the abstractQuality and other methods.  Means that this skill would not make the target happy. see {@link com.planet_ink.coffee_mud.Abilities.interfaces.Ability#abstractQuality()}*/

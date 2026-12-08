@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -107,6 +107,7 @@ public class CombatDummy extends StdMOB
 				R.addItem(cI, Expire.Player_Drop);
 				CMLib.commands().postGet(msg.source(), null, cI, false);
 				cI.setCageFlagsBitmap(0);
+				killMeDead(false);
 				return false;
 			}
 		}

@@ -18,7 +18,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,6 +52,22 @@ public class GenTitle extends StdTitle
 		baseGoldValue=5;
 		basePhyStats().setLevel(1);
 		recoverPhyStats();
+	}
+
+	@Override
+	public void setOwner(final ItemPossessor owner)
+	{
+		super.setOwner(owner);
+		if((owner instanceof Room)&&(landPropertyID()!=null)&&(landPropertyID().length()>0))
+			for(final Enumeration<Item> i=((Room)owner).items();i.hasMoreElements();)
+			{
+				final Item I=i.nextElement();
+				if((I!=this)&&(I instanceof LandTitle)&&(landPropertyID().equalsIgnoreCase(((LandTitle)I).landPropertyID())))
+				{
+					Log.errOut("GenTitle",new Exception("duplicate title"),"duplicate title in \""+((Room)owner).roomID()+"\": "+I.databaseID()+" and "+databaseID()+" both claim \""+landPropertyID()+"\"");
+					break;
+				}
+			}
 	}
 
 	@Override

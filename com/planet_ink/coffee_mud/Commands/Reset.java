@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -621,7 +621,7 @@ public class Reset extends StdCommand
 			final int levelHigh = CMath.s_int(rest.substring(x+1).trim());
 			if((levelLow < 1)||(levelHigh<levelLow))
 			{
-				mob.tell(L("Illegal range "+rest.substring(0,x).trim()+" to "+rest.substring(x+1).trim()));
+				mob.tell(L("Illegal range @x1 to @x2",rest.substring(0,x).trim(),rest.substring(x+1).trim()));
 				return false;
 			}
 			final Session sess=mob.session();
@@ -665,12 +665,18 @@ public class Reset extends StdCommand
 			}
 		}
 		else
+		if(s.equalsIgnoreCase("tickcounters"))
+		{
+			CMLib.threads().resetReportTotals();
+			mob.tell(L("Done."));
+		}
+		else
 		if(s.equalsIgnoreCase("sorthelp"))
 		{
 			final List<helpSets> sets = new ArrayList<helpSets>();
 			if((rest==null)||(rest.length()==0))
 			{
-				mob.tell("Which? "+CMParms.toListString(helpSets.values())+", ALL");
+				mob.tell(L("Which? @x1, ALL",CMParms.toListString(helpSets.values())));
 				return false;
 			}
 			Boolean skipPrompt=null;
@@ -695,7 +701,7 @@ public class Reset extends StdCommand
 				final helpSets help=(helpSets)CMath.s_valueOf(helpSets.class, rest.toUpperCase().trim());
 				if(help == null)
 				{
-					mob.tell("Which? "+CMParms.toListString(helpSets.values())+", ALL");
+					mob.tell(L("Which? @x1, ALL",CMParms.toListString(helpSets.values())));
 					return false;
 				}
 				sets.add(help);
@@ -704,7 +710,7 @@ public class Reset extends StdCommand
 			Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 			for(final helpSets help : sets)
 			{
-				mob.tell("Processing: "+help.file);
+				mob.tell(L("Processing: @x1",help.file));
 				final CMFile F=new CMFile(help.file,mob);
 
 				final List<String> batch=Resources.getFileLineVector(F.text());
@@ -721,7 +727,7 @@ public class Reset extends StdCommand
 							continue;
 						if(x<0)
 						{
-							mob.tell("Unstarted batch at "+s1);
+							mob.tell(L("Unstarted batch at @x1",s1));
 							return false;
 						}
 						else
@@ -771,12 +777,12 @@ public class Reset extends StdCommand
 						bup[1]=ids.get(A.ID().toUpperCase().replace(' ','_'));
 						if((bup[0]==null)&&(bup[1]==null))
 						{
-							mob.tell("Warning: Not found: "+A.ID());
+							mob.tell(L("Warning: Not found: @x1",A.ID()));
 						}
 						else
 						if((bup[0]!=null)&&(bup[1]!=null)&&(bup[0]!=bup[1]))
 						{
-							mob.tell("Warning: Mis found: "+A.ID());
+							mob.tell(L("Warning: Mis found: @x1",A.ID()));
 							mob.tell("1: "+bup[0].toString());
 							mob.tell("2: "+bup[1].toString());
 							return false;
@@ -804,8 +810,8 @@ public class Reset extends StdCommand
 							}
 							if(!batches.contains(bp))
 							{
-								mob.tell("Warning: Re found: "+A.ID());
-								mob.tell("Info   : Re found: "+bp.toString());
+								mob.tell(L("Warning: Re found: @x1",A.ID()));
+								mob.tell(L("Info   : Re found: @x1",bp.toString()));
 							}
 							else
 							{
@@ -823,12 +829,12 @@ public class Reset extends StdCommand
 					final int x=b.toString().indexOf('=');
 					if(x<0)
 					{
-						mob.tell("Error: Unused: "+CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(b.substring(0,30),"\n"," "),"\r"," "),"\\n"," "),"\\r"," "));
+						mob.tell(L("Error: Unused: @x1",CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(b.substring(0,30),"\n"," "),"\r"," "),"\\n"," "),"\\r"," ")));
 						return false;
 					}
 					else
 					{
-						mob.tell("Warning: Unused: "+CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(b.substring(0,30),"\n"," "),"\r"," "),"\\n"," "),"\\r"," "));
+						mob.tell(L("Warning: Unused: @x1",CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(CMStrings.replaceAll(b.substring(0,30),"\n"," "),"\r"," "),"\\n"," "),"\\r"," ")));
 						skills.add(b.substring(0,x).toUpperCase(),b);
 					}
 				}
@@ -972,11 +978,19 @@ public class Reset extends StdCommand
 		else
 		if(s.equalsIgnoreCase("INIFILE")||s.equalsIgnoreCase("coffeemud.ini"))
 		{
-			final CMProps ipage=CMProps.loadPropPage(CMProps.getVar(CMProps.Str.INIPATH));
+			final CMProps ipage=CMProps.instance();
+			ipage.clear();
+			ipage.load(CMProps.getVar(CMProps.Str.INIPATH));
 			if((ipage!=null)&&(ipage.isLoaded()))
 			{
 				CMProps.instance().resetSecurityVars();
 				CMProps.instance().resetSystemVars();
+				final String normalChannels=ipage.getStr("CHANNELS");
+				final String i3Channels=ipage.getBoolean("RUNI3SERVER") ? ipage.getStr("ICHANNELS") : "";
+				final String imc2Channels=ipage.getBoolean("RUNIMC2CLIENT") ? ipage.getStr("IMC2CHANNELS") : "";
+				CMLib.channels().loadChannels(normalChannels,i3Channels,imc2Channels);
+				CMLib.journals().loadCommandJournals(ipage.getStr("COMMANDJOURNALS"));
+				CMLib.journals().loadForumJournals(ipage.getStr("FORUMJOURNALS"));
 				mob.tell(L("Done."));
 			}
 			else
@@ -1135,7 +1149,7 @@ public class Reset extends StdCommand
 		else
 		if(s.equalsIgnoreCase("propertygarbage"))
 		{
-			if(mob.session().confirm(L("Reset all unowned property to default room descriptions?"), L("N")))
+			if(mob.session().confirm(L("Reset all unowned property to default room descriptions?"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				Room R=null;
@@ -1161,7 +1175,7 @@ public class Reset extends StdCommand
 		else
 		if(s.equalsIgnoreCase("racestatgains")&&(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDRACES)))
 		{
-			if(mob.session().confirm(L("Alter the stat gains every generic race automatically?"), L("N")))
+			if(mob.session().confirm(L("Alter the stat gains every generic race automatically?"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				for(final Enumeration<Race> e=CMClass.races();e.hasMoreElements();)
@@ -1195,7 +1209,7 @@ public class Reset extends StdCommand
 		else
 		if(s.equalsIgnoreCase("genraceagingcharts")&&(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDRACES)))
 		{
-			if(mob.session().confirm(L("Alter the aging charts of every race automatically?"), L("N")))
+			if(mob.session().confirm(L("Alter the aging charts of every race automatically?"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				for(final Enumeration<Race> e=CMClass.races();e.hasMoreElements();)
@@ -1252,7 +1266,7 @@ public class Reset extends StdCommand
 			final List<Race> racesToDo = new ArrayList<Race>();
 			if(rest.length()==0)
 			{
-				if(mob.session().confirm(L("Recreate all the gen-mixed-races?!"), L("N")))
+				if(mob.session().confirm(L("Recreate all the gen-mixed-races?!"), ("N")))
 				{
 					Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 					for(final Enumeration<Race> e=CMClass.races();e.hasMoreElements();)
@@ -1301,7 +1315,7 @@ public class Reset extends StdCommand
 						{
 							final String oldID = R.ID();
 							R1.setStat("ID", R.ID());
-							mob.tell("Name Fixed: "+oldID+" into "+R1.ID());
+							mob.tell(L("Name Fixed: @x1 into @x2",oldID,R1.ID()));
 							CMLib.database().DBDeleteRace(oldID);
 							CMLib.database().DBCreateRace(R1.ID(), R1.racialParms());
 						}
@@ -1311,7 +1325,7 @@ public class Reset extends StdCommand
 							R1R.setStat("ID", R.ID());
 							if(R.ID().length()!=R1R.ID().length())
 							{
-								mob.tell("Redoing: "+R1R.ID()+" because "+R1.ID()+"!="+R.ID());
+								mob.tell(L("Redoing: @x1 because @x2!=@x3",R1R.ID(),R1.ID(),R.ID()));
 								R1=racesToBaseFrom.get(0);
 								for(int r=1;r<racesToBaseFrom.size();r++)
 								{
@@ -1321,7 +1335,7 @@ public class Reset extends StdCommand
 								}
 								if(!R1.ID().equals(R.ID()))
 								{
-									mob.tell("UGH -- Giving up on "+R.ID()+" and keeping it...");
+									mob.tell(L("UGH -- Giving up on @x1 and keeping it...",R.ID()));
 									CMLib.database().DBCreateRace(R.ID(), R.racialParms());
 									CMClass.addRace(R);
 								}
@@ -1330,12 +1344,12 @@ public class Reset extends StdCommand
 							{
 								CMLib.database().DBCreateRace(R1R.ID(), R1R.racialParms());
 								CMClass.addRace(R1R);
-								mob.tell("Duplicated: "+R1.ID()+" into "+R1R.ID());
+								mob.tell(L("Duplicated: @x1 into @x2",R1.ID(),R1R.ID()));
 							}
 						}
 					}
 					else
-						mob.tell("Recreated: "+R1.ID());
+						mob.tell(L("Recreated: @x1",R1.ID()));
 				}
 			}
 		}
@@ -1348,7 +1362,7 @@ public class Reset extends StdCommand
 				mob.tell(L("Which bank?"));
 				return false;
 			}
-			if(mob.session().confirm(L("Inspect and update all COIN objects in player bank accounts?"), L("N")))
+			if(mob.session().confirm(L("Inspect and update all COIN objects in player bank accounts?"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				final List<JournalEntry> V=CMLib.database().DBReadJournalMsgsByUpdateDate(bank, true);
@@ -1376,7 +1390,7 @@ public class Reset extends StdCommand
 				s=commands.get(1);
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Alter every mobs combat stats to system defaults?!"), L("N")))
+			if(mob.session().confirm(L("Alter every mobs combat stats to system defaults?!"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				mob.session().print(L("working..."));
@@ -1506,7 +1520,7 @@ public class Reset extends StdCommand
 				s=commands.get(1);
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Alter weapon bearing mobs damage stat to damage-weapon or 0?!"), L("N")))
+			if(mob.session().confirm(L("Alter weapon bearing mobs damage stat to damage-weapon or 0?!"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				mob.session().print(L("working..."));
@@ -1633,7 +1647,7 @@ public class Reset extends StdCommand
 		{
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Alter every door called 'the ground'?!"), L("N")))
+			if(mob.session().confirm(L("Alter every door called 'the ground'?!"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1673,7 +1687,7 @@ public class Reset extends StdCommand
 		{
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Change all mobs armor to the codebase defaults?"), L("N")))
+			if(mob.session().confirm(L("Change all mobs armor to the codebase defaults?"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1723,7 +1737,7 @@ public class Reset extends StdCommand
 		{
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Alter every mobs money to system defaults?!"), L("N")))
+			if(mob.session().confirm(L("Alter every mobs money to system defaults?!"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1784,7 +1798,7 @@ public class Reset extends StdCommand
 				return false;
 			}
 
-			if(mob.session().confirm(L("Add this behavior/property to every Area?"), L("N")))
+			if(mob.session().confirm(L("Add this behavior/property to every Area?"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1841,7 +1855,7 @@ public class Reset extends StdCommand
 		{
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Begin scanning and altering the material type of all items?"), L("N")))
+			if(mob.session().confirm(L("Begin scanning and altering the material type of all items?"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1885,8 +1899,8 @@ public class Reset extends StdCommand
 												changedMOBS=changedMOBS||didSomething;
 												if(didSomething)
 												{
-													final int numInStock=SK.getShop().numberInStock(I);
-													final int stockPrice=SK.getShop().stockPrice(I);
+													final int numInStock=SK.getShop().numberInStock(null, I);
+													final int stockPrice=SK.getShop().stockPriceCode(I);
 													SK.getShop().delAllStoreInventory(I);
 													SK.getShop().addStoreInventory(I,numInStock,stockPrice);
 												}
@@ -1913,7 +1927,7 @@ public class Reset extends StdCommand
 		{
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Begin scanning mixed generic races for descrepencies?"), L("N")))
+			if(mob.session().confirm(L("Begin scanning mixed generic races for descrepencies?"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -1969,11 +1983,11 @@ public class Reset extends StdCommand
 							}
 							else
 							{
-								mob.tell("No race: "+racePart +" from "+R.name()+"("+R.ID()+")");
+								mob.tell(L("No race: @x1 from @x2(@x3)",racePart,R.name(),R.ID()));
 							}
 						}
 						if(genericOnlyFound.size()>0)
-							mob.tell("Found generic races not handled: "+CMParms.toListString(genericOnlyFound));
+							mob.tell(L("Found generic races not handled: @x1",CMParms.toListString(genericOnlyFound)));
 					}
 				}
 				for(int i=raceSets.size()-1;i>=0;i--)
@@ -1997,10 +2011,10 @@ public class Reset extends StdCommand
 									compareRaces(originalRace.ID(),originalRace,finalR,mob);
 								}
 								else
-									mob.tell("Failed single race:"+race2.ID());
+									mob.tell(L("Failed single race:@x1",race2.ID()));
 							}
 							else
-								mob.tell("Undoable single race:"+race2.ID());
+								mob.tell(L("Undoable single race:@x1",race2.ID()));
 						}
 						raceSets.remove(i);
 					}
@@ -2020,12 +2034,12 @@ public class Reset extends StdCommand
 							if(compareR==null)
 								compareR=CMClass.getRace(race2.ID()+race1.ID());
 							if(compareR==null)
-								mob.tell("Can't find "+race1.ID()+"-"+race2.ID());
+								mob.tell(L("Can't find @x1-@x2",race1.ID(),race2.ID()));
 							else
 								compareRaces(race1.ID()+race2.ID(),compareR,finalR,mob);
 						}
 						else
-							mob.tell("Failed single race:"+race2.ID());
+							mob.tell(L("Failed single race:@x1",race2.ID()));
 					}
 				}
 				//Race R1=CMLib.utensils().getMixedRace(firstR.ID(),secondR.ID());
@@ -2040,7 +2054,7 @@ public class Reset extends StdCommand
 
 			if(mob.session()==null)
 				return false;
-			if(mob.session().confirm(L("Begin scanning and altering all items to system defaults?"), L("N")))
+			if(mob.session().confirm(L("Begin scanning and altering all items to system defaults?"), ("N")))
 			{
 				mob.session().print(L("working..."));
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
@@ -2179,8 +2193,8 @@ public class Reset extends StdCommand
 										changedMOBS=changedMOBS||didSomething;
 										if(didSomething)
 										{
-											final int numInStock=SK.getShop().numberInStock(I);
-											final int stockPrice=SK.getShop().stockPrice(I);
+											final int numInStock=SK.getShop().numberInStock(null, I);
+											final int stockPrice=SK.getShop().stockPriceCode(I);
 											SK.getShop().delAllStoreInventory(I);
 											SK.getShop().addStoreInventory(I,numInStock,stockPrice);
 										}
@@ -2229,7 +2243,7 @@ public class Reset extends StdCommand
 				}
 				if(s.length()==0)
 				{
-					mob.tell("Reset whose visitation?");
+					mob.tell(L("Reset whose visitation?"));
 					return false;
 				}
 				final MOB M=CMLib.players().getLoadPlayer(s);
@@ -2248,7 +2262,7 @@ public class Reset extends StdCommand
 		else
 		if(s.equalsIgnoreCase("arearacemat")&&(CMSecurity.isASysOp(mob)))
 		{
-			if(mob.session().confirm(L("Begin scanning and altering all item materials and mob races manually?"), L("N")))
+			if(mob.session().confirm(L("Begin scanning and altering all item materials and mob races manually?"), ("N")))
 			{
 				// this is just utility code and will change frequently
 				final Area A=mob.location().getArea();
@@ -2423,8 +2437,8 @@ public class Reset extends StdCommand
 											if(returned>0)
 											{
 												somethingDone=true;
-												final int numInStock=SK.getShop().numberInStock(I);
-												final int stockPrice=SK.getShop().stockPrice(I);
+												final int numInStock=SK.getShop().numberInStock(null, I);
+												final int stockPrice=SK.getShop().stockPriceCode(I);
 												SK.getShop().delAllStoreInventory(I);
 												SK.getShop().addStoreInventory(I,numInStock,stockPrice);
 											}
@@ -2465,7 +2479,7 @@ public class Reset extends StdCommand
 		{
 			TechType[] types;
 			String[] names;
-			if(mob.session().confirm(L("Re-create all the manufacturers?"), L("N")))
+			if(mob.session().confirm(L("Re-create all the manufacturers?"), ("N")))
 			{
 				Log.infoOut(mob.Name()+" did: RESET "+CMParms.combine(commands));
 				final List<Manufacturer> m=new XVector<Manufacturer>(CMLib.tech().manufacterers());
@@ -2644,10 +2658,10 @@ public class Reset extends StdCommand
 		}
 		else
 		{
-			String firstPart="'@x1' is an unknown reset.  Try ROOM, AREA,";
+			String firstPart=L("'@x1' is an unknown reset.  Try ROOM, AREA,",s);
 			if(CMSecurity.isAllowedEverywhere(mob, CMSecurity.SecFlag.CMDPLAYERS))
-				firstPart+=" PASSWORD,";
-			mob.tell(L(firstPart+" MOBCOMBATSTATS ROOM, MOBCOMBATSTATS AREA *, MOBCOMBATSTATS WORLD *, MOBCOMBATSTATS CATALOG *, ITEMSTATS ROOM, ITEMSTATS AREA *, ITEMSTATS WORLD *, ITEMSTATS CATALOG *, AREARACEMAT *, AREAROOMIDS *, AREAINSTALL.\n\r * = Reset functions which may take a long time to complete.",s));
+				firstPart+=L(" PASSWORD,");
+			mob.tell(firstPart + L(" MOBCOMBATSTATS ROOM, MOBCOMBATSTATS AREA *, MOBCOMBATSTATS WORLD *, MOBCOMBATSTATS CATALOG *, ITEMSTATS ROOM, ITEMSTATS AREA *, ITEMSTATS WORLD *, ITEMSTATS CATALOG *, AREARACEMAT *, AREAROOMIDS *, AREAINSTALL.\n\r * = Reset functions which may take a long time to complete."));
 		}
 		return false;
 	}

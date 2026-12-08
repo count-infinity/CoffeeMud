@@ -3,7 +3,7 @@ import com.planet_ink.coffee_mud.core.CMFile.CMVFSFile;
 import com.planet_ink.coffee_mud.core.database.ClanLoader;
 import com.planet_ink.coffee_mud.core.database.DBConnections;
 import com.planet_ink.coffee_mud.core.database.DBConnector;
-import com.planet_ink.coffee_mud.core.database.DataLoader;
+import com.planet_ink.coffee_mud.core.database.PDataLoader;
 import com.planet_ink.coffee_mud.core.database.GAbilityLoader;
 import com.planet_ink.coffee_mud.core.database.GCClassLoader;
 import com.planet_ink.coffee_mud.core.database.GRaceLoader;
@@ -28,6 +28,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.Clan.MemberRecord;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -37,7 +38,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -86,7 +87,8 @@ public interface DatabaseEngine extends CMLibrary
 		DBJOURNALS,
 		DBQUEST,
 		DBCLANS,
-		DBBACKLOG
+		DBBACKLOG,
+		DBCOMMANDS
 	}
 
 	/**
@@ -162,6 +164,18 @@ public interface DatabaseEngine extends CMLibrary
 	 * @throws CMException any errors that occur
 	 */
 	public List<String[]> DBRawQuery(String sql) throws CMException;
+
+	/**
+	 * Validates that the database is at the proper version
+	 * @return null if the version is correct, otherwise an error message
+	 */
+	public String validateDatabaseVersion();
+
+	/**
+	 * Upgrades the database to the current version, if possible.
+	 * @return null if the version is correct or was upgraded, otherwise an error message
+	 */
+	public String upgradeDatabaseVersion();
 
 	/**
 	 * Table category: DBMAP
@@ -314,6 +328,18 @@ public interface DatabaseEngine extends CMLibrary
 	 * @return all the room content records
 	 */
 	public RoomContent[] DBReadAreaItems(String name);
+
+	/**
+	 * Table category: DBMAP
+	 *
+	 * Scans for all roomIDs that have the given tag
+	 * applied to them, or contained in an exit, item,
+	 * or mob therein.
+	 *
+	 * @param tag the tag to search for
+	 * @return the list of room ids that have this tag
+	 */
+	public List<String> findTaggedObjectRooms(final String tag);
 
 	/**
 	 * Table category: DBMAP
@@ -557,6 +583,16 @@ public interface DatabaseEngine extends CMLibrary
 
 	/**
 	 * Table category: DBMAP
+	 * Reads the rooms and their exits and their properties into
+	 * a fake area of the given name.
+	 *
+	 * @param areaName the area to read
+	 * @return the list of rooms in the fake area.
+	 */
+	public List<Room> DBReadAreaNavStructure(final String areaName);
+
+	/**
+	 * Table category: DBMAP
 	 * Reads all the room numbers for the area with the given name from the
 	 * database and returns a compressed roomnumberset object.
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.RoomnumberSet
@@ -585,6 +621,19 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param item the item to save
 	 */
 	public void DBUpdateItem(String roomID, Item item);
+
+	/**
+	 * Table category: DBMAP
+	 * Searches all room items to find rooms containing an item that matches
+	 * the given optional classid, and partially matches the given xml text.
+	 * A roomMask may also be given to help filter by areas.
+	 *
+	 * @param roomMask null or start to roomid field
+	 * @param classID null, or exact classid
+	 * @param textLike null, or anywhere LIKE match on the text/xml
+	 * @return empty list, or list of room ids where the items were found
+	 */
+	public List<String> DBFindRoomItemLocs(final String roomMask, final String classID, final String textLike);
 
 	/**
 	 * Table category: DBMAP
@@ -708,11 +757,19 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERS
 	 * Populates and returns a list of player account
 	 * objects that match the given lowercase substring.
-	 * Does this by doing a full scan. :/
 	 * @param mask lowercase substring to search for or null
 	 * @return the list of playeraccount objects
 	 */
 	public List<PlayerAccount> DBListAccounts(String mask);
+
+	/**
+	 * Table category: DBPLAYERS
+	 * Populates and returns a list of player account
+	 * name that match the given lowercase substring.
+	 * @param mask lowercase substring to search for or null
+	 * @return the list of playeraccount objects
+	 */
+	public List<String> DBListAccountNames(String mask);
 
 	/**
 	 * Table category: DBPLAYERS
@@ -724,10 +781,9 @@ public interface DatabaseEngine extends CMLibrary
 	 * to spend actually working.  The balance is spent sleeping.
 	 *
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod
-	 * @see com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat
 	 * @param callBack a call back containing the user id and data for each period
 	 * @param scanCPUPercent the percent (0-100) to spend working
-	 * @return the arrays of lists of top winner players
 	 */
 	public void DBScanPridePlayerWinners(final CMCallback<Pair<ThinPlayer,Pair<Long,int[]>[]>> callBack, final short scanCPUPercent);
 
@@ -741,10 +797,9 @@ public interface DatabaseEngine extends CMLibrary
 	 * to spend actually working.  The balance is spent sleeping.
 	 *
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod
-	 * @see com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat
 	 * @param callBack a call back containing the user id and data for each period
 	 * @param scanCPUPercent the percent (0-100) to spend working
-	 * @return the arrays of lists of top winner accounts
 	 */
 	public void DBScanPrideAccountWinners(final CMCallback<Pair<String,Pair<Long,int[]>[]>> callBack, final short scanCPUPercent);
 
@@ -873,12 +928,36 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERS
 	 * Reads the item dbid, class and misc text of each item in the given
 	 * players inventory, along with all 9 fields a growing item needs.
+	 * Returned fields are: dbID, itemID, text, locID, worn, uses, level, ability, height
+	 *
 	 * @param name the name of the player
 	 * @param classLocFilter null, or a filter for the itemid and/or location string
 	 * @param textFilter null, or a filter for the misctext
 	 * @return the list of matching items
 	 */
 	public List<String[]> DBReadPlayerItemData(final String name, final Filterer<Pair<String,String>> classLocFilter, final Filterer<String> textFilter);
+
+	/**
+	 * Table category: DBPLAYERS
+	 * Reads and parses in items from the player item tables.
+	 *
+	 * @param name null, or the name of the player
+	 * @param classID null, or the item class to query for
+	 * @param textMask null, or a sub-string of the misctext to query
+	 * @return a list of the player name, the item, and the item location
+	 */
+	public TriadList<String, Item, String> DBReadPlayerItems(String name, final String classID, final String textMask);
+
+	/**
+	 * Table category: DBPLAYERS
+	 * Updates a specific player item in the player item tables.
+	 *
+	 * @param mobName the player name
+	 * @param thisItem the item to update, which must have a database id
+	 * @param location the location string for the item, or the location environmental, or null
+	 */
+	public void DBUpdatePlayerItem(final String mobName, final Item thisItem, final Object location);
+
 
 	/**
 	 * Table category: DBPLAYERS
@@ -927,6 +1006,15 @@ public interface DatabaseEngine extends CMLibrary
 	 * @return the name of the player, or null if not found
 	 */
 	public String DBPlayerEmailSearch(String email);
+
+	/**
+	 * Table category: DBPLAYERS
+	 * Returns the name of the account with the given email
+	 * address.
+	 * @param email the email address to look for
+	 * @return the name of the account, or null if not found
+	 */
+	public String DBAccountEmailSearch(final String email);
 
 	/**
 	 * Table category: DBPLAYERS
@@ -1121,7 +1209,7 @@ public interface DatabaseEngine extends CMLibrary
 	 * @see DatabaseEngine#DBGetClanMember(String, String)
 	 * @see DatabaseEngine#DBUpdateClanMembership(String, String, int)
 	 * @see DatabaseEngine#DBUpdateClanKills(String, String, int, int)
-	 * @param clan the name of the clan to read members for
+	 * @param userID the name of the clan to read members for
 	 * @return the list of all the members clans
 	 */
 	public List<String> DBReadMemberClans(String userID);
@@ -1780,12 +1868,12 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERDATA
 	 * Just as it says, this method reads all player data, which is
 	 * the only way to get all bank data at the same time, for example.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBDeleteAllPlayerData(String)
 	 * @param playerID the user id of the player to read all data for
 	 * @return all of this players data.
 	 */
-	public List<PlayerData> DBReadAllPlayerData(String playerID);
+	public List<PAData> DBReadAllPlayerData(String playerID);
 
 	/**
 	 * Table category: DBPLAYERDATA
@@ -1800,7 +1888,8 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERDATA
 	 * Read a specific set of data for the given player, belonging
 	 * to the given section
-	 * @see DatabaseEngine.PlayerData
+	 *
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBCountPlayerData(String, String)
 	 * @see DatabaseEngine#DBDeletePlayerData(String, String)
 	 * @see DatabaseEngine#DBReadPlayerData(String, List)
@@ -1809,13 +1898,13 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param section the section/type of data to read.
 	 * @return the data for the player in the section
 	 */
-	public List<PlayerData> DBReadPlayerData(String playerID, String section);
+	public List<PAData> DBReadPlayerData(String playerID, String section);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Read a specific set of keys for the given player, belonging
 	 * to the given section
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBCountPlayerData(String, String)
 	 * @see DatabaseEngine#DBDeletePlayerData(String, String)
 	 * @see DatabaseEngine#DBReadPlayerData(String, List)
@@ -1865,6 +1954,18 @@ public interface DatabaseEngine extends CMLibrary
 
 	/**
 	 * Table category: DBPLAYERDATA
+	 * Queries player data by the xml entry, doing both a start LIKE check
+	 * and a LIKE instring check (or both, or neither).
+	 *
+	 * @param section the section to query, not optional
+	 * @param xmlStart null, or the beginning of the xml
+	 * @param xmlInstr null, or a string inside the xml
+	 * @return list of matching data rows
+	 */
+	public List<PAData> DBReadPlayerDataByXMLStartLikeAndXMLInstr(String section, final String xmlStart, final String xmlInstr);
+
+	/**
+	 * Table category: DBPLAYERDATA
 	 * Deletes all of the data for the given player of the
 	 * given section/type.
 	 * @see DatabaseEngine#DBReadPlayerData(String, String)
@@ -1879,7 +1980,7 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERDATA
 	 * Reads in all data for the given player which also belongs to any
 	 * one of the given sections/data types.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerData(String, String)
 	 * @see DatabaseEngine#DBCountPlayerData(String, String)
 	 * @see DatabaseEngine#DBDeletePlayerData(String, String)
@@ -1888,13 +1989,13 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param sections the sections/types of data to return records for
 	 * @return the player data records that match the player and sections
 	 */
-	public List<PlayerData> DBReadPlayerData(String player, List<String> sections);
+	public List<PAData> DBReadPlayerData(String player, List<String> sections);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Reads in all unique sections with the given owner/name
 	 *
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerData(String, String)
 	 * @see DatabaseEngine#DBCountPlayerData(String, String)
 	 * @see DatabaseEngine#DBDeletePlayerData(String, String)
@@ -1902,7 +2003,7 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param name the user id of the player/clan/whatever
 	 * @return the list of unique sections
 	 */
-	public Set<String> DBReadUniqueSections(String name);
+	public Set<String> DBReadUniquePlayerSections(String name);
 
 	/**
 	 * Table category: DBPLAYERDATA
@@ -1933,29 +2034,41 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERDATA
 	 * Reads in all player data for all players for the given
 	 * data type/section. Use this sparingly!
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerDataPlayersBySection(String)
 	 * @see DatabaseEngine#DBExistsPlayerData(String, String)
 	 * @see DatabaseEngine#DBDeletePlayerSectionData(String)
 	 * @param section the section, type of data to delete
 	 * @return the player data in the given section for all players
 	 */
-	public List<PlayerData> DBReadPlayerSectionData(String section);
+	public List<PAData> DBReadPlayerSectionData(String section);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Deletes all player data of the given section/type.
 	 * @see DatabaseEngine#DBReadPlayerDataPlayersBySection(String)
 	 * @see DatabaseEngine#DBReadPlayerSectionData(String)
+	 * @see DatabaseEngine#DBDeletePlayerSectionKeyData(String, String)
 	 * @param section the section, type of data to delete
 	 */
 	public void DBDeletePlayerSectionData(String section);
+
+
+	/**
+	 * Table category: DBPLAYERDATA
+	 * Deletes all player data of the given section/type and key.
+	 * @see DatabaseEngine#DBReadPlayerDataPlayersBySection(String)
+	 * @see DatabaseEngine#DBReadPlayerSectionData(String)
+	 * @see DatabaseEngine#DBDeletePlayerSectionData(String)
+	 * @param section the section, type of data to delete
+	 */
+	public void DBDeletePlayerSectionKeyData(String section, String key);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Reads what is probably a single player data entry, but could be more.
 	 * All fields are required.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerDataByKeyMask(String, String)
 	 * @see DatabaseEngine#DBReadPlayerDataEntry(String)
 	 * @param playerID the name/userid of the player to read data for
@@ -1963,38 +2076,39 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param key the key of the specific entry(s) to return
 	 * @return the player data entry to return
 	 */
-	public List<PlayerData> DBReadPlayerData(String playerID, String section, String key);
+	public List<PAData> DBReadPlayerData(String playerID, String section, String key);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Reads a list of data entries in a given section and selecting
 	 * keys by a regular expression.  This is a scanning call by section.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerData(String, String, String)
 	 * @see DatabaseEngine#DBReadPlayerDataEntry(String)
 	 * @param section the section/type of data to return
 	 * @param keyMask the regular expression to match against keys
 	 * @return the player data entries returned.
 	 */
-	public List<PlayerData> DBReadPlayerDataByKeyMask(String section, String keyMask);
+	public List<PAData> DBReadPlayerDataByKeyMask(String section, String keyMask);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Reads what is probably a single player data entry, but could be more?
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReadPlayerDataByKeyMask(String, String)
 	 * @see DatabaseEngine#DBReadPlayerData(String, String, String)
+	 * @param section NULL, or the section of player data to limit to
 	 * @param key the key of the specific entry(s) to return
 	 * @return the player data entry to return
 	 */
-	public List<PlayerData> DBReadPlayerDataEntry(String key);
+	public List<PAData> DBReadPlayerDataEntries(String section, String key);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Updates what is probably a single player data entry, but could be more,
 	 * by setting the xml data itself for a given key.
 	 * All fields are required.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBDeletePlayerData(String, String, String)
 	 * @see DatabaseEngine#DBReCreatePlayerData(String, String, String, String)
 	 * @param playerID the name/userid of the player to delete data for
@@ -2008,7 +2122,7 @@ public interface DatabaseEngine extends CMLibrary
 	 * Table category: DBPLAYERDATA
 	 * Deletes what is probably a single player data entry, but could be more.
 	 * All fields are required.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBUpdatePlayerData(String, String, String, String)
 	 * @see DatabaseEngine#DBReCreatePlayerData(String, String, String, String)
 	 * @param playerID the name/userid of the player to delete data for
@@ -2023,7 +2137,7 @@ public interface DatabaseEngine extends CMLibrary
 	 * upsert where, if the key already exists, an update is done, otherwise
 	 * an insert is done.
 	 * All fields are required.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReCreatePlayerData(String, String, String, String)
 	 * @see DatabaseEngine#DBCreatePlayerData(String, String, String, String)
 	 *
@@ -2033,13 +2147,13 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param xml the new data to save for this entry.
 	 * @return the filled in PlayerData record, for both create and update
 	 */
-	public PlayerData DBReCreatePlayerData(String name, String section, String key, String xml);
+	public PAData DBReCreatePlayerData(String name, String section, String key, String xml);
 
 	/**
 	 * Table category: DBPLAYERDATA
 	 * Creates a single player data entry.
 	 * All fields are required.
-	 * @see DatabaseEngine.PlayerData
+	 * @see DatabaseEngine.PAData
 	 * @see DatabaseEngine#DBReCreatePlayerData(String, String, String, String)
 	 * @see DatabaseEngine#DBCreatePlayerData(String, String, String, String)
 	 *
@@ -2049,15 +2163,292 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param data the new xml to save for this entry.
 	 * @return the filled in PlayerData record
 	 */
-	public PlayerData DBCreatePlayerData(String player, String section, String key, String data);
+	public PAData DBCreatePlayerData(String player, String section, String key, String data);
 
 	/**
-	 * Table category: DBPLAYERDATA
+	 * Table category: DBMAP
 	 * Initializes the artifact ability tickers by reading them
 	 * from the CMPDAT table, creating a Prop_Artifact ability,
 	 * and setting it to start ticking.
 	 */
 	public void DBReadArtifacts();
+
+
+	/**
+	 * Table category: DBMAP
+	 * Just as it says, this method reads all area data, which is
+	 * the only way to get all bank data at the same time, for example.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBDeleteAllAreaData(String)
+	 * @param areaID the area id of the area to read all data for
+	 * @return all of this areas data.
+	 */
+	public List<PAData> DBReadAllAreaData(String areaID);
+
+	/**
+	 * Table category: DBMAP
+	 * Deletes all area data belonging to the area, of all
+	 * types and sections, all over.  BOOM.
+	 * @see DatabaseEngine#DBReadAllAreaData(String)
+	 * @param name the area id/name of the area to delete all data of
+	 */
+	public void DBDeleteAllAreaData(String name);
+
+	/**
+	 * Table category: DBMAP
+	 * Read a specific set of data for the given area, belonging
+	 * to the given section
+	 *
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBCountAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 * @see DatabaseEngine#DBReadAreaDataKeys(String, String)
+	 * @param areaID the area id for the area to read data for
+	 * @param section the section/type of data to read.
+	 * @return the data for the area in the section
+	 */
+	public List<PAData> DBReadAreaData(String areaID, String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Read a specific set of keys for the given area, belonging
+	 * to the given section
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBCountAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 * @param areaID the area id for the area to read data for
+	 * @param section the section/type of data to read.
+	 * @return the keys for the area in the section
+	 */
+	public List<String> DBReadAreaDataKeys(String areaID, String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Counts the number of rows of data/entries
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 * @see DatabaseEngine#DBReadAreaDataKeys(String, String)
+	 * @param areaID the area id of the area to count the data of
+	 * @param section the section/type of data to count
+	 * @return the number of entries for the given area and section
+	 */
+	public int DBCountAreaData(String areaID, String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Counts the number of rows of data/entries per section.
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 * @see DatabaseEngine#DBReadAreaDataKeys(String, String)
+	 *
+	 * @param section the cross-area section of data
+	 * @return the number of entries for the given section
+	 */
+	public int DBCountAreaData(String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Returns the list of unique authors for a given section
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 *
+	 * @param section the cross-area section of data
+	 * @return the unique authors for a given section
+	 */
+	public List<String> DBReadAreaDataAreaNamesBySection(String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Deletes all of the data for the given area of the
+	 * given section/type.
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBCountAreaData(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, List)
+	 * @param areaID the area id of the area to delete the data of
+	 * @param section the section/type of data to delete
+	 */
+	public void DBDeleteAreaData(String areaID, String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads in all data for the given area which also belongs to any
+	 * one of the given sections/data types.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBCountAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBExistsAreaData(String, String)
+	 * @param area the area id of the area to delete the data of
+	 * @param sections the sections/types of data to return records for
+	 * @return the area data records that match the area and sections
+	 */
+	public List<PAData> DBReadAreaData(String area, List<String> sections);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads in all unique sections with the given owner/name
+	 *
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaData(String, String)
+	 * @see DatabaseEngine#DBCountAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String)
+	 * @see DatabaseEngine#DBExistsAreaData(String, String)
+	 * @param name the area id of the area/whatever
+	 * @return the list of unique sections
+	 */
+	public Set<String> DBReadUniqueAreaSections(String name);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads in all unique area names for all areas for the given
+	 * data type/section.
+	 * @see DatabaseEngine#DBReadAreaSectionData(String)
+	 * @see DatabaseEngine#DBDeleteAreaSectionData(String)
+	 * @see DatabaseEngine#DBExistsAreaData(String, String)
+	 * @param section the section to read area names for
+	 * @return the list of all unique names in this section
+	 */
+	public List<String> DBReadAreaDataAreasBySection(String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Check all unique area names for all areas for the given
+	 * name/section.
+	 * @see DatabaseEngine#DBReadAreaSectionData(String)
+	 * @see DatabaseEngine#DBReadAreaDataAreasBySection(String)
+	 * @see DatabaseEngine#DBDeleteAreaSectionData(String)
+	 * @param section the section to read area names for
+	 * @param name the name of the area
+	 * @return true if the area data exists
+	 */
+	public boolean DBExistsAreaData(final String section, final String name);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads in all area data for all areas for the given
+	 * data type/section. Use this sparingly!
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaDataAreasBySection(String)
+	 * @see DatabaseEngine#DBExistsAreaData(String, String)
+	 * @see DatabaseEngine#DBDeleteAreaSectionData(String)
+	 * @param section the section, type of data to delete
+	 * @return the area data in the given section for all areas
+	 */
+	public List<PAData> DBReadAreaSectionData(String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Deletes all area data of the given section/type.
+	 * @see DatabaseEngine#DBReadAreaDataAreasBySection(String)
+	 * @see DatabaseEngine#DBReadAreaSectionData(String)
+	 * @param section the section, type of data to delete
+	 */
+	public void DBDeleteAreaSectionData(String section);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads what is probably a single area data entry, but could be more.
+	 * All fields are required.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaDataByKeyMask(String, String)
+	 * @see DatabaseEngine#DBReadAreaDataEntry(String)
+	 * @param areaID the name/areaid of the area to read data for
+	 * @param section the section/type of data to return
+	 * @param key the key of the specific entry(s) to return
+	 * @return the area data entry to return
+	 */
+	public List<PAData> DBReadAreaData(String areaID, String section, String key);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads a list of data entries in a given section and selecting
+	 * keys by a regular expression.  This is a scanning call by section.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaData(String, String, String)
+	 * @see DatabaseEngine#DBReadAreaDataEntry(String)
+	 * @param section the section/type of data to return
+	 * @param keyMask the regular expression to match against keys
+	 * @return the area data entries returned.
+	 */
+	public List<PAData> DBReadAreaDataByKeyMask(String section, String keyMask);
+
+	/**
+	 * Table category: DBMAP
+	 * Reads what is probably a single area data entry, but could be more?
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReadAreaDataByKeyMask(String, String)
+	 * @see DatabaseEngine#DBReadAreaData(String, String, String)
+	 * @param key the key of the specific entry(s) to return
+	 * @return the area data entry to return
+	 */
+	public List<PAData> DBReadAreaDataEntry(String key);
+
+	/**
+	 * Table category: DBMAP
+	 * Updates what is probably a single area data entry, but could be more,
+	 * by setting the xml data itself for a given key.
+	 * All fields are required.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBDeleteAreaData(String, String, String)
+	 * @see DatabaseEngine#DBReCreateAreaData(String, String, String, String)
+	 * @param areaID the name/areaid of the area to delete data for
+	 * @param section the section/type of data to delete
+	 * @param key the key of the specific entry(s) to update
+	 * @param xml the new data to save for this entry.
+	 */
+	public void DBUpdateAreaData(String areaID, String section, String key, String xml);
+
+	/**
+	 * Table category: DBMAP
+	 * Deletes what is probably a single area data entry, but could be more.
+	 * All fields are required.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBUpdateAreaData(String, String, String, String)
+	 * @see DatabaseEngine#DBReCreateAreaData(String, String, String, String)
+	 * @param areaID the name/areaid of the area to delete data for
+	 * @param section the section/type of data to delete
+	 * @param key the key of the specific entry(s) to delete
+	 */
+	public void DBDeleteAreaData(String areaID, String section, String key);
+
+	/**
+	 * Table category: DBMAP
+	 * Creates or Updates a single area data entry.  This is the same as an
+	 * upsert where, if the key already exists, an update is done, otherwise
+	 * an insert is done.
+	 * All fields are required.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReCreateAreaData(String, String, String, String)
+	 * @see DatabaseEngine#DBCreateAreaData(String, String, String, String)
+	 *
+	 * @param name the areaid/area id of the entry to create/update
+	 * @param section the section/type of data to create/update
+	 * @param key the key of the specific entry(s) to create/update
+	 * @param xml the new data to save for this entry.
+	 * @return the filled in AreaData record, for both create and update
+	 */
+	public PAData DBReCreateAreaData(String name, String section, String key, String xml);
+
+	/**
+	 * Table category: DBMAP
+	 * Creates a single area data entry.
+	 * All fields are required.
+	 * @see DatabaseEngine.PAData
+	 * @see DatabaseEngine#DBReCreateAreaData(String, String, String, String)
+	 * @see DatabaseEngine#DBCreateAreaData(String, String, String, String)
+	 *
+	 * @param area the areaid/area id of the entry to create
+	 * @param section the section/type of data to create
+	 * @param key the key of the specific entry(s) to create
+	 * @param data the new xml to save for this entry.
+	 * @return the filled in AreaData record
+	 */
+	public PAData DBCreateAreaData(String area, String section, String key, String data);
 
 	/**
 	 * Table category: DBRACE
@@ -2241,6 +2632,43 @@ public interface DatabaseEngine extends CMLibrary
 	 * @param data the xml data defining the generic ability
 	 */
 	public void DBCreateAbility(String classID, String typeClass, String data);
+
+	/**
+	 * Table category: DBCOMMAND
+	 * Reads all records from the CMCDAC table and returns the
+	 * AckRecord for all of them in a list, to do with as you please.
+	 * These are the generic commands.
+	 *
+	 * @see DatabaseEngine.AckRecord
+	 * @see DatabaseEngine#DBDeleteCommand(String)
+	 * @see DatabaseEngine#DBCreateCommand(String, String, String)
+	 *
+	 * @return the generic command records
+	 */
+	public List<AckRecord> DBReadCommands();
+
+	/**
+	 * Table category: DBCOMMAND
+	 * Removes a generic command from the CMCDAC table.
+	 * @see DatabaseEngine#DBReadCommands()
+	 * @see DatabaseEngine#DBCreateCommand(String, String, String)
+	 * @param classID the ID of the command to delete
+	 * @return an AckRecord containing the deleted command, or null if not found
+	 */
+	public AckRecord DBDeleteCommand(String classID);
+
+	/**
+	 * Table category: DBCOMMAND
+	 * Creates a new entry in the generic command (CMCDAC)
+	 * table with the given unique ID and xml definition
+	 * data.
+	 * @see DatabaseEngine#DBReadCommands()
+	 * @see DatabaseEngine#DBDeleteCommand(String)
+	 * @param classID the unique CommandID
+	 * @param baseClassID the Command class ID to base off of
+	 * @param data the xml data defining the generic command
+	 */
+	public void DBCreateCommand(String classID, String baseClassID, String data);
 
 	/**
 	 * Table category: DBSTATS
@@ -2702,39 +3130,39 @@ public interface DatabaseEngine extends CMLibrary
 	public void checkUpgradeBacklogTable(final ChannelsLibrary channels);
 
 	/**
-	 * Table category: DBPLAYERDATA
+	 * Table category: DBPLAYERDATA, DBAREADATA
 	 * A record of Data information from the database.
 	 * This is usually a XML document record of some sort.
-	 * Since it is keyed by player, it is typically very safe to obliterate
-	 * all records belonging to a player name whenever the player
-	 * needs to go.
+	 * Since it is keyed by player or area name, it is typically very safe to obliterate
+	 * all records belonging to a player name or area whenever the player
+	 * or area needs to go.
 	 *
 	 * @author Bo Zimmerman
 	 *
 	 */
-	public static interface PlayerData
+	public static interface PAData
 	{
 		/**
-		 * Gets the official Name of the player that
+		 * Gets the official Name of the player/area that
 		 * owns this record.
-		 * @see DatabaseEngine.PlayerData#who(String)
-		 * @return name of the player
+		 * @see DatabaseEngine.PAData#who(String)
+		 * @return name of the player/area
 		 */
 		public String who();
 
 		/**
-		 * Sets the official Name of the player that
+		 * Sets the official Name of the player/area that
 		 * owns this record.
-		 * @see DatabaseEngine.PlayerData#who()
-		 * @param who name of the player
+		 * @see DatabaseEngine.PAData#who()
+		 * @param who name of the player/area
 		 * @return this
 		 */
-		public PlayerData who(String who);
+		public PAData who(String who);
 
 		/**
 		 * Gets the section/category to which this
 		 * data belongs.
-		 * @see DatabaseEngine.PlayerData#section(String)
+		 * @see DatabaseEngine.PAData#section(String)
 		 * @return the data category
 		 */
 		public String section();
@@ -2742,18 +3170,18 @@ public interface DatabaseEngine extends CMLibrary
 		/**
 		 * Sets the section/category to which this
 		 * data belongs.
-		 * @see DatabaseEngine.PlayerData#section()
+		 * @see DatabaseEngine.PAData#section()
 		 * @param section the data category
 		 * @return this
 		 */
-		public PlayerData section(String section);
+		public PAData section(String section);
 
 		/**
 		 * Sets the unique key that identifies this record
 		 * of data.  It must be unique in the whole DB,
-		 * and can be anything from a GUID to a player/
+		 * and can be anything from a GUID to a player/area/
 		 * section combination.
-		 * @see DatabaseEngine.PlayerData#key(String)
+		 * @see DatabaseEngine.PAData#key(String)
 		 * @return the unique record key
 		 */
 		public String key();
@@ -2761,19 +3189,19 @@ public interface DatabaseEngine extends CMLibrary
 		/**
 		 * Sets the unique key that identifies this record
 		 * of data.  It must be unique in the whole DB,
-		 * and can be anything from a GUID to a player/
+		 * and can be anything from a GUID to a player/area/
 		 * section combination.
-		 * @see DatabaseEngine.PlayerData#key()
+		 * @see DatabaseEngine.PAData#key()
 		 * @param key the unique record key
 		 * @return this
 		 */
-		public PlayerData key(String key);
+		public PAData key(String key);
 
 		/**
 		 * Gets the actual data document that is the payload
 		 * of this record.  It is typically an XML
 		 * document.
-		 * @see DatabaseEngine.PlayerData#xml(String)
+		 * @see DatabaseEngine.PAData#xml(String)
 		 * @return the xml document payload
 		 */
 		public String xml();
@@ -2782,11 +3210,11 @@ public interface DatabaseEngine extends CMLibrary
 		 * Sets the actual data document that is the payload
 		 * of this record.  It is typically an XML
 		 * document.
-		 * @see DatabaseEngine.PlayerData#xml()
+		 * @see DatabaseEngine.PAData#xml()
 		 * @param xml the xml document payload
 		 * @return this
 		 */
-		public PlayerData xml(String xml);
+		public PAData xml(String xml);
 	}
 
 	/**

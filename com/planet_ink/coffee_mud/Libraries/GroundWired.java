@@ -14,7 +14,7 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.ShipDirectional.ShipDir;
 import com.planet_ink.coffee_mud.Items.interfaces.Technical.TechCommand;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -27,7 +27,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -502,6 +502,8 @@ public class GroundWired extends StdLibrary implements TechLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THWired"+Thread.currentThread().getThreadGroup().getName().charAt(0);
@@ -943,21 +945,31 @@ public class GroundWired extends StdLibrary implements TechLibrary
 	@Override
 	public void addManufacturer(final Manufacturer manufacturer)
 	{
+		_addManufacturer(manufacturer);
+		saveAllManufacturers();
+	}
+
+	private void _addManufacturer(final Manufacturer manufacturer)
+	{
 		if((manufacturer==null)||(manufacturer==defaultManufacturer))
 			return;
 		manufacturers.put(manufacturer.name().toUpperCase().trim(), manufacturer);
-		saveAllManufacturers();
 	}
 
 	@Override
 	public void delManufacturer(final Manufacturer manufacturer)
+	{
+		_delManufacturer(manufacturer);
+		saveAllManufacturers();
+	}
+
+	private void _delManufacturer(final Manufacturer manufacturer)
 	{
 		if((manufacturer==null)||(manufacturer==defaultManufacturer))
 			return;
 		final Manufacturer found=getManufacturer(manufacturer.name());
 		if(found==manufacturer)
 			manufacturers.remove(manufacturer.name().toUpperCase().trim());
-		saveAllManufacturers();
 	}
 
 	@Override
@@ -1043,7 +1055,7 @@ public class GroundWired extends StdLibrary implements TechLibrary
 		for(final Manufacturer man : manufacturers.values())
 		{
 			if(man != defaultManufacturer)
-				xmlStr.append("<MANUFACTURER>").append(man.getXml()).append("</MANUFACTURER>");
+				xmlStr.append("<MANUFACTURER>").append(man.getXML()).append("</MANUFACTURER>");
 		}
 		xmlStr.append("</MANUFACTURERS>");
 		xmlFile.saveText(xmlStr.toString());
@@ -1058,9 +1070,9 @@ public class GroundWired extends StdLibrary implements TechLibrary
 		manufacturers.clear();
 		if(xmlFile.exists() && xmlFile.canRead())
 		{
-			final List<XMLLibrary.XMLTag> xDoc=CMLib.xml().parseAllXML(xmlFile.text());
-			final List<XMLLibrary.XMLTag> xMans=new SLinkedList<XMLLibrary.XMLTag>();
-			for(final XMLLibrary.XMLTag x : xDoc)
+			final List<XMLTag> xDoc=CMLib.xml().parseAllXML(xmlFile.text());
+			final List<XMLTag> xMans=new SLinkedList<XMLTag>();
+			for(final XMLTag x : xDoc)
 			{
 				if(x.tag().equalsIgnoreCase("MANUFACTURER"))
 					xMans.add(x);
@@ -1071,8 +1083,8 @@ public class GroundWired extends StdLibrary implements TechLibrary
 			for(final XMLTag x : xMans)
 			{
 				final Manufacturer man =(Manufacturer)CMClass.getCommon("DefaultManufacturer");
-				man.setXml(x.value());
-				addManufacturer(man);
+				man.setXML(x.value());
+				_addManufacturer(man);
 			}
 		}
 	}

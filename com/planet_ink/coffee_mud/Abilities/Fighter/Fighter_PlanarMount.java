@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -187,7 +187,7 @@ public class Fighter_PlanarMount extends FighterSkill
 		{
 			final MOB mob=(MOB)affected;
 			super.helpProficiency(mob, 0);
-			if(mnt.second.basePhyStats().isAmbiance("@NOAUTOBUCK"))
+			if(mnt.second.basePhyStats().isAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code()))
 				this.makeMountPermanent();
 			else
 			if((mob.location() != CMLib.map().roomLocation(mnt.second))

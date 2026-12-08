@@ -21,10 +21,11 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
+import java.math.BigDecimal;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +53,8 @@ public class StdShipInertialBattery extends StdElecCompItem
 		setName("an inertial battery");
 		setDisplayText("an inertial battery sits here.");
 		setDescription("");
-		super.setPowerCapacity(SpaceObject.VELOCITY_LIGHT/2);
+		super.setRechargeRate((float)0.01);
+		super.setPowerCapacity(SpaceObject.VELOCITY_LIGHT/4);
 	}
 
 	@Override
@@ -79,7 +81,8 @@ public class StdShipInertialBattery extends StdElecCompItem
 	@Override
 	public int powerNeeds()
 	{
-		return activated()?(int)Math.min((powerCapacity - power), (int)Math.round((double)powerCapacity * getRechargeRate())):0;
+		final int amt = activated()?(int)Math.min((powerCapacity - power), (int)Math.round((double)powerCapacity * getRechargeRate())):0;
+		return amt;
 	}
 
 	protected synchronized SpaceShip getMyShip()
@@ -100,11 +103,10 @@ public class StdShipInertialBattery extends StdElecCompItem
 	{
 		if(!super.okMessage(host, msg))
 			return false;
-		if(msg.target() == getMyShip())
+		final SpaceShip ship = getMyShip();
+		if((ship!=null) && (msg.target() == ship.getShipSpaceObject()))
 		{
-			final SpaceShip ship = getMyShip();
-			if((ship != null)
-			&&(msg.targetMinor()==CMMsg.TYP_ACTIVATE)
+			if((msg.targetMinor()==CMMsg.TYP_ACTIVATE)
 			&&(CMath.bset(msg.targetMajor(), CMMsg.MASK_CNTRLMSG))
 			&&(msg.targetMessage()!=null)
 			&&(super.activated())
@@ -112,39 +114,41 @@ public class StdShipInertialBattery extends StdElecCompItem
 			&&(ship.speed()>0))
 			{
 				final TechCommand command=TechCommand.findCommand(msg.targetMessage());
-				if(command==null)
+				if((command==null)||(command!=Technical.TechCommand.ACCELERATION))
 					return true;
 				final Object[] parms=command.confirmAndTranslate(msg.targetMessage());
 				if(parms==null)
 					return true;
-				if(command!=Technical.TechCommand.ACCELERATION)
-					return true;
 				final ShipDirectional.ShipDir dir=(ShipDirectional.ShipDir)parms[0];
-				final double amount=((Double)parms[1]).doubleValue();
-				final boolean isConst = ((Boolean)parms[2]).booleanValue();
-				if((dir != ShipDirectional.ShipDir.AFT)
-				||(!isConst)
+				double amount=((Double)parms[1]).doubleValue();
+				final boolean isAccelerator = ((Boolean)parms[2]).booleanValue();
+				if(((dir != ShipDirectional.ShipDir.FORWARD)&&(dir != ShipDirectional.ShipDir.AFT))
+				||(!isAccelerator)
 				||(amount<=0))
 					return true;
 				final double delta = CMLib.space().getAngleDelta(ship.facing(), ship.direction());
-				if(delta < 0.000001)
+				// Only absorb speed if facing is more than 90 degrees away from direction (i.e., decelerating)
+				if(delta < (Math.PI/2.0))
 					return true;
 				//final double
 				final double speedAbsorbAbility = CMath.mul(this.powerRemaining(),
 						super.getComputedEfficiency() *
 						this.getFinalManufacturer().getEfficiencyPct());
 				double removedSpeed=ship.speed();
+				double massFactor = Math.sqrt(ship.getMass());
+				if(massFactor < 1.0)
+					massFactor = 1.0;
 				final double retainingDelta = 1.0-CMath.div(delta, (Math.PI/2.0));
-				if((retainingDelta > 0.0)&&(retainingDelta<1.0)) // retain SOME speed!
+				if((retainingDelta > 0.0)&&(retainingDelta<1.0))
 					removedSpeed = CMath.mul(ship.speed(), retainingDelta);
-
-				final double[] newDirections = Arrays.copyOf(ship.facing(), 2);
+				final double powerCost = removedSpeed;
+				final Dir3D newDirections = ship.facing().copyOf();
 				double efficiency = this.getFinalManufacturer().getEfficiencyPct();
-				if(removedSpeed <= speedAbsorbAbility)
-					this.setPowerRemaining(Math.round(speedAbsorbAbility-removedSpeed));
+				if(powerCost <= speedAbsorbAbility)
+					this.setPowerRemaining(Math.round(speedAbsorbAbility-powerCost));
 				else // failure case
 				{
-					efficiency *= CMath.div(removedSpeed, ship.speed());
+					efficiency *= CMath.div(powerCost, ship.speed());
 					this.setPowerRemaining(0);
 				}
 				ship.setSpeed(ship.speed()-removedSpeed);
@@ -152,15 +156,18 @@ public class StdShipInertialBattery extends StdElecCompItem
 					this.setPowerRemaining(0);
 				if(efficiency < 1.0)
 				{
-					final double[] deltas = CMLib.space().getAngleDiff(ship.direction(), ship.facing());
-					final double d0 = Math.abs(deltas[0]) - (efficiency * Math.abs(deltas[0]));
-					final double d1 = Math.abs(deltas[1]) - (efficiency * Math.abs(deltas[1]));
-					deltas[0] += (CMLib.dice().rollPercentage()>50)?d0:-d0;
-					deltas[1] += CMLib.dice().getRandomizer().nextBoolean()?d1:-d1;
+					final Dir3D deltas = CMLib.space().getAngleDiff(ship.direction(), ship.facing());
+					final BigDecimal d0 = deltas.xy().abs().subtract(BigDecimal.valueOf(efficiency * Math.abs(deltas.xyd())));
+					final BigDecimal d1 = deltas.z().abs().subtract((BigDecimal.valueOf(efficiency * Math.abs(deltas.zd()))));
+					deltas.xy(deltas.xy().add((CMLib.dice().rollPercentage()>50)?d0:d0.negate()));
+					deltas.z(deltas.z().add(CMLib.dice().getRandomizer().nextBoolean()?d1:d1.negate()));
 					CMLib.space().applyAngleDiff(newDirections, deltas);
 				}
-				ship.direction()[0]=newDirections[0];
-				ship.direction()[1]=newDirections[1];
+				ship.direction().xy(newDirections.xy());
+				ship.direction().z(newDirections.z());
+				amount = Math.max(amount-removedSpeed, 0);
+				final String code=TechCommand.ACCELERATION.makeCommand(dir,Double.valueOf(amount),Boolean.valueOf(isAccelerator));
+				msg.setTargetMessage(code);
 			}
 		}
 		return true;

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ public class Skill_Upstage extends BardSkill
 	@Override
 	public String displayText()
 	{
-		return L("(Upstaging "+(invoker()==null?"an actor":invoker().name())+")");
+		return L("(Upstaging @x1)",(invoker()==null?L("an actor"):invoker().name()));
 	}
 
 	@Override

@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,12 @@ public class Paladin_SummonMount extends StdAbility implements PrivateProperty
 	public String ID()
 	{
 		return "Paladin_SummonMount";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Owner name/colh=Owner).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Call Mount");
@@ -146,8 +152,7 @@ public class Paladin_SummonMount extends StdAbility implements PrivateProperty
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
 		super.executeMsg(myHost,msg);
-		if((affected!=null)
-		&&(affected instanceof MOB)
+		if((affected instanceof MOB)
 		&&(msg.amISource((MOB)affected)||msg.amISource(((MOB)affected).amFollowing())||(msg.source()==invoker()))
 		&&(msg.sourceMinor()==CMMsg.TYP_QUIT))
 		{
@@ -270,20 +275,21 @@ public class Paladin_SummonMount extends StdAbility implements PrivateProperty
 		newMOB.basePhyStats().setDamage(CMLib.leveler().getLevelMOBDamage(newMOB));
 		if(!CMLib.flags().isEvil(caster))
 		{
-			newMOB.setName(L("a white "+steedR.name().toLowerCase()));
-			newMOB.setDisplayText(L("a proud white "+steedR.name().toLowerCase()+" stands here"));
+			newMOB.setName(L("a white @x1",steedR.name().toLowerCase()));
+			newMOB.setDisplayText(L("a proud white @x1 stands here",steedR.name().toLowerCase()));
 			if(steedR.name().equalsIgnoreCase("Horse"))
 				newMOB.setDescription(L("A proud and noble steed; albino white and immaculate."));
 		}
 		else
 		{
-			newMOB.setName(L("a black "+steedR.name().toLowerCase()));
-			newMOB.setDisplayText(L("a treacherous black "+steedR.name().toLowerCase()+" stands here"));
+			newMOB.setName(L("a black @x1",steedR.name().toLowerCase()));
+			newMOB.setDisplayText(L("a treacherous black @x1 stands here",steedR.name().toLowerCase()));
 			if(steedR.name().equalsIgnoreCase("Horse"))
 				newMOB.setDescription(L("A cold and ignoble steed; jet black and untrustworthy."));
 		}
 		newMOB.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0 RIDEOK"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		ride.setRiderCapacity(4);
 		newMOB.recoverCharStats();
 		newMOB.recoverPhyStats();

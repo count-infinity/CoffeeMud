@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -64,7 +64,10 @@ public class Wake extends StdCommand
 					mob.location().send(mob,msg);
 					msg.modify(mob, CMMsg.MSG_STAND, null);
 					if(mob.location().okMessage(mob,msg))
+					{
 						mob.location().send(mob,msg);
+						CMLib.commands().postLook(mob, true);
+					}
 					else
 						CMLib.commands().postCommandRejection(msg.source(),msg.target(),msg.tool(),origCmds);
 				}
@@ -76,7 +79,11 @@ public class Wake extends StdCommand
 			final MOB M=getVisibleRoomTarget(mob,whom);
 			if((M==null)||(!CMLib.flags().canBeSeenBy(M,mob)))
 			{
-				CMLib.commands().postCommandFail(mob,origCmds,L("You don't see '@x1' here.",whom));
+				final Item I = getVisibleRoomITarget(mob,whom);
+				if(I != null)
+					CMLib.commands().postCommandFail(mob,origCmds,L("You don't know how to wake '@x1'.",I.name(mob)));
+				else
+					CMLib.commands().postCommandFail(mob,origCmds,L("You don't see '@x1' here.",whom));
 				return false;
 			}
 			if(!CMLib.flags().isSleeping(M))

@@ -21,7 +21,7 @@ import java.util.Enumeration;
 import java.util.List;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -116,6 +116,12 @@ public class ThinAbility implements Ability
 	}
 
 	@Override
+	public int getTicksBetweenCasts()
+	{
+		return 0;
+	}
+
+	@Override
 	public void setAbilityCode(final int newCode)
 	{
 	}
@@ -158,13 +164,13 @@ public class ThinAbility implements Ability
 	@Override
 	public CostManager getTrainingCost(final MOB mob)
 	{
-		return CMLib.utensils().createCostManager(CostType.TRAIN, Double.valueOf(1.0));
+		return CMLib.utensils().createCostManager(CostType.TRAIN, 1.0);
 	}
 
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override

@@ -9,9 +9,10 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -21,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,6 +48,34 @@ public class Prop_EnterAdjuster extends Property implements TriggeredAffect
 	public String name()
 	{
 		return "Room entering adjuster";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final String[] plusCodes = { "abi", "arm", "att", "dam", "dis", "lev", "rej", "sen",
+			"spe", "wei", "hei", "cha", "con", "dex", "int", "str", "wis", "clev",
+			"hit", "hun", "man", "mov", "move", "thi", "prac", "trai", "trains", "ques", "coin", "expe" };
+		final StringBuilder parmTokens = new StringBuilder("");
+		for(final String code : plusCodes)
+		{
+			if(parmTokens.length()>0)
+				parmTokens.append('/');
+			parmTokens.append('(').append(code).append("+[NUMBER(prompt=Amount/colh=Amt)])")
+				.append("/(").append(code).append("-[NUMBER(prompt=Amount/colh=Amt)])");
+		}
+		return "((([ABILITY_ID(prompt=Ability/colh=Able)])"
+			+ "/((" + parmTokens
+			+ "/(gen=[GENDER_PREFIX(prompt=Gender/colh=Gen)])"
+			+ "/(gender=[GENDER_PREFIX(prompt=Gender/colh=Gen)])"
+			+ "/(cla=[ONEWORD(prompt=Char Class/colh=Class)])"
+			+ "/(class=[ONEWORD(prompt=Char Class/colh=Class)])"
+			+ "/(rac=[RACE_ID(prompt=Race/colh=Race)])"
+			+ "/(race=[RACE_ID(prompt=Race/colh=Race)])"
+			+ "))..."
+			+ ")..;)"
+			+ "(MASK=[ZAPPERMASK(prompt=Player Mask/colh=Mask).. ])"
+			;
 	}
 
 	@Override
@@ -229,12 +258,7 @@ public class Prop_EnterAdjuster extends Property implements TriggeredAffect
 			final int y=parameters.indexOf(""+val,x);
 			if((val!=0)&&(y>x))
 			{
-				final StringBuffer middle=new StringBuffer("");
-				for(int num=0;num<PhyStats.IS_VERBS.length;num++)
-				{
-					if(CMath.bset(val,CMath.pow(2,num)))
-						middle.append(PhyStats.IS_VERBS[num]+" ");
-				}
+				final String middle=CMLib.flags().getDispositionVerbList(val, " ");
 				parameters=parameters.substring(0,x)+middle.toString().trim()+parameters.substring(y+((""+val).length()));
 			}
 		}
@@ -245,12 +269,7 @@ public class Prop_EnterAdjuster extends Property implements TriggeredAffect
 			final int y=parameters.indexOf(""+val,x);
 			if((val!=0)&&(y>x))
 			{
-				final StringBuffer middle=new StringBuffer("");
-				for(int num=0;num<PhyStats.CAN_SEE_VERBS.length;num++)
-				{
-					if(CMath.bset(val,CMath.pow(2,num)))
-						middle.append(PhyStats.CAN_SEE_VERBS[num]+" ");
-				}
+				final String middle = CMLib.flags().getSensesVerbList(val, " ");
 				parameters=parameters.substring(0,x)+middle.toString().trim()+parameters.substring(y+((""+val).length()));
 			}
 		}
@@ -307,7 +326,13 @@ public class Prop_EnterAdjuster extends Property implements TriggeredAffect
 					mob.baseCharStats().setMyRace((Race)t.third);
 					mob.baseCharStats().getMyRace().startRacing(mob,false);
 					if(mob.baseCharStats().getStat(CharStats.STAT_AGE)>0)
+					{
 						mob.baseCharStats().setStat(CharStats.STAT_AGE,mob.baseCharStats().getMyRace().getAgingChart()[oldCat]);
+						final Room R = mob.location();
+						final CMMsg msg2 = CMClass.getMsg(mob, null, null, CMMsg.MASK_ALWAYS|CMMsg.TYP_AGE, CMMsg.NO_EFFECT, CMMsg.NO_EFFECT, null);
+						if((R!=null)&&R.okMessage(mob, msg2))
+							R.send(mob, msg2);
+					}
 					break;
 				}
 				case EXPE:

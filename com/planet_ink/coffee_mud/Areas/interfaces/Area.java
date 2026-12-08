@@ -19,7 +19,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2000-2024 Bo Zimmerman, Jeremy Vyska
+   Copyright 2005-2026 Bo Zimmerman, Jeremy Vyska
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -507,7 +507,7 @@ public interface Area extends Economics, PhysicalAgent, Places
 	 * @see Area#getPiety(String)
 	 * @see Area#isAreaStatsLoaded()
 	 *
-	 * @param Area.Stats stat the stat to return
+	 * @param stat Area.Stats the stat to return
 	 * @return the current integer statistic
 	 */
 	public int getIStat(Area.Stats stat);
@@ -521,6 +521,14 @@ public interface Area extends Economics, PhysicalAgent, Places
 	 * @return true if the stats are complete, false otherwise
 	 */
 	public boolean isAreaStatsLoaded();
+
+	/**
+	 * Returns the most common race in the area, or null if one is either
+	 * not determined yet, or the area is unpopulated.
+	 * This is derived from the area istats.
+	 * @return the area race
+	 */
+	public Race getAreaRace();
 
 	/**
 	 * Returns the number of registered followers of the given
@@ -570,6 +578,12 @@ public interface Area extends Economics, PhysicalAgent, Places
 	 * @return an Area Child object
 	 */
 	public Area getChild(String named);
+
+	/**
+	 * Returns the children of this area, and their children, etc.
+	 * @return all the children
+	 */
+	public List<Area> getChildrenRecurse();
 
 	/**
 	 * Returns whether the Area is a child of this Area
@@ -743,6 +757,8 @@ public interface Area extends Economics, PhysicalAgent, Places
 	public final static int FLAG_INSTANCE_PARENT=2;
 	/**	State flag meaning this area is a INSTANCE child type area.  @see com.planet_ink.coffee_mud.Areas.interfaces.Area#flags() */
 	public final static int FLAG_INSTANCE_CHILD=4;
+	/**	State flag meaning this area is a player-owned instance loaded from player data.  @see com.planet_ink.coffee_mud.Areas.interfaces.Area#flags() */
+	public final static int FLAG_PLAYER_INSTANCE=8;
 
 	/** Various area IStat constants.. see @see com.planet_ink.coffee_mud.Areas.interfaces.Area#getAreaIStats() */
 	public static enum Stats
@@ -767,16 +783,17 @@ public interface Area extends Economics, PhysicalAgent, Places
 		CITY_ROOMS,
 		CAVE_ROOMS,
 		INTELLIGENT_MOBS,
-		MAX_LEVEL_MOBS
-
-		/*
+		MAX_LEVEL_MOBS,
 		HUMANOIDS,
 		GOOD_MOBS,
 		EVIL_MOBS,
 		LAWFUL_MOBS,
 		CHAOTIC_MOBS,
-		BOSS_MOBS
-		*/
+		BOSS_MOBS,
+		MODE_LEVEL,
+		MODE_ALIGNMENT,
+		AGGRO_MOBS,
+		SHOPKEEPER_MOBS
 	}
 
 	/**
@@ -804,10 +821,13 @@ public interface Area extends Economics, PhysicalAgent, Places
 		private Enumeration<String> roomIDEnumerator=null;
 		private Area area=null;
 
-		public RoomIDEnumerator(final Area myArea)
+		public RoomIDEnumerator(final Area myArea, final boolean cached)
 		{
 			area=myArea;
-			roomIDEnumerator=area.getProperRoomnumbers().getRoomIDs();
+			if(cached)
+				roomIDEnumerator=area.getCachedRoomnumbers().getRoomIDs();
+			else
+				roomIDEnumerator=area.getProperRoomnumbers().getRoomIDs();
 		}
 
 		@Override

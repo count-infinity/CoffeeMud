@@ -13,7 +13,7 @@
         function Social(action)
         {
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=500,width=750,alwaysRaised=yes,dependent=yes";
-            w=window.open("social.cmvp?AUTH=@Authenticate?AUTH@&SOCIAL="+action,
+            w=window.open("social.cmvp?SOCIAL="+action,
             	"Social",strFeatures, false);
         }
         function Clicked(action)
@@ -129,9 +129,9 @@
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="socials.cmvp">
 <INPUT TYPE=HIDDEN NAME=FUNCTION VALUE="">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
     <TABLE WIDTH=100% BORDER=1>
-    <TR><TD WIDTH=100% COLSPAN=10 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Socials Manager</H2></FONT></TD></TR>
+    <TR><TD WIDTH=100% COLSPAN=10 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Socials Manager</H2></FONT></TD></TR>
     <TR>
     <TD WIDTH=12%><B><FONT COLOR=YELLOW>Name</FONT></b></TD>
     <TD WIDTH=8%><B><FONT COLOR=YELLOW>No Target</FONT></b></TD>
@@ -148,7 +148,7 @@
     @loop@
     @SocialNext@
     <TR>
-    <TD><a href="javascript:Social('@SocialID?ENCODED@')"><FONT COLOR=WHITE><B>@SocialID@</B></FONT></a></TD>
+    <TD><a href="javascript:Social('@SocialID?ENCODED@')"><FONT COLOR="#FFFF8F"><U><B>@SocialID@</B></U></FONT></a></TD>
     <TD ALIGN=CENTER><FONT COLOR=WHITE>@if?SocialData?ISNONE@Y@else@&nbsp;@endif@</FONT></TD>
     <TD ALIGN=CENTER><FONT COLOR=WHITE>@if?SocialData?ISSELF@Y@else@&nbsp;@endif@</FONT></TD>
     <TD ALIGN=CENTER><FONT COLOR=WHITE>@if?SocialData?ISTARGETMOB@Y@else@&nbsp;@endif@</FONT></TD>

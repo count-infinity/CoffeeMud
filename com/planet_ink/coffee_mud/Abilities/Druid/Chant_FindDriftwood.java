@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -91,11 +91,15 @@ public class Chant_FindDriftwood extends Chant_FindPlant
 		return null;
 	}
 
+	private static String DEFAULT_LOOKING_FOR=CMLib.lang().L("driftwood");
+	private static String DEFAULT_DISPLAYTEXT=CMLib.lang().L("(Finding Driftwood)");
+
 	public Chant_FindDriftwood()
 	{
 		super();
 
-		lookingFor = "driftwood";
+		lookingFor = DEFAULT_LOOKING_FOR;
+		displayText = DEFAULT_DISPLAYTEXT;
 	}
 
 	@Override
@@ -106,7 +110,7 @@ public class Chant_FindDriftwood extends Chant_FindPlant
 		if((theDriftwood != null)
 		&&(theDriftwood.owner() instanceof Room)
 		&&(CMLib.map().roomLocation(theDriftwood) == R))
-			return "There seems to be "+lookingFor+" around here.\n\r";
+			return L("There seems to be @x1 around here.\n\r",lookingFor);
 		return "";
 	}
 
@@ -240,7 +244,7 @@ public class Chant_FindDriftwood extends Chant_FindPlant
 			return false;
 		if(!CMLib.flags().isWaterySurfaceRoom(R))
 		{
-			commonTelL(mob,"You must be on the surface of the water to find driftwood.");
+			commonFaiL(mob,commands,"You must be on the surface of the water to find driftwood.");
 			return false;
 		}
 		return super.invoke(mob, commands, givenTarget, auto, asLevel);

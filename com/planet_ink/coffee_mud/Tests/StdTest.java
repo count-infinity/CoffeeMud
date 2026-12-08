@@ -28,7 +28,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -102,7 +102,7 @@ public class StdTest implements CMTest
 
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -173,12 +173,12 @@ public class Scalp extends CommonSkill
 		   ||(((DeadBody)I).charStats().getMyRace()==null)
 		   ||(((DeadBody)I).charStats().getMyRace().bodyMask()[Race.BODY_HEAD]==0))
 		{
-			commonTelL(mob,"You can't scalp @x1.",I.name(mob));
+			commonFaiL(mob,commands,"You can't scalp @x1.",I.name(mob));
 			return false;
 		}
 		if(I.fetchEffect(ID())!=null)
 		{
-			commonTelL(mob,"@x1 has already been scalped.",I.name(mob));
+			commonFaiL(mob,commands,"@x1 has already been scalped.",I.name(mob));
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

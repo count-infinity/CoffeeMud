@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class Ranger_Enemy1 extends StdAbility
 	@Override
 	public String displayText()
 	{
-		return L("(Enemy of the "+text()+")");
+		return L("(Enemy of the @x1)",text());
 	}
 
 	@Override
@@ -121,6 +121,12 @@ public class Ranger_Enemy1 extends StdAbility
 		return choices.get(CMLib.dice().roll(1,choices.size(),-1));
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "([RACE_CAT(prompt=Race Cat/colh=RaceCat).. ])";
+	}
+	
 	@Override
 	public String text()
 	{

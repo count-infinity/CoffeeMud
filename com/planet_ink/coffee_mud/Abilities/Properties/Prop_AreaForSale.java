@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -143,6 +143,19 @@ public class Prop_AreaForSale extends Property implements LandTitle
 				+(allowTheft()?"ALLOWTHEFT ":"")
 				+((backTaxes()!=0)?"TAX"+backTaxes()+"X ":"")
 				+getPrice());
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([STRINGORNULL(prompt=Owner/colh=owner)..\\/]\\/)/(\\/))"
+			  +"(("
+			  +"([CHECK(name=RENTAL/prompt=Rental/colh=rent)])/"
+			  +"([CHECK(name=GRID/prompt=Grid/colh=grid)])/"
+			  +"([CHECK(name=ALLOWTHEFT/prompt=TheftOK/colh=theft)])/"
+			  +"(TAX[NUMBER(prompt=Back Taxes/colh=tax)..X]X)/"
+			  +"([NUMBER(prompt=Price/colh=price)])"
+			  +")...))";
 	}
 
 	@Override
@@ -384,7 +397,7 @@ public class Prop_AreaForSale extends Property implements LandTitle
 	public void updateLot(final Set<String> optPlayerList)
 	{
 		if(((System.currentTimeMillis()-lastCall)>360000)
-		&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		&&(CMProps.isState(CMProps.HostState.RUNNING)))
 		{
 			// in this case, we definitely only care about rooms actually existing
 			// thin rooms can safely be skipped

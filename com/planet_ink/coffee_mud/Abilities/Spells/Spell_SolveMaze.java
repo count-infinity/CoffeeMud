@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,7 +85,7 @@ public class Spell_SolveMaze extends Spell
 		final Room targetR=mob.location();
 		if((targetR==null) || (targetR.getGridParent()==null))
 		{
-			commonTelL(mob,"This spell only works when you are in a maze");
+			commonFaiL(mob,commands,"This spell only works when you are in a maze");
 			return false;
 		}
 
@@ -141,7 +141,8 @@ public class Spell_SolveMaze extends Spell
 					outRoom=((GridLocale)outRoom).prepareGridLocale(targetR,outRoom, direction);
 				final int radius = (grid.xGridSize()*grid.yGridSize())+2;
 				commonTelL(mob,"The directions are taking shape in your mind: \n\r@x1",
-						CMLib.tracking().getTrailToDescription(targetR, new Vector<Room>(), CMLib.map().getExtendedRoomID(outRoom), null, radius, null,1));
+						CMLib.tracking().getTrailToDescription(targetR, new Vector<Room>(),
+								CMLib.map().getExtendedRoomID(outRoom), null, null, radius,null,", ", 1));
 			}
 		}
 		else

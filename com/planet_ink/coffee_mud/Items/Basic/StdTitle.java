@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -256,6 +256,8 @@ public class StdTitle extends StdItem implements LandTitle
 
 	public PrivateProperty fetchAPropertyRecord()
 	{
+		if(landPropertyID().length()==0)
+			return null;
 		final Room R=CMLib.map().getRoom(landPropertyID());
 		if(R!=null)
 		{
@@ -443,23 +445,25 @@ public class StdTitle extends StdItem implements LandTitle
 			if((P!=null)&&(P.getOwnerName().length()>0))
 			{
 				final ShopKeeper SK=CMLib.coffeeShops().getShopKeeper(msg.target());
-				if(((SK.isSold(ShopKeeper.DEAL_CLANBANKER)||SK.isSold(ShopKeeper.DEAL_CLANDSELLER)||SK.isSold(ShopKeeper.DEAL_CSHIPSELLER))
-					&&(msg.source().getClanRole(P.getOwnerName())==null))
-				||(((SK.isSold(ShopKeeper.DEAL_BANKER))||(SK.isSold(ShopKeeper.DEAL_CLANBANKER)))
-					&&(!P.getOwnerName().equals(msg.source().Name())))
-				||(((SK.isSold(ShopKeeper.DEAL_POSTMAN))||(SK.isSold(ShopKeeper.DEAL_CLANPOSTMAN)))
-					&&(!P.getOwnerName().equals(msg.source().Name()))))
+				if(SK!=null)
 				{
-					final String str=L("I'm sorry, '@x1 is not for sale.  It already belongs to @x2.  It should be destroyed.",msg.tool().Name(),P.getOwnerName());
-					if(((MOB)msg.target()).isMonster())
-						CMLib.commands().postSay((MOB)msg.target(),msg.source(),str,false,false);
-					else
-						((MOB)msg.target()).tell(L("@x1 You might want to tell the customer.",str));
-					SK.getShop().removeStock(Name(),msg.source());
-					destroy();
-					return false;
+					if(((SK.isSold(ShopKeeper.DEAL_CLANBANKER)||SK.isSold(ShopKeeper.DEAL_CLANDSELLER)||SK.isSold(ShopKeeper.DEAL_CSHIPSELLER))
+						&&(msg.source().getClanRole(P.getOwnerName())==null))
+					||(((SK.isSold(ShopKeeper.DEAL_BANKER))||(SK.isSold(ShopKeeper.DEAL_CLANBANKER)))
+						&&(!P.getOwnerName().equals(msg.source().Name())))
+					||(((SK.isSold(ShopKeeper.DEAL_POSTMAN))||(SK.isSold(ShopKeeper.DEAL_CLANPOSTMAN)))
+						&&(!P.getOwnerName().equals(msg.source().Name()))))
+					{
+						final String str=L("I'm sorry, '@x1 is not for sale.  It already belongs to @x2.  It should be destroyed.",msg.tool().Name(),P.getOwnerName());
+						if(((MOB)msg.target()).isMonster())
+							CMLib.commands().postSay((MOB)msg.target(),msg.source(),str,false,false);
+						else
+							((MOB)msg.target()).tell(L("@x1 You might want to tell the customer.",str));
+						SK.getShop().removeStock(Name(),msg.source());
+						destroy();
+						return false;
+					}
 				}
-
 			}
 		}
 		else
@@ -617,6 +621,12 @@ public class StdTitle extends StdItem implements LandTitle
 			{
 				Log.errOut("StdTitle","Unsellable room: "+landPropertyID());
 				destroy();
+				return;
+			}
+			final CMMsg buyMsg = CMClass.getMsg((MOB)msg.target(),msg.source(),this,CMMsg.MSG_BUY,CMMsg.MSG_BUY,CMMsg.MSG_BUY,"");
+			if(!msg.target().okMessage(msg.target(), buyMsg))
+			{
+				msg.source().tell(L("@x1 can not seem to accept @x2.",((MOB)msg.target()).name(msg.source()),name()));
 				return;
 			}
 

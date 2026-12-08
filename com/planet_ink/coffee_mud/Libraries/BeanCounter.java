@@ -1,11 +1,12 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MoneyLibrary.MoneyDenomination;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -21,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -602,9 +603,9 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 		if(C!=null)
 		{
 			if(owner instanceof Room)
-				((Room)owner).addItem(C);
+				owner.addItem(C);
 			if(owner instanceof MOB)
-				((MOB)owner).addItem(C);
+				owner.addItem(C);
 			C.setContainer(container);
 			C.recoverPhyStats();
 		}
@@ -613,13 +614,13 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 
 	protected void parseDebt(final List<DebtItem> debt, final String debtor, final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if(xml==null)
 		{
 			Log.errOut("BeanCounter","Unable to parse: "+xml);
 			return;
 		}
-		final List<XMLLibrary.XMLTag> debtData=CMLib.xml().getContentsFromPieces(V,"DEBT");
+		final List<XMLTag> debtData=CMLib.xml().getContentsFromPieces(V,"DEBT");
 		if(debtData==null)
 		{
 			Log.errOut("BeanCounter","Unable to get debt data");
@@ -733,11 +734,11 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	@Override
 	public List<DebtItem> getDebtOwed(final String owedTo)
 	{
-		final List<PlayerData> rows=CMLib.database().DBReadPlayerDataByKeyMask("DEBT",".*-DEBT-"+owedTo.toUpperCase().trim());
+		final List<PAData> rows=CMLib.database().DBReadPlayerDataByKeyMask("DEBT",".*-DEBT-"+owedTo.toUpperCase().trim());
 		final List<DebtItem> debt=new Vector<DebtItem>(rows.size()); // return value
 		for(int r=0;r<rows.size();r++)
 		{
-			final PlayerData row=rows.get(r);
+			final PAData row=rows.get(r);
 			final String debtor=row.who();
 			final String xml=row.xml();
 			parseDebt(debt,debtor,xml);
@@ -837,11 +838,11 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	@Override
 	public List<DebtItem> getDebt(final String name, final String owedTo)
 	{
-		final List<PlayerData> rows=CMLib.database().DBReadPlayerData(name.toUpperCase(),"DEBT",name.toUpperCase()+"-DEBT-"+owedTo.toUpperCase().trim());
+		final List<PAData> rows=CMLib.database().DBReadPlayerData(name.toUpperCase(),"DEBT",name.toUpperCase()+"-DEBT-"+owedTo.toUpperCase().trim());
 		final List<DebtItem> debt=new Vector<DebtItem>(rows.size());
 		for(int r=0;r<rows.size();r++)
 		{
-			final PlayerData row=rows.get(r);
+			final PAData row=rows.get(r);
 			final String debtor=row.who();
 			final String xml=row.xml();
 			parseDebt(debt,debtor,xml);
@@ -852,11 +853,11 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	@Override
 	public List<DebtItem> getDebt(final String name)
 	{
-		final List<PlayerData> rows=CMLib.database().DBReadPlayerData(name.toUpperCase(),"DEBT");
+		final List<PAData> rows=CMLib.database().DBReadPlayerData(name.toUpperCase(),"DEBT");
 		final List<DebtItem> debt=new Vector<DebtItem>(rows.size());
 		for(int r=0;r<rows.size();r++)
 		{
-			final PlayerData row=rows.get(r);
+			final PAData row=rows.get(r);
 			final String debtor=row.who();
 			final String xml=row.xml();
 			parseDebt(debt,debtor,xml);
@@ -1031,7 +1032,7 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 			if(banker.location().okMessage(banker,newMsg))
 			{
 				banker.location().send(banker,newMsg);
-				C.putCoinsBack();
+				C.autoBundle();
 			}
 			else
 				CMLib.commands().postDrop(banker,C,true,false,false);
@@ -1048,7 +1049,7 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 		{
 			I.setContainer(container);
 			R.addItem(I,ItemPossessor.Expire.Monster_EQ);
-			I.putCoinsBack();
+			I.autoBundle();
 		}
 	}
 
@@ -1076,10 +1077,10 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	{
 		synchronized(CMClass.getSync((this+"LEDGER"+bankName)))
 		{
-			final List<PlayerData> V=CMLib.database().DBReadPlayerData(owner,"LEDGER-"+bankName,"LEDGER-"+bankName+"/"+owner);
+			final List<PAData> V=CMLib.database().DBReadPlayerData(owner,"LEDGER-"+bankName,"LEDGER-"+bankName+"/"+owner);
 			if((V!=null)&&(V.size()>0))
 			{
-				final DatabaseEngine.PlayerData D=V.get(0);
+				final DatabaseEngine.PAData D=V.get(0);
 				String last=D.xml();
 				if(last.length()>4096)
 				{
@@ -1099,7 +1100,7 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	{
 		final Set<String> chains = new HashSet<String>();
 		final Set<String> bankChains = new XHashSet<String>(CMLib.city().bankChains(null));
-		final Set<String> sections = CMLib.database().DBReadUniqueSections(owner);
+		final Set<String> sections = CMLib.database().DBReadUniquePlayerSections(owner);
 		for(final String sect : sections)
 		{
 			if(bankChains.contains(sect))
@@ -1113,10 +1114,10 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 	{
 		if((bankName==null)||(owner==null))
 			return null;
-		final List<PlayerData> V=CMLib.database().DBReadPlayerData(owner, bankName);
+		final List<PAData> V=CMLib.database().DBReadPlayerData(owner, bankName);
 		for(int v=0;v<V.size();v++)
 		{
-			final DatabaseEngine.PlayerData D=V.get(v);
+			final DatabaseEngine.PAData D=V.get(v);
 			final String last=D.xml();
 			if(last.startsWith("COINS;"))
 			{
@@ -1137,42 +1138,414 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 		return null;
 	}
 
-	@Override
-	public boolean modifyBankGold(final String bankName, final String owner, final String explanation, final String currency, final double deltaAmount)
+	private List<PAData> queryBankPAData(final String bankName, final String owner, final String prefixMask, final String instrMask)
 	{
-		final List<PlayerData> V;
-		if((bankName==null)||(bankName.length()==0))
-			V=CMLib.database().DBReadAllPlayerData(owner);
-		else
-			V=CMLib.database().DBReadPlayerData(owner, bankName);
+		final List<PAData> V;
+		final boolean noBankChain = ((bankName==null)||(bankName.length()==0));
+		final boolean noOwner = ((owner==null)||(owner.length()==0));
+		final boolean noPrefix = ((prefixMask==null)||(prefixMask.length()==0));
+		final boolean noInstr = ((instrMask==null)||(instrMask.length()==0));
+		if(noBankChain)
+		{
+			if(noPrefix)
+			{
+				if(noOwner)
+					V=CMLib.database().DBReadPlayerData(null, new XArrayList<String>(CMLib.city().bankChains(null))); // makes no sense at all
+				else
+					V=CMLib.database().DBReadAllPlayerData(owner);
+			}
+			else
+			if(noOwner)
+				V=CMLib.database().DBReadPlayerDataByXMLStartLikeAndXMLInstr(null, prefixMask, instrMask);
+			else
+				V=CMLib.database().DBReadAllPlayerData(owner);
+		}
+		else // yes to bank chain!
+		{
+			if(noPrefix)
+			{
+				if(noOwner)
+					V=CMLib.database().DBReadPlayerSectionData(bankName);
+				else
+					V=CMLib.database().DBReadPlayerData(owner, bankName);
+			}
+			else
+			if(noOwner)
+				V=CMLib.database().DBReadPlayerDataByXMLStartLikeAndXMLInstr(bankName, prefixMask, instrMask);
+			else
+				V=CMLib.database().DBReadPlayerData(owner, bankName);
+		}
+		final List<PAData> data = new Vector<PAData>();
 		for(int v=0;v<V.size();v++)
 		{
-			final DatabaseEngine.PlayerData D=V.get(v);
+			final DatabaseEngine.PAData D=V.get(v);
 			final String last=D.xml();
-			if(last.startsWith("COINS;"))
+			if((noBankChain||(D.section().equals(bankName)))
+			&&(noPrefix||(last.startsWith(prefixMask)))
+			&&(noInstr||(last.indexOf(instrMask)>=0))
+			&&(noOwner||D.who().equals(owner)))
+				data.add(D);
+		}
+		return data;
+	}
+
+	private String packBankItemData(final String classID, final Item item, final String containerKey)
+	{
+		CMLib.catalog().updateCatalogIntegrity(item);
+		if((containerKey != null)&&(containerKey.length()>0))
+			return classID+";CONTAINER="+containerKey+";"+CMLib.coffeeMaker().getEnvironmentalMiscTextXML(item,true);
+		else
+			return classID+";"+CMLib.coffeeMaker().getEnvironmentalMiscTextXML(item,true);
+	}
+
+	private String packBankItemData(final Item item, final Item container)
+	{
+		final String classID;
+		if((item instanceof Coins)&&(container == null))
+		{
+			((Coins)item).setCurrency(CMLib.beanCounter().getCurrency(this));
+			classID="COINS";
+		}
+		else
+			classID=item.ID();
+		CMLib.catalog().updateCatalogIntegrity(item);
+		final String containerKey;
+		if(container != null)
+			containerKey = ""+container+container.hashCode();
+		else
+			containerKey = null;
+		return packBankItemData(classID,item,containerKey);
+	}
+
+	@Override
+	public void addBankDepositInventory(final String depositorName, final String bankChain, final Item item, final Item container)
+	{
+		final String key=""+item+item.hashCode();
+		CMLib.database().DBCreatePlayerData(depositorName,bankChain,key,packBankItemData(item,container));
+	}
+
+	private Pair<Item,String> unpackBankItemContainer(final PAData data)
+	{
+		if(data == null)
+			return null;
+		String xml = data.xml();
+		if(xml.startsWith("COINS;"))
+		{
+			final Coins C=(Coins)CMClass.getItem("StdCoins");
+			CMLib.coffeeMaker().unpackEnvironmentalMiscTextXML(C,xml.substring(6),true);
+			if((C.getDenomination()==0.0)&&(C.getNumberOfCoins()>0))
+				C.setDenomination(1.0);
+			C.recoverPhyStats();
+			return new Pair<Item,String>(C,"");
+		}
+		else
+		{
+			int x=xml.indexOf(';');
+			if(x<0)
+				return null;
+			Item I=null;
+			if(xml.substring(0,x).equals("COINS"))
+				I=CMClass.getItem("StdCoins");
+			else
+				I=CMClass.getItem(xml.substring(0,x));
+			if(I!=null)
 			{
-				if((bankName==null)||(bankName.length()==0)||(bankName.equals(D.section())))
+				String container="";
+				xml = xml.substring(x+1);
+				if(xml.startsWith("CONTAINER="))
 				{
-					Coins C=(Coins)CMClass.getItem("StdCoins");
-					CMLib.coffeeMaker().unpackEnvironmentalMiscTextXML(C,last.substring(6),true);
-					if((C.getDenomination()==0.0)&&(C.getNumberOfCoins()>0))
-						C.setDenomination(1.0);
-					C.recoverPhyStats();
-					final double value=C.getTotalValue();
-					if((deltaAmount>0.0)||(value>=(-deltaAmount)))
+					x=xml.indexOf(';');
+					if(x>0)
 					{
-						C=makeBestCurrency(currency,value+deltaAmount);
-						if(C!=null)
-							CMLib.database().DBReCreatePlayerData(owner,D.section(),D.key(),"COINS;"+CMLib.coffeeMaker().getEnvironmentalMiscTextXML(C,true));
+						container=xml.substring(10,x);
+						xml=xml.substring(x+1);
+					}
+				}
+				CMLib.coffeeMaker().unpackEnvironmentalMiscTextXML(I,xml,true);
+				if((I instanceof Coins)
+				&&(((Coins)I).getDenomination()==0.0)
+				&&(((Coins)I).getNumberOfCoins()>0))
+					((Coins)I).setDenomination(1.0);
+				I.recoverPhyStats();
+				I.text();
+				return new Pair<Item,String>(I,container);
+			}
+			return null;
+		}
+	}
+
+	@Override
+	public List<BankDepositEntry> findBankDepositedItems(final String bankChain, final String depositorName, final String itemID, final String itemInstr)
+	{
+		final List<PAData> data = queryBankPAData(bankChain, depositorName, itemID, itemInstr);
+		final List<BankDepositEntry> list = new Vector<BankDepositEntry>();
+		for(int v=0;v<data.size();v++)
+		{
+			final DatabaseEngine.PAData PD=data.get(v);
+			final Pair<Item,String> pair=unpackBankItemContainer(PD);
+			if((pair!=null)&&(pair.first!=null))
+			{
+				pair.first.stopTicking();
+				list.add(new BankDepositEntry()
+				{
+					final Pair<Item,String> p = pair;
+					final String bankStr = PD.section();
+					final String owner = PD.who();
+					final String key = PD.key();
+					@Override
+					public void finalize() throws Throwable
+					{
+						try
+						{
+							p.first.destroy();
+						}
+						catch(final Throwable e) {}
+						super.finalize();
+					}
+
+					@Override
+					public String bankName()
+					{
+						return bankStr;
+					}
+
+					@Override
+					public String owner()
+					{
+						return owner;
+					}
+
+					@Override
+					public String locationID()
+					{
+						return p.second;
+					}
+
+					@Override
+					public Item item()
+					{
+						return p.first;
+					}
+
+					@Override
+					public String key()
+					{
+						return key;
+					}
+				});
+			}
+		}
+		return list;
+	}
+
+	@Override
+	public Item findBankDepositInventory(final String bankChain, final String depositorName, final String itemName)
+	{
+		final List<PAData> V=queryBankPAData(bankChain, depositorName, null, null);
+		if(CMath.s_int(itemName)>0)
+		{
+			for(int v=0;v<V.size();v++)
+			{
+				final DatabaseEngine.PAData PD=V.get(v);
+				if(PD.xml().startsWith("COINS;"))
+					return unpackBankItemContainer(PD).first;
+			}
+		}
+		else
+		for(int v=0;v<V.size();v++)
+		{
+			final DatabaseEngine.PAData PD=V.get(v);
+			if(PD.xml().lastIndexOf(";CONTAINER=",81)<0)
+			{
+				final Pair<Item,String> pair=unpackBankItemContainer(PD);
+				if(pair!=null)
+				{
+					if(CMLib.english().containsString(pair.first.Name(),itemName))
+						return pair.first;
+					pair.first.destroy();
+				}
+			}
+		}
+		return null;
+	}
+
+	@Override
+	public boolean updateBankDepositInventory(final String bankChain, final String depositorName, final Item oldItem, final Item newItem)
+	{
+		if(oldItem==null)
+			return false;
+		final String id = (oldItem instanceof Coins)?"COINS;":(oldItem.ID()+";");
+		final List<PAData> rawInventoryV=queryBankPAData(bankChain, depositorName, id, null);
+		for(int v=rawInventoryV.size()-1;v>=0;v--)
+		{
+			final DatabaseEngine.PAData PD=rawInventoryV.get(v);
+			final Pair<Item,String> pI=unpackBankItemContainer(PD);
+			if((pI!=null) && oldItem.sameAs(pI.first))
+			{
+				final String classID = (oldItem instanceof Coins)?"COINS":oldItem.ID();
+				CMLib.database().DBUpdatePlayerData(PD.who(), PD.section(), PD.key(), this.packBankItemData(classID, newItem, pI.second));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public boolean updateBankDepositInventory(final BankDepositEntry entry)
+	{
+		final String classID = (entry.item() instanceof Coins)?"COINS":entry.item().ID();
+		CMLib.database().DBUpdatePlayerData(entry.owner(), entry.bankName(), entry.key(), this.packBankItemData(classID, entry.item(), entry.locationID()));
+		return true;
+	}
+
+	@Override
+	public List<Item> delBankDepositInventory(final String bankChain, final String depositorName, final Item likeItem)
+	{
+		final List<Item> items = new ArrayList<Item>();
+		if((likeItem==null)||(likeItem.container()!=null))
+			return items; // really? why?
+		final String id = (likeItem instanceof Coins)?"COINS;":(likeItem.ID()+";");
+		final List<PAData> rawInventoryV=queryBankPAData(bankChain, depositorName, id, null);
+		if(likeItem instanceof Coins)
+		{
+			for(int v=rawInventoryV.size()-1;v>=0;v--)
+			{
+				final DatabaseEngine.PAData PD=rawInventoryV.get(v);
+				CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
+				items.add(unpackBankItemContainer(PD).first);
+			}
+		}
+		else
+		{
+			for(int v=rawInventoryV.size()-1;v>=0;v--)
+			{
+				final DatabaseEngine.PAData PD=rawInventoryV.get(v);
+				if(!PD.xml().startsWith(likeItem.ID()+";CONTAINER="))
+				{
+					final Pair<Item,String> pI=unpackBankItemContainer(PD);
+					if((pI!=null) && likeItem.sameAs(pI.first))
+					{
+						pI.first.setContainer(null);
+						if(pI.first instanceof Container)
+						{
+							items.add(pI.first);
+							final Hashtable<String,List<DatabaseEngine.PAData>> pairings=new Hashtable<String,List<DatabaseEngine.PAData>>();
+							final List<PAData> allInventoryV=queryBankPAData(bankChain, depositorName, null, null);
+							for(final PAData PDp : allInventoryV)
+							{
+								final int IDx=PDp.xml().indexOf(';');
+								if(IDx>0)
+								{
+									final String subXML=PDp.xml().substring(IDx+1);
+									if(subXML.startsWith("CONTAINER="))
+									{
+										final int x=subXML.indexOf(';');
+										if(x>0)
+										{
+											final String contKey=subXML.substring(10,x);
+											if(!pairings.containsKey(contKey))
+												pairings.put(contKey, new LinkedList<DatabaseEngine.PAData>());
+											pairings.get(contKey).add(PDp);
+										}
+									}
+								}
+							}
+							CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
+							final Map<String,Container> containerMap=new Hashtable<String,Container>();
+							containerMap.put(PD.key(), (Container)pI.first);
+							while(containerMap.size()>0)
+							{
+								final String contKey=containerMap.keySet().iterator().next();
+								final Container container=containerMap.remove(contKey);
+								final List<DatabaseEngine.PAData> contents=pairings.get(contKey);
+								if(contents != null)
+								{
+									for(final DatabaseEngine.PAData PDi : contents)
+									{
+										final Pair<Item,String> pairI=unpackBankItemContainer(PDi);
+										CMLib.database().DBDeletePlayerData(PDi.who(),PDi.section(),PDi.key());
+										pairI.first.setContainer(container);
+										items.add(pairI.first);
+										if(pairI.first instanceof Container)
+											containerMap.put(PDi.key(), (Container)pairI.first);
+									}
+								}
+							}
+						}
 						else
-							CMLib.database().DBDeletePlayerData(owner,D.section(),D.key());
-						addToBankLedger(bankName,owner,explanation);
-						return true;
+						{
+							items.add(pI.first);
+							CMLib.database().DBDeletePlayerData(PD.who(),PD.section(),PD.key());
+						}
+						break;
 					}
 				}
 			}
 		}
+		return items;
+	}
+
+	@Override
+	public boolean modifyBankGold(final String bankName, final String owner, final String explanation, final String currency, final double deltaAmount)
+	{
+		for(final PAData D : queryBankPAData(bankName,owner,"COINS;", null))
+		{
+			Coins C=(Coins)unpackBankItemContainer(D).first;
+			final double value=C.getTotalValue();
+			if((deltaAmount>0.0)||(value>=(-deltaAmount)))
+			{
+				C=makeBestCurrency(currency,value+deltaAmount);
+				if(C!=null)
+					CMLib.database().DBReCreatePlayerData(owner,D.section(),D.key(),packBankItemData(C,null));
+				else
+					CMLib.database().DBDeletePlayerData(owner,D.section(),D.key());
+				addToBankLedger(bankName,owner,explanation);
+				return true;
+			}
+		}
 		return false;
+	}
+
+	@Override
+	public List<Item> getBankDepositedItems(final String bankChain, final String depositorName)
+	{
+		if((depositorName==null)||(depositorName.length()==0))
+			return new ArrayList<Item>();
+		final List<Item> items=new Vector<Item>();
+		final Map<String,Pair<Item,String>> pairings=new HashMap<String,Pair<Item,String>>();
+		final Map<String,PAData> paDataMap=new HashMap<String,PAData>();
+		for(final PAData PD : queryBankPAData(bankChain,depositorName,null, null))
+		{
+			final Pair<Item,String> pair=unpackBankItemContainer(PD);
+			if(pair!=null)
+			{
+				pairings.put(PD.key(), pair);
+				paDataMap.put(PD.key(), PD);
+			}
+		}
+		for(final Map.Entry<String,Pair<Item,String>> entry : pairings.entrySet())
+		{
+			final Pair<Item,String> pair = entry.getValue();
+			if(pair.second.length()>0)
+			{
+				final Pair<Item,String> otherPair = pairings.get(pair.second);
+				if((otherPair != null)&&(otherPair.first instanceof Container))
+					pair.first.setContainer((Container)otherPair.first);
+				else
+				if(otherPair == null) // broken container record -- fix
+				{
+					final PAData PD = paDataMap.get(entry.getKey());
+					if(PD != null)
+					{
+						final String classID = (pair.first instanceof Coins) ? "COINS" : pair.first.ID();
+						CMLib.database().DBUpdatePlayerData(PD.who(), PD.section(), PD.key(),
+								packBankItemData(classID, pair.first, ""));
+					}
+				}
+			}
+			items.add(pair.first);
+		}
+		return items;
 	}
 
 	@Override
@@ -1346,7 +1719,7 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 		{
 			I=mob.getItem(i);
 			if((I instanceof Coins)
-			&&(((Coins)I).container()==null))
+			&&(I.container()==null))
 			{
 				if(clear==null)
 					clear=new ArrayList<Item>();
@@ -1563,4 +1936,23 @@ public class BeanCounter extends StdLibrary implements MoneyLibrary
 		return getTotalAbsoluteValue(IP,null);
 	}
 
+	@Override
+	public String getCostDescription(final Cost C)
+	{
+		if(C!=null)
+		{
+			switch(C.type())
+			{
+			case GOLD:		return CMLib.beanCounter().nameCurrencyLong(C.currency(), C.priceD());
+			case HITPOINT:	return L("@x1 hit points",""+C.priceI());
+			case MANA:		return L("@x1 mana",""+C.priceI());
+			case MOVEMENT:	return L("@x1 movement",""+C.priceI());
+			case PRACTICE:	return L("@x1 practice point(s)",""+C.priceI());
+			case QP:		return L("@x1 quest point(s)",""+C.priceI());
+			case TRAIN:		return L("@x1 training point(s)",""+C.priceI());
+			case XP:		return L("@x1 experience",""+C.priceI());
+			}
+		}
+		return "";
+	}
 }

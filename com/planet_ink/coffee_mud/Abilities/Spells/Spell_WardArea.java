@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -79,6 +79,17 @@ public class Spell_WardArea extends Spell implements Trap
 	protected List<String>	parameters	= null;
 
 	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Spell_WardArea)
+		{
+			Spell_WardArea A=(Spell_WardArea)parentA;
+			parameters = (A.parameters == null) ? null : new XVector<String>(A.parameters);
+		}
+	}
+
+	@Override
 	public int classificationCode()
 	{
 		return Ability.ACODE_SPELL | Ability.DOMAIN_EVOCATION;
@@ -93,6 +104,12 @@ public class Spell_WardArea extends Spell implements Trap
 		if(text().length()>0)
 			invoker=CMLib.players().getPlayerAllHosts(text());
 		return invoker();
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Player Name/colh=Player).. ])";
 	}
 
 	@Override

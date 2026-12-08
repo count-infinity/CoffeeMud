@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -70,7 +70,7 @@ public class GenMirror extends GenItem
 			looker.basePhyStats().setSensesMask(lastLooker.phyStats().sensesMask());
 			final CMMsg msg = CMClass.getMsg(looker, lastLooker, null, CMMsg.TYP_LOOK, null);
 			final Session fakeS=(Session)CMClass.getCommon("FakeSession");
-			fakeS.initializeSession(null,Thread.currentThread().getThreadGroup().getName(),"MEMORY");
+			fakeS.initialize(null,"MEMORY");
 			fakeS.setMob(looker);
 			looker.setSession(fakeS);
 			CMLib.commands().handleBeingLookedAt(msg);

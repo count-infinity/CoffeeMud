@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -186,7 +186,8 @@ public class Surveying extends CommonSkill
 						{
 							for(final String roomType : rTypesV.keySet())
 							{
-								msgBuilder.append("^H"+L(CMStrings.padRight(roomType, 11))).append("^N: ").append(rTypesV.get(roomType)[0]).append("\n\r");
+								msgBuilder.append("^H"+CMStrings.padRight(roomType, 11))
+											.append("^N: ").append(rTypesV.get(roomType)[0]).append("\n\r");
 							}
 						}
 
@@ -219,7 +220,7 @@ public class Surveying extends CommonSkill
 								String nextRoomNumber = nextR.roomID();
 								if(nextRoomNumber.startsWith(area.Name()+"#"))
 									nextRoomNumber=nextRoomNumber.substring(area.Name().length());
-								msgBuilder.append(CMStrings.padRight(L("^HExit "+Directions.instance().getDirectionName(d)),10))
+								msgBuilder.append(CMStrings.padRight(L("^HExit @x1",Directions.instance().getDirectionName(d)),10))
 										.append(": ^N").append(nextR.displayText(null));
 								if(expertise > 0)
 									msgBuilder.append(" (").append(nextRoomNumber).append(")");
@@ -279,7 +280,7 @@ public class Surveying extends CommonSkill
 									final String displayText=mob2.displayText(mob);
 									if((displayText.length()>0)
 									&&(CMLib.flags().canBeSeenBy(mob2,mob)))
-										roomMobs.add(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(displayText)));
+										roomMobs.add(CMStrings.endWithAPeriod(CMStrings.capitalizeFirstLetter(displayText), '.'));
 								}
 							}
 							if(roomMobs.size()==0)
@@ -445,7 +446,7 @@ public class Surveying extends CommonSkill
 			physP=mob.location().getArea();
 		else
 		{
-			commonTelL(mob,"'@x1' is neither the word ROOM nor AREA.",commands.get(0));
+			commonFaiL(mob,commands,"'@x1' is neither the word ROOM nor AREA.",commands.get(0));
 			return false;
 		}
 		Item catalogI=null;
@@ -475,19 +476,19 @@ public class Surveying extends CommonSkill
 		}
 		if(physP==null)
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",itemName);
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",itemName);
 			return false;
 		}
 		if(catalogI==null)
 		{
-			commonTelL(mob,"You don't seem to have a proper catalog.");
+			commonFaiL(mob,commands,"You don't seem to have a proper catalog.");
 			return false;
 		}
 
 		final Ability writeA=mob.fetchAbility("Skill_Write");
 		if(writeA==null)
 		{
-			commonTelL(mob,"You must know how to write to entitle.");
+			commonFaiL(mob,commands,"You must know how to write to entitle.");
 			return false;
 		}
 

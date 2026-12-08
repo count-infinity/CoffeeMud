@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -135,6 +135,12 @@ public class Spell_TrueName extends Spell
 		return trueName;
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=True Name/colh=Name)..;](;[XML(prompt=MOB XML/colh=XML).. ]))";
+	}
+
 	protected MOB getMonster()
 	{
 		if(monster!=null)
@@ -188,6 +194,7 @@ public class Spell_TrueName extends Spell
 								monster.phyStats().setRejuv(PhyStats.NO_REJUV);
 								monster.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 								monster.addTattoo("SYSTEM_SUMMONED");
+								monster.addTattoo("SUMMONED_BY:"+caster.name());
 								monster.text();
 								monster.bringToLife(R,true);
 								CMLib.threads().scheduleRunnable(periodicCheckToGoHome, 4000);
@@ -205,7 +212,7 @@ public class Spell_TrueName extends Spell
 											A.unInvoke();
 											monster.delEffect(A);
 											R.bringMobHere(monster, false);
-											R.show(monster, null, CMMsg.MSG_OK_VISUAL, "<S-NAME> appears!");
+											R.show(monster, null, CMMsg.MSG_OK_VISUAL, L("<S-NAME> appears!"));
 										}
 									}
 								}
@@ -215,25 +222,25 @@ public class Spell_TrueName extends Spell
 							switch(CMLib.dice().roll(1, 7, -1))
 							{
 							case 0:
-								CMLib.commands().postSay(monster, caster, "What is thy bidding, my master.", false,false);
+								CMLib.commands().postSay(monster, caster, L("What is thy bidding, my master."), false,false);
 								break;
 							case 1:
-								CMLib.commands().postSay(monster, caster, "What? More work?", false,false);
+								CMLib.commands().postSay(monster, caster, L("What? More work?"), false,false);
 								break;
 							case 2:
-								CMLib.commands().postSay(monster, caster, "Yes?", false,false);
+								CMLib.commands().postSay(monster, caster, L("Yes?"), false,false);
 								break;
 							case 3:
-								CMLib.commands().postSay(monster, caster, "Something to do?", false,false);
+								CMLib.commands().postSay(monster, caster, L("Something to do?"), false,false);
 								break;
 							case 4:
-								CMLib.commands().postSay(monster, caster, "What?!", false,false);
+								CMLib.commands().postSay(monster, caster, L("What?!"), false,false);
 								break;
 							case 5:
-								CMLib.commands().postSay(monster, caster, "Yes, milord?", false,false);
+								CMLib.commands().postSay(monster, caster, L("Yes, milord?"), false,false);
 								break;
 							case 6:
-								CMLib.commands().postSay(monster, caster, "What is it?", false,false);
+								CMLib.commands().postSay(monster, caster, L("What is it?"), false,false);
 								break;
 							}
 						}
@@ -329,26 +336,26 @@ public class Spell_TrueName extends Spell
 
 		if(!CMLib.flags().canSpeak(mob))
 		{
-			commonTelL(mob,"You can't speak!");
+			commonFaiL(mob,commands,"You can't speak!");
 			return false;
 		}
 
 		if((!auto)&&(!CMLib.flags().canBeHeardSpeakingBy(mob,target)))
 		{
-			commonTelL(mob,"@x1 can't hear your words.",target.charStats().HeShe());
+			commonFaiL(mob,commands,"@x1 can't hear your words.",target.charStats().HeShe());
 			return false;
 		}
 
 		if(CMLib.flags().getPlaneOfExistence(target.getStartRoom())==null)
 		{
-			commonTelL(mob,"@x1 would not be affected by their true name.",target.charStats().HeShe());
+			commonFaiL(mob,commands,"@x1 would not be affected by their true name.",target.charStats().HeShe());
 			return false;
 		}
 
 		if((target.fetchEffect("Spell_TrueName")!=null)
 		||(target.fetchEffect("Spell_Geas")!=null))
 		{
-			commonTelL(mob,"@x1 is already under a powerful geas.",target.charStats().HeShe());
+			commonFaiL(mob,commands,"@x1 is already under a powerful geas.",target.charStats().HeShe());
 			return false;
 		}
 
@@ -369,7 +376,7 @@ public class Spell_TrueName extends Spell
 					trueNames.remove(trueNames.keySet().iterator().next());
 				trueNames.put(target.Name(), trueName);
 			}
-			final String str=auto?"":L("^S<S-NAME> speak(s) <T-YOUPOSS> True Name: '"+trueName+"'!.^?");
+			final String str=auto?"":L("^S<S-NAME> speak(s) <T-YOUPOSS> True Name: '@x1'!.^?",trueName);
 			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSG_CAST_VERBAL_SPELL|CMMsg.MASK_MALICIOUS,str);
 			if(mob.location().okMessage(mob,msg))
 			{
@@ -387,25 +394,25 @@ public class Spell_TrueName extends Spell
 						switch(CMLib.dice().roll(1, 7, -1))
 						{
 						case 0:
-							CMLib.commands().postSay(target, mob, "Argh!  Speak no more!!!", false,false);
+							CMLib.commands().postSay(target, mob, L("Argh!  Speak no more!!!"), false,false);
 							break;
 						case 1:
-							CMLib.commands().postSay(target, mob, "How dare you!", false,false);
+							CMLib.commands().postSay(target, mob, L("How dare you!"), false,false);
 							break;
 						case 2:
-							CMLib.commands().postSay(target, mob, "Yes?", false,false);
+							CMLib.commands().postSay(target, mob, L("Yes?"), false,false);
 							break;
 						case 3:
-							CMLib.commands().postSay(target, mob, "Something to do?", false,false);
+							CMLib.commands().postSay(target, mob, L("Something to do?"), false,false);
 							break;
 						case 4:
-							CMLib.commands().postSay(target, mob, "What?!", false,false);
+							CMLib.commands().postSay(target, mob, L("What?!"), false,false);
 							break;
 						case 5:
-							CMLib.commands().postSay(target, mob, "Yes, milord?", false,false);
+							CMLib.commands().postSay(target, mob, L("Yes, milord?"), false,false);
 							break;
 						case 6:
-							CMLib.commands().postSay(target, mob, "What is it?", false,false);
+							CMLib.commands().postSay(target, mob, L("What is it?"), false,false);
 							break;
 						}
 						mob.location().show(target, target, CMMsg.MSG_OK_VISUAL, L("<T-NAME> flee(s)..."));

@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.SecretFlag;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.StdRace;
@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.lang.ref.WeakReference;
 import java.util.*;
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -1075,7 +1075,7 @@ public class DefaultClanGovernment implements ClanGovernment
 			return null;
 		if(helpStr==null)
 		{
-			final StringBuilder str=new StringBuilder(CMLib.lang().L("\n\r^HOrganization type: ^N"+getName()+"\n\r\n\r"));
+			final StringBuilder str=new StringBuilder(CMLib.lang().L("\n\r^HOrganization type: ^N@x1\n\r\n\r",getName()));
 			str.append(getLongDesc()).append("\n\r");
 			str.append(CMLib.lang().L("\n\r^HAuthority Chart:\n\r\n\r"));
 			final List<ClanPosition> showablePositions=new Vector<ClanPosition>();
@@ -1491,6 +1491,7 @@ public class DefaultClanGovernment implements ClanGovernment
 			finalA.makeNonUninvokable();
 			finalA.setSavable(false); // must come AFTER the above
 			finalA.setAffectedOne(mob);
+			finalA.setMiscText(A.text());
 			finalV.add(finalA);
 		}
 		final ChameleonList<Ability> finalFinalV;

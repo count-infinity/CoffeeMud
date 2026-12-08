@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -91,7 +91,7 @@ public class Druid_Krakenform extends StdAbility
 	public void affectPhyStats(final Physical affected, final PhyStats affectableStats)
 	{
 		super.affectPhyStats(affected,affectableStats);
-		affectableStats.setName("a kraken");
+		affectableStats.setName(L("a kraken"));
 		affectableStats.setHeight(420);
 		affectableStats.setWeight(5000);
 	}
@@ -128,8 +128,8 @@ public class Druid_Krakenform extends StdAbility
 					((Container)ship).setCapacity(0);
 				if(ship instanceof PrivateProperty)
 					((PrivateProperty)ship).setOwnerName(mob.Name());
-				ship.setName("a kraken");
-				ship.setDisplayText("a kraken is here");
+				ship.setName(L("a kraken"));
+				ship.setDisplayText(L("a kraken is here"));
 				ship.setStat("SPECIAL_NOUN_SHIP", "kraken");
 				ship.setStat("SPECIAL_VERB_SAIL","swim");
 				ship.setStat("SPECIAL_VERB_SAILING","swimming");
@@ -139,13 +139,13 @@ public class Druid_Krakenform extends StdAbility
 				if(ship instanceof PrivateProperty)
 					((PrivateProperty)ship).setOwnerName(mob.Name());
 				final Area A=ship.getArea();
-				A.setName("Krakenform_"+mob.Name());
+				A.setName(L("Krakenform_@x1",mob.Name()));
 				final Room deckR=CMClass.getLocale("ShipDeck");
 				deckR.setRoomID(A.getNewRoomID(R,-1));
 				deckR.setArea(A);
 				deckR.bringMobHere(mob, false);
 				final AmmunitionWeapon weap1=(AmmunitionWeapon)CMClass.getWeapon("GenSiegeWeapon");
-				weap1.setName("a tentacle");
+				weap1.setName(L("a tentacle"));
 				weap1.setAmmoCapacity(1);
 				weap1.setAmmoRemaining(1);
 				weap1.setAmmunitionType(ammoType);
@@ -286,6 +286,7 @@ public class Druid_Krakenform extends StdAbility
 				}
 			}
 			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> revert(s) to @x1 form.",mob.charStats().raceName().toLowerCase()));
+			CMLib.utensils().confirmWearability(mob);
 		}
 	}
 

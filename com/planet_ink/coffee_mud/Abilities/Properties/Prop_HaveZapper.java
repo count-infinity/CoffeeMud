@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,6 +48,17 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(([CHOICES(choices=ACTUAL,CONTENT,ACTUAL CONTENT,CONTENT ACTUAL/prompt=Prefix/colh=Prefix)])"
+			+ "([NUMBER(prompt=Percent/colh=Pct)]%)"
+			+ "((MESSAGE=(\")[STRING(prompt=Message/colh=Msg).. ](\"))"
+			+ "/(EVENT=[STRING(prompt=Events/colh=Event)]..,))...)"
+			+ "([ZAPPERMASK(prompt=Restriction Mask/colh=Mask).. ])"
+			;
+	}
+
+	@Override
 	protected int canAffectCode()
 	{
 		return Ability.CAN_ITEMS;
@@ -63,6 +74,7 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 	protected String	deityName	= "";
 	protected int		bonus		= 0;
 	protected String[]	bonusAmbi	= null;
+	protected String[]	event		= new String[0];
 
 	protected MaskingLibrary.CompiledZMask mask=null;
 	protected String maskStr = "";
@@ -159,6 +171,14 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 		}
 		deityName="";
 		msgStr=CMParms.getParmStr(text,"MESSAGE",defaultMessage());
+		event=new String[0];
+		final String eventStr=CMParms.getParmStr(text,"EVENT","");
+		if(eventStr.trim().length()>0)
+		{
+			event = CMParms.parseCommas(eventStr, true).toArray(event);
+			if(event.length>0)
+				event[0] = event[0].toUpperCase().trim();
+		}
 		mask=null;
 		bonus=0;
 		bonusAmbi=null;
@@ -253,6 +273,23 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 		}
 	}
 
+	protected boolean executeEvent(final CMMsg msg)
+	{
+		if((this.event==null)||(this.event.length==0)||("ZAP".startsWith(event[0])))
+			return false; // normal zap (cancel message)
+		if("ACCUSE".startsWith(event[0]))
+		{
+			final LegalBehavior B =CMLib.law().getLegalBehavior(msg.source().location());
+			final Area A = CMLib.law().getLegalObject(msg.source().location());
+			if((A!=null)&&(B!=null))
+			{
+				B.accuse(A, msg.source(), null, Arrays.copyOfRange(event, 1, event.length));
+				return true;
+			}
+		}
+		return false; // normal zap (cancel message)
+	}
+
 	@Override
 	public boolean okMessage(final Environmental myHost, final CMMsg msg)
 	{
@@ -281,7 +318,7 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 				)
 				{
 					mob.location().show(mob,null,affected,CMMsg.MSG_OK_ACTION,msgStr);
-					return false;
+					return executeEvent(msg);
 				}
 				break;
 			case CMMsg.TYP_EAT:
@@ -290,7 +327,7 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 				&&(CMLib.dice().rollPercentage()<=percent))
 				{
 					mob.location().show(mob,null,affected,CMMsg.MSG_OK_ACTION,msgStr);
-					return false;
+					return executeEvent(msg);
 				}
 				break;
 			default:
@@ -364,6 +401,8 @@ public class Prop_HaveZapper extends Property implements TriggeredAffect, Deity.
 							break;
 						case TATTOO:
 						case _TATTOO:
+						case TAG:
+						case _TAG:
 						case _FACTION:
 						case FACTION:
 							lvlAdj -= 9;

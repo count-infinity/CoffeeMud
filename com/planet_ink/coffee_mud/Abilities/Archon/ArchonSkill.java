@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -150,7 +150,7 @@ public class ArchonSkill extends StdAbility implements ArchonOnly
 				if(target==mob)
 					mob.tell(L("You are already affected by @x1.",name()));
 				else
-					failureTell(mob,target,false,L("<S-NAME> is already affected by @x1.",name()));
+					failureTell(mob,target,false,L("<T-NAME> <T-IS-ARE> already affected by @x1.",name()), commands);
 			}
 			return null;
 		}

@@ -27,7 +27,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -329,7 +329,7 @@ public class InstanceArea extends StdAbility
 					return true;
 				}
 				InstanceArea iA=null;
-				final MOB leaderM = (msg.source().amFollowing()!=null)?msg.source().amUltimatelyFollowing():msg.source();
+				final MOB leaderM = msg.source().getGroupLeader();
 				final Set<MOB> grp = getAppropriateGroup(leaderM);
 				synchronized(managed)
 				{
@@ -363,6 +363,28 @@ public class InstanceArea extends StdAbility
 			}
 			return true;
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder keys=new StringBuilder("");
+		for(final InstVar v : InstVar.values())
+			keys.append(',').append(v.toString());
+		final StringBuilder types=new StringBuilder(",DEFAULT_NEW");
+		try
+		{
+			for(final String typeId : getAllInstanceTypesMap().keySet())
+				types.append(',').append(typeId);
+		}
+		catch(final Exception e)
+		{
+		}
+		return "(((([CHOICES(choices="+keys.substring(1)
+			+"/prompt=Instance variable/colh=Variable)]/([FACTION_ID(prompt=Faction ID/colh=Faction)]))"
+			+"=(\")[STRING(prompt=Instance value/colh=Value)...](\"))...)"
+			+"/([CHOICES(choices="+types.substring(1)
+			+"/prompt=Instance type/colh=Type)]))";
 	}
 
 	@Override
@@ -680,7 +702,7 @@ public class InstanceArea extends StdAbility
 			final String absorb = instVars.get(InstVar.ABSORB.toString());
 			if(absorb != null)
 				reEffect(instArea,"Prop_AbsorbDamage",absorb);
-			final TimeClock C=(TimeClock)CMLib.time().globalClock().copyOf();
+			final TimeClock C=(TimeClock)CMLib.time().homeClock(affected).copyOf();
 			C.setDayOfMonth(1);
 			C.setYear(1);
 			C.setMonth(1);
@@ -688,7 +710,7 @@ public class InstanceArea extends StdAbility
 			final String hours = instVars.get(InstVar.HOURS.toString());
 			if((hours != null)&&(CMath.isInteger(hours)))
 			{
-				final double mul=CMath.div(CMath.s_int(hours),CMLib.time().globalClock().getHoursInDay());
+				final double mul=CMath.div(CMath.s_int(hours),C.getHoursInDay());
 				if(mul != 1.0)
 				{
 					final int newHours = (int)Math.round(CMath.mul(C.getHoursInDay(),mul));
@@ -907,7 +929,7 @@ public class InstanceArea extends StdAbility
 				statsA=instArea;
 			else
 				statsA=CMLib.map().getRandomArea();
-			room.toggleMobility(false);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMSYNC);
 			room.clearSky();
 			room.giveASky(0);
 			CMLib.threads().suspendResumeRecurse(room, false, true);
@@ -1366,7 +1388,7 @@ public class InstanceArea extends StdAbility
 		{
 			room.recoverRoomStats();
 			CMLib.threads().suspendResumeRecurse(room, false, false);
-			room.toggleMobility(true);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()&~PhyStats.SENSE_ROOMSYNC);
 			room.recoverRoomStats();
 		}
 	}
@@ -1471,7 +1493,7 @@ public class InstanceArea extends StdAbility
 						{
 							final MOB M=m.nextElement();
 							for(int i=0;i<this.recoverRate;i++)
-								CMLib.combat().recoverTick(M);
+								CMLib.combat().recoverTick(M, M.curState());
 							if(this.fatigueRate>100)
 							{
 								M.curState().setHunger(M.maxState().maxHunger(M.baseWeight()));
@@ -1711,10 +1733,10 @@ public class InstanceArea extends StdAbility
 			return (mob==affected)||mobGrp.contains(affected);
 		if(affected instanceof Rideable)
 			return ((Rideable)affected).amRiding(mob)
-				||((mob.amFollowing()!=null)&&((Rideable)affected).amRiding(mob.amUltimatelyFollowing()));
+				||((mob.amFollowing()!=null)&&((Rideable)affected).amRiding(mob.getGroupLeader()));
 		if(affected instanceof Item)
 			return (((Item)affected).owner()==mob)
-					||((mob.amFollowing()!=null)&&(((Item)affected).owner()==mob.amUltimatelyFollowing()));
+					||((mob.amFollowing()!=null)&&(((Item)affected).owner()==mob.getGroupLeader()));
 		return false;
 	}
 
@@ -1768,7 +1790,7 @@ public class InstanceArea extends StdAbility
 		// if not an instance case...
 		if(this.targetAreas==null)
 		{
-			if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+			if(!CMProps.isState(CMProps.HostState.RUNNING))
 				return true;
 			this.targetAreas=new HashSet<Area>();
 			if(!(affected instanceof Area))
@@ -1799,7 +1821,7 @@ public class InstanceArea extends StdAbility
 			final Room srcStartRoom =msg.source().getStartRoom();
 			if(((srcStartRoom==null)||(srcStartRoom.getArea()!=parentA)||(msg.source().isPlayer())))
 			{
-				MOB leaderM = (msg.source().amFollowing()!=null)?msg.source().amUltimatelyFollowing():msg.source();
+				MOB leaderM = msg.source().getGroupLeader();
 				final Set<MOB> grp = getAppropriateGroup(leaderM);
 				Area instA = findExistingInstance(msg.source(), grp, parentA);
 				boolean created = false;
@@ -2061,14 +2083,10 @@ public class InstanceArea extends StdAbility
 		if(map == null)
 		{
 			map = new TreeMap<String,Map<String,String>[]>();
+			final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/areainstancetypes.txt"),null,CMFile.FLAG_FORCEALLOW);
 			final List<String> lines = new ArrayList<String>();
-			for(String i="";!i.equals(".9");i=("."+(Math.round(CMath.s_double(i)*10)+1)))
-			{
-				final CMFile F=new CMFile(Resources.makeFileResourceName("skills/areainstancetypes.txt"+i), null);
-				if(!F.exists())
-					break;
+			for(final CMFile F : fileList)
 				lines.addAll(Resources.getFileLineVector(F.text()));
-			}
 			for(String line : lines)
 			{
 				line=line.trim();
@@ -2440,7 +2458,7 @@ public class InstanceArea extends StdAbility
 
 	protected String castingMessage(final MOB mob, final boolean auto)
 	{
-		return auto?L(""):L("^S<S-NAME> conjur(s) a powerful transformation!^?");
+		return auto?"":L("^S<S-NAME> conjur(s) a powerful transformation!^?");
 	}
 
 	protected String failMessage(final MOB mob, final boolean auto)
@@ -2601,8 +2619,8 @@ public class InstanceArea extends StdAbility
 		if(newRoomID==null)
 			newRoomID=cloneRoomID;
 		target.setRoomID(newRoomID);
-		target.setDisplayText("Between Realities");
-		target.setDescription("You are a floating consciousness between realiities...");
+		target.setDisplayText(L("Between Realities"));
+		target.setDescription(L("You are a floating consciousness between realiities..."));
 		target.setArea(instArea);
 
 		//CMLib.map().delArea(this.instArea);

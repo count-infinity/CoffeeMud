@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -155,13 +155,14 @@ public class Skill_Nippletwist extends StdSkill
 		// now see if it worked
 		final boolean hit=(auto)||CMLib.combat().rollToHit(mob,target);
 		final boolean success=proficiencyCheck(mob,(-levelDiff)+(-((target.charStats().getStat(CharStats.STAT_DEXTERITY)-mob.charStats().getStat(CharStats.STAT_STRENGTH)))),auto)&&(hit);
-
+		final boolean targetInCombat = target.isInCombat();
+		final boolean sourceInCombat = mob.isInCombat();
 		if(success)
 		{
 			invoker=mob;
 			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSK_MALICIOUS_MOVE|CMMsg.TYP_JUSTICE|(auto?CMMsg.MASK_ALWAYS:0),
-					L(auto?"<T-NAME> <T-IS-ARE> in obvious pain!":
-						"^F<S-NAME> grab(s) <T-YOUPOSS> nipples and give(s) them a sharp TWIST!^?"));
+					(auto?L("<T-NAME> <T-IS-ARE> in obvious pain!"):
+						L("^F<S-NAME> grab(s) <T-YOUPOSS> nipples and give(s) them a sharp TWIST!^?")));
 			CMLib.color().fixSourceFightColor(msg);
 			if(mob.location().okMessage(mob,msg))
 			{
@@ -180,6 +181,10 @@ public class Skill_Nippletwist extends StdSkill
 					damage=target.curState().getHitPoints()-1;
 				CMLib.combat().postDamage(mob,target,this,damage,CMMsg.MASK_ALWAYS|CMMsg.MASK_SOUND|CMMsg.MASK_MOVE|CMMsg.TYP_JUSTICE,Weapon.TYPE_BASHING,
 						L("^F^<FIGHT^>The nipple twist <DAMAGES> <T-NAME>!^</FIGHT^>^?@x1",CMLib.protocol().msp("bashed1.wav",30)));
+				if(!targetInCombat && CMLib.flags().isBoundOrHeld(target))
+					target.makePeace(false);
+				if(!sourceInCombat && CMLib.flags().isBoundOrHeld(target))
+					mob.makePeace(false);
 			}
 		}
 		else

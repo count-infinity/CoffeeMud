@@ -21,7 +21,7 @@ import java.net.SocketException;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,6 +50,22 @@ public interface MudHost
 	public final static char MAIN_HOST='0';
 
 	/**
+	 * Shutdown states to inform a host how to stop (or whether) during shutdown.
+	 */
+	public static enum ShutdownState
+	{
+		ERROR_STOP(-1),
+		NORMAL_STOP(0),
+		RESTART(0)
+		;
+		public final int exitCode;
+		private ShutdownState(final int exitCode)
+		{
+			this.exitCode=exitCode;
+		}
+	}
+
+	/**
 	 * the hostname of the mud server
 	 * @return hostname or ip address
 	 */
@@ -62,6 +78,13 @@ public interface MudHost
 	public int getPort();
 
 	/**
+	 * the port a given MUD server instance is listening on, unless
+	 * there is a proxy, in which case it returns that port.
+	 * @return the port that a user can connect to this host from.
+	 */
+	public int getPublicPort();
+
+	/**
 	 * The hostname, port of the most public web server for this host
 	 * Includes trailing slash
 	 * @return http://mydomain:myport/
@@ -71,10 +94,10 @@ public interface MudHost
 	/**
 	 * An order to permanently shutdown the entire mud system
 	 * @param S a player session to send status messages to.  May be null.
-	 * @param keepItDown true to shutdown, false to restart
+	 * @param state the shutdown state; error, normal, forced, or restart
 	 * @param externalCommand if keepItDown is false, an external command to execute
 	 */
-	public void shutdown(Session S, boolean keepItDown, String externalCommand);
+	public void shutdown(Session S, ShutdownState state, String externalCommand);
 
 	/**
 	 * Retrieve a string telling the status of mud startup or shutdown
@@ -127,10 +150,11 @@ public interface MudHost
 	/**
 	 * Handles a connection from a user, and internal states
 	 * @param sock the socket the connection was made on
+	 * @return the session object in 1 dim array managing this connection, or null
 	 * @throws java.net.SocketException socket exceptions
 	 * @throws java.io.IOException io exceptions
 	 */
-	public void acceptConnection(Socket sock) throws SocketException, IOException;
+	public Session[] acceptConnection(Socket sock) throws SocketException, IOException;
 
 	/**
 	 * Sets whether this mud is accepting connections

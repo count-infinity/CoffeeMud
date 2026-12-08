@@ -5,10 +5,13 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achieve
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.ExpertiseAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Tracker;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ExpertiseLibrary.ExpertiseDefinition;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.SecGroup;
+import com.planet_ink.coffee_mud.core.MiniJSON.MJSONException;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.exceptions.CMException;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -17,7 +20,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount.AccountFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
@@ -31,7 +34,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,7 +48,7 @@ import java.util.*;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-public class DefaultPlayerStats implements PlayerStats
+public class DefaultPlayerStats extends DefaultPrideStats implements PlayerStats
 {
 	@Override
 	public String ID()
@@ -61,7 +64,6 @@ public class DefaultPlayerStats implements PlayerStats
 
 	protected final static int	TELL_STACK_MAX_SIZE		= 50;
 	protected final static int	GTELL_STACK_MAX_SIZE	= 50;
-	protected final static int	DEFAULT_WORDWRAP		= 78;
 
 	protected long			 hygiene		= 0;
 	protected int			 theme			= Area.THEME_FANTASY;
@@ -88,6 +90,7 @@ public class DefaultPlayerStats implements PlayerStats
 	protected String		 deathPoof		= "";
 	protected String		 announceMsg	= "";
 	protected String		 savedPose		= "";
+	protected boolean		 poseConstant	= true; // makes the location change a bit faster
 	protected String		 notes			= "";
 	private volatile String  actTitle		= null;
 	protected int   		 wrap			= DEFAULT_WORDWRAP;
@@ -114,8 +117,6 @@ public class DefaultPlayerStats implements PlayerStats
 	protected RoomnumberSet  visitedRoomSet	= null;
 	protected RoomnumberSet  tVisitedRoomSet= null;
 	protected Set<String>	 introductions	= new SHashSet<String>();
-	protected long[]	 	 prideExpireTime= new long[TimeClock.TimePeriod.values().length];
-	protected int[][]		 prideStats		= new int[TimeClock.TimePeriod.values().length][AccountStats.PrideStat.values().length];
 	protected long[][]		 combatStats	= new long[0][PlayerCombatStat.values().length];
 	protected TimeClock		 birthdayClock	= null;
 
@@ -128,6 +129,8 @@ public class DefaultPlayerStats implements PlayerStats
 	protected Map<String,int[]>		combatSpams		= new STreeMap<String,int[]>();
 	protected Set<PlayerFlag>		playFlags		= new SHashSet<PlayerFlag>();
 	protected List<LevelInfo>		levelInfo		= new SVector<LevelInfo>();
+	protected Map<String,Boolean>	autoApproves	= new Hashtable<String,Boolean>();
+	protected IMudTransferData		imudXferData	= null;
 
 	protected Map<String, AbilityMapping>		ableMap		= new SHashtable<String, AbilityMapping>();
 	protected Map<String, ExpertiseDefinition>	experMap	= new SHashtable<String, ExpertiseDefinition>();
@@ -160,7 +163,7 @@ public class DefaultPlayerStats implements PlayerStats
 		public long		time;
 		public String	roomID;
 		public long		mins;
-		public int[]	costGains	= new int[CostDef.CostType.values().length];
+		public int[]	costGains	= new int[CostType.values().length];
 	}
 
 	public DefaultPlayerStats()
@@ -209,6 +212,9 @@ public class DefaultPlayerStats implements PlayerStats
 			O.gtellStack=new SVector<TellMsg>(gtellStack);
 			O.titles=new SVector<Title>(titles);
 			O.alias=new SHashtable<String,String>(alias);
+			O.classMap=new STreeMap<CharClass,Map<String,Object>>();
+			for(final CharClass C : classMap.keySet())
+				O.classMap.put(C, new STreeMap<String,Object>(classMap.get(C)));
 			O.legacy=new SHashtable<String,Integer>(legacy);
 			O.xtraValues=(xtraValues==null)?null:(String[])xtraValues.clone();
 			O.extItems=(ItemCollection)extItems.copyOf();
@@ -442,9 +448,19 @@ public class DefaultPlayerStats implements PlayerStats
 	}
 
 	@Override
-	public void setSavedPose(final String msg)
+	public void setSavedPose(final String msg, final boolean constant)
 	{
-		savedPose=msg;
+		if(msg == null)
+			savedPose="";
+		else
+			savedPose=msg;
+		poseConstant = constant;
+	}
+
+	@Override
+	public boolean isPoseConstant()
+	{
+		return poseConstant;
 	}
 
 	@Override
@@ -472,7 +488,7 @@ public class DefaultPlayerStats implements PlayerStats
 			introductions.add(name.toUpperCase().trim());
 	}
 
-	public SHashSet<String> getHashFrom(String str, final boolean trim)
+	private SHashSet<String> getHashFrom(String str, final boolean trim)
 	{
 		final SHashSet<String> h=new SHashSet<String>();
 		if((str==null)||(str.length()==0))
@@ -633,23 +649,31 @@ public class DefaultPlayerStats implements PlayerStats
 	}
 
 	@Override
-	public boolean isIgnored(MOB mob)
+	public boolean isIgnored(final String cat, MOB mob)
 	{
 		if(mob==null)
 			return false;
-		if(account != null)
-			return account.isIgnored(mob);
-		if (mob.soulMate() != null)
-			mob=mob.soulMate();
+		synchronized(mob)
+		{
+			if (mob.soulMate() != null)
+				mob=mob.soulMate();
+		}
+		if((account != null) && (account.isIgnored(cat, mob)))
+			return true;
+		if(ignored.size()==0)
+			return false;
 		if(ignored.contains(mob.Name()))
 			return true;
-		final PlayerStats stats=mob.playerStats();
-		if(stats ==null)
+		final PlayerAccount acct = (mob.playerStats()!=null)?mob.playerStats().getAccount():null;
+		if((acct!=null) &&(ignored.contains(acct.getAccountName()+"*")))
+			return true;
+		if(cat == null)
 			return false;
-		final PlayerAccount account=stats.getAccount();
-		if(account == null)
-			return false;
-		return ignored.contains(account.getAccountName()+"*");
+		if(ignored.contains(cat+"."+mob.Name()))
+			return true;
+		if((acct != null)&&(ignored.contains(cat+"."+acct.getAccountName()+"*")))
+			return true;
+		return false;
 	}
 
 	@Override
@@ -657,8 +681,8 @@ public class DefaultPlayerStats implements PlayerStats
 	{
 		if(name==null)
 			return false;
-		if(account != null)
-			return account.isIgnored(name);
+		if((account != null)&&account.isIgnored(name))
+			return true;
 		return (ignored.contains(name) || ignored.contains(name+"*"));
 	}
 
@@ -707,7 +731,7 @@ public class DefaultPlayerStats implements PlayerStats
 		alias.put(named.toUpperCase().trim(),value);
 	}
 
-	public String getAliasXML()
+	private String getAliasXML()
 	{
 		if(alias.size()==0)
 			return "";
@@ -718,13 +742,37 @@ public class DefaultPlayerStats implements PlayerStats
 		return str.toString();
 	}
 
-	public String getLegacyXML()
+	private String getLegacyXML()
 	{
 		if(legacy.size()==0)
 			return "";
 		final StringBuilder str=new StringBuilder("");
 		for(final String key : legacy.keySet())
 			str.append("<LEGACY CAT=\"").append(key).append("\" LVL=\"").append(legacy.get(key)).append("\" />");
+		return str.toString();
+	}
+
+	private String getClassMapXML()
+	{
+		if(classMap.size()==0)
+			return "";
+		final StringBuilder str=new StringBuilder("");
+		str.append("<CLASSMAPS>");
+		final StringBuilder mapJson=new StringBuilder("");
+		final MiniTSON.TSONObject obj = new MiniTSON.TSONObject();
+		for(final CharClass C : classMap.keySet())
+		{
+			final Map<String,Object> map=this.classMap.get(C);
+			if(map.containsKey("SAVE"))
+			{
+				str.append("<CLASSMAP ID=\"").append(C.ID()).append("\">");
+				mapJson.setLength(0);
+				obj.appendJSONValue(mapJson, map);
+				str.append(CMLib.xml().parseOutAngleBrackets(mapJson.toString()));
+				str.append("</CLASSMAP>");
+			}
+		}
+		str.append("</CLASSMAPS>");
 		return str.toString();
 	}
 
@@ -824,30 +872,39 @@ public class DefaultPlayerStats implements PlayerStats
 			else
 			{
 				final int oldTitleSize = titles.size();
-				for(int i=0;i<titles.size();i++)
+				int earliestIndex = -1;
+				for(int i=titles.size()-1;i>=0;i--)
 				{
 					final Title t1 = titles.get(i);
 					final String s1 = t1.s;
 					if(s1.equalsIgnoreCase(s))
 					{
-						if(i==0)
-							return; // nothing changed!
-						this.actTitle = null;
-						titles.remove(i);
-						if(s.endsWith("*"))
-							titles.add(0, t1);
-						else
-						if(s.startsWith("*")
-						&&(s.length()>1)
-						&&(titles.get(0).s.endsWith("*"))
-						&&(titles.get(0).s.length()>1))
-							titles.add(1, t1);
-						else
-							titles.add(0, t1);
-						if(titles.size()!=oldTitleSize)
-							Log.errOut("DefaultPlayerStats", titles.size()+"!="+oldTitleSize);
-						return;
+						if(earliestIndex>0)
+							titles.remove(earliestIndex);
+						earliestIndex=i;
 					}
+				}
+				if(earliestIndex ==0)
+					return;
+				else
+				if(earliestIndex>0)
+				{
+					final Title t1 = titles.get(earliestIndex);
+					this.actTitle = null;
+					titles.remove(earliestIndex);
+					if(s.endsWith("*"))
+						titles.add(0, t1);
+					else
+					if(s.startsWith("*")
+					&&(s.length()>1)
+					&&(titles.get(0).s.endsWith("*"))
+					&&(titles.get(0).s.length()>1))
+						titles.add(1, t1);
+					else
+						titles.add(0, t1);
+					if(titles.size()!=oldTitleSize)
+						Log.errOut("DefaultPlayerStats", titles.size()+"!="+oldTitleSize);
+					return;
 				}
 				titles.add(new Title(s));
 				this.actTitle = null;
@@ -968,34 +1025,35 @@ public class DefaultPlayerStats implements PlayerStats
 		return list.toString();
 	}
 
-	@Override
-	public void bumpPrideStat(final PrideStat stat, final int amt)
+	private String getApprovalList()
 	{
-		final long now=System.currentTimeMillis();
-		if(stat!=null)
-		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
+		final StringBuilder str = new StringBuilder("");
+		for(final String key : this.autoApproves.keySet())
 		{
-			if(period==TimeClock.TimePeriod.ALLTIME)
-				prideStats[period.ordinal()][stat.ordinal()]+=amt;
+			final Boolean b = autoApproves.get(key);
+			if(b.booleanValue())
+				str.append(key+":T");
 			else
-			{
-				if(now>prideExpireTime[period.ordinal()])
-				{
-					for(final AccountStats.PrideStat stat2 : AccountStats.PrideStat.values())
-						prideStats[period.ordinal()][stat2.ordinal()]=0;
-					prideExpireTime[period.ordinal()]=period.nextPeriod();
-				}
-				prideStats[period.ordinal()][stat.ordinal()]+=amt;
-			}
+				str.append(key+":F");
+			str.append(",");
 		}
+		if(str.length()==0)
+			return "";
+		return str.toString().substring(0,str.length()-1);
 	}
 
-	@Override
-	public int getPrideStat(final TimePeriod period, final PrideStat stat)
+	private void setApprovalList(final String str)
 	{
-		if((period==null)||(stat==null))
-			return 0;
-		return prideStats[period.ordinal()][stat.ordinal()];
+		this.autoApproves.clear();
+		final String[] lst = str.split(",");
+		for(final String ent : lst)
+		{
+			if(ent.endsWith(":T"))
+				autoApproves.put(ent.substring(0,ent.length()-2), Boolean.TRUE);
+			else
+			if(ent.endsWith(":F"))
+				autoApproves.put(ent.substring(0,ent.length()-2), Boolean.FALSE);
+		}
 	}
 
 	@Override
@@ -1005,6 +1063,7 @@ public class DefaultPlayerStats implements PlayerStats
 		final String ignoredStr=getPrivateList(getIgnored());
 		final String subscriptionStr=getPrivateList(getSubscriptions());
 		final String privateListStr=getPrivateList(introductions);
+		final String appListStr=getApprovalList();
 		final StringBuffer rest=new StringBuffer("");
 		final String[] codes=getStatCodes();
 		for(int x=getSaveStatIndex();x<codes.length;x++)
@@ -1012,18 +1071,13 @@ public class DefaultPlayerStats implements PlayerStats
 			final String code=codes[x].toUpperCase();
 			rest.append("<"+code+">"+CMLib.xml().parseOutAngleBrackets(getStat(code))+"</"+code+">");
 		}
-		rest.append("<NEXTPRIDEPERIODS>").append(CMParms.toTightListString(prideExpireTime)).append("</NEXTPRIDEPERIODS>");
-		rest.append("<PRIDESTATS>");
-		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
-			rest.append(CMParms.toTightListString(prideStats[period.ordinal()])).append(";");
-		rest.append("</PRIDESTATS>");
-
+		rest.append(super.getXML());
 		rest.append("<ACHIEVEMENTS");
 		for(final Iterator<Tracker> i=achievementers.values().iterator();i.hasNext();)
 		{
 			final Tracker T = i.next();
 			if(T.getAchievement().isSavableTracker() && (T.getCount(null) != 0))
-				rest.append(" ").append(T.getAchievement().getTattoo()).append("=").append(T.getCount(null));
+				rest.append(" ").append(T.getAchievement().getTattoo()).append("=").append(T.getCountParms(null));
 			// getCount(null) should be ok, because it's only the un-savable trackers that need the mob obj
 		}
 		rest.append(" />");
@@ -1046,6 +1100,7 @@ public class DefaultPlayerStats implements PlayerStats
 			+getTitleXML()
 			+getAliasXML()
 			+getLegacyXML()
+			+getClassMapXML()
 			+"<ACCTEXP>"+accountExpires+"</ACCTEXP>"
 			+((birthday!=null)?"<BIRTHDAY>"+CMParms.toListString(birthday)+"</BIRTHDAY>":"")
 			+((deathPoof.length()>0)?"<DEATHPOOF>"+CMLib.xml().parseOutAngleBrackets(deathPoof)+"</DEATHPOOF>":"")
@@ -1054,6 +1109,7 @@ public class DefaultPlayerStats implements PlayerStats
 			+((poofout.length()>0)?"<POOFOUT>"+CMLib.xml().parseOutAngleBrackets(poofout)+"</POOFOUT>":"")
 			+((announceMsg.length()>0)?"<ANNOUNCE>"+CMLib.xml().parseOutAngleBrackets(announceMsg)+"</ANNOUNCE>":"")
 			+((savedPose.length()>0)?"<POSE>"+CMLib.xml().parseOutAngleBrackets(savedPose)+"</POSE>":"")
+			+((savedPose.length()>0)?"<POSECONST>"+poseConstant+"</POSECONST>":"")
 			+((tranpoofin.length()>0)?"<TRANPOOFIN>"+CMLib.xml().parseOutAngleBrackets(tranpoofin)+"</TRANPOOFIN>":"")
 			+((tranpoofout.length()>0)?"<TRANPOOFOUT>"+CMLib.xml().parseOutAngleBrackets(tranpoofout)+"</TRANPOOFOUT>":"")
 			+"<DATES>"+CMLib.xml().parseOutAngleBrackets(this.getLevelDateTimesStr())+"</DATES>"
@@ -1062,7 +1118,9 @@ public class DefaultPlayerStats implements PlayerStats
 			+"<XP RP="+this.rolePlayXP+" MAXRP="+this.maxRolePlayXP+" DEF="+this.deferredXP+" MAXDEF="+this.maxDeferredXP+" />"
 			+"<LASTXPMILLIS>"+this.lastXPDateTime+"</LASTXPMILLIS>"
 			+"<NUMDEATHS>"+this.deathCounter+"</NUMDEATHS>"
-			+((playFlags.size()>0)?"<FLAGS>"+this.getStat("FLAGS")+"</FLAGS>":"")
+			+((playFlags.size()>0)?"<FLAGS>"+getStat("FLAGS")+"</FLAGS>":"")
+			+((imudXferData!=null)?"<XFERDATA host=\""+CMLib.xml().parseOutAngleBrackets(imudXferData.host)+"\" port=\""+imudXferData.port+"\" tm=\""+imudXferData.timestamp+"\" local=\""+Boolean.valueOf(imudXferData.isLocal).toString()+"\" />":"")
+			+((appListStr.length()>0)?"<APPROVES>"+appListStr+"</APPROVES>":"")
 			+roomSet().xml()
 			+rest.toString();
 	}
@@ -1079,6 +1137,45 @@ public class DefaultPlayerStats implements PlayerStats
 			{
 				final TimeClock C=CMLib.time().globalClock();
 				birthday[3]=C.getYear();
+			}
+		}
+	}
+
+	private void setClassMapXML(final List<XMLTag> xml)
+	{
+		final XMLLibrary xmlLib = CMLib.xml();
+		this.classMap.clear();
+		final XMLTag achievePiece = xmlLib.getPieceFromPieces(xml, "CLASSMAPS");
+		if((achievePiece==null)||(achievePiece.contents().size()==0))
+			return;
+		final MiniTSON tsoner = new MiniTSON();
+		for(final XMLTag tag : achievePiece.contents())
+		{
+			if(tag.tag().equals("CLASSMAP"))
+			{
+				final String ID = tag.getParmValue("ID");
+				if((ID!=null)&&(ID.length()>0))
+				{
+					final CharClass C = CMClass.getCharClass(ID);
+					if(C == null)
+						continue;
+					final String json = xmlLib.restoreAngleBrackets(tag.value());
+					Object o;
+					try
+					{
+						o = tsoner.parse(json);
+						if(o instanceof Map)
+						{
+							@SuppressWarnings("unchecked")
+							final Map<String,Object> pmap = (Map<String,Object>)o;
+							this.getClassVariableMap(C).putAll(pmap);
+						}
+					}
+					catch (final MJSONException e)
+					{
+						Log.errOut(e);
+					}
+				}
 			}
 		}
 	}
@@ -1126,11 +1223,16 @@ public class DefaultPlayerStats implements PlayerStats
 	{
 		titles.clear();
 		final XMLLibrary xmlLib = CMLib.xml();
+		final Set<String> alreadyAdded = new HashSet<String>();
 		for (final XMLTag piece : xml)
 		{
 			if(piece.tag().equals("TITLE"))
 			{
-				final Title T = new Title(xmlLib.restoreAngleBrackets(piece.value()));
+				final String titleStr = xmlLib.restoreAngleBrackets(piece.value());
+				if(alreadyAdded.contains(titleStr))
+					continue;
+				alreadyAdded.add(titleStr);
+				final Title T = new Title(titleStr);
 				if(piece.parms().containsKey("RAND"))
 					T.r=true;
 				titles.add(T);
@@ -1139,13 +1241,16 @@ public class DefaultPlayerStats implements PlayerStats
 		int t=-1;
 		while((++t)>=0)
 		{
-			final XMLLibrary.XMLTag tag = xmlLib.getPieceFromPieces(xml,"TITLE"+t);
+			final XMLTag tag = xmlLib.getPieceFromPieces(xml,"TITLE"+t);
 			if(tag == null)
 				break;
-			final String title=xmlLib.restoreAngleBrackets(tag.value());
-			if(title.length()==0)
+			final String titleStr = xmlLib.restoreAngleBrackets(tag.value());
+			if(titleStr.length()==0)
 				break;
-			final Title T = new Title(title);
+			if(alreadyAdded.contains(titleStr))
+				continue;
+			alreadyAdded.add(titleStr);
+			final Title T = new Title(titleStr);
 			if(tag.parms().containsKey("RAND"))
 				T.r=true;
 			titles.add(T);
@@ -1166,7 +1271,7 @@ public class DefaultPlayerStats implements PlayerStats
 		info.time = System.currentTimeMillis();
 		info.roomID = "";
 		info.mins = 0;
-		info.costGains = new int[CostDef.CostType.values().length];
+		info.costGains = new int[CostType.values().length];
 		levelInfo.add(info);
 	}
 
@@ -1174,13 +1279,14 @@ public class DefaultPlayerStats implements PlayerStats
 	public void setXML(final String xmlStr)
 	{
 		account = null;
+		imudXferData = null;
 		if(xmlStr==null)
 			return;
 		final XMLLibrary xmlLib=CMLib.xml();
 		final boolean debug=CMSecurity.isDebugging(CMSecurity.DbgFlag.PLAYERSTATS);
 		if(debug)
 			Log.debugOut("XML="+xmlStr);
-		final List<XMLLibrary.XMLTag> xml = xmlLib.parseAllXML(xmlStr);
+		final List<XMLTag> xml = xmlLib.parseAllXML(xmlStr);
 		String str=xmlLib.getValFromPieces(xml,"FRIENDS");
 		if(debug)
 			Log.debugOut("FRIENDS="+str);
@@ -1306,6 +1412,11 @@ public class DefaultPlayerStats implements PlayerStats
 		if(savedPose==null)
 			savedPose="";
 		savedPose=xmlLib.restoreAngleBrackets(savedPose);
+		if(savedPose.length()>0)
+		{
+			final String c = xmlLib.getValFromPieces(xml, "POSECONST");
+			poseConstant = (c.length()>0) ? CMath.s_bool(c) : true;
+		}
 
 		notes=xmlLib.getValFromPieces(xml,"NOTES");
 		if(debug)
@@ -1341,7 +1452,7 @@ public class DefaultPlayerStats implements PlayerStats
 					info.time = CMath.s_long(twin.get(1));
 					info.roomID = (twin.size()>2)?twin.get(2):"";
 					info.mins = (twin.size()>3)?CMath.s_long(twin.get(3)):0;
-					info.costGains = new int[CostDef.CostType.values().length];
+					info.costGains = new int[CostType.values().length];
 					for(int i=4;i<4+info.costGains.length;i++)
 					{
 						if(twin.size()>i)
@@ -1366,11 +1477,10 @@ public class DefaultPlayerStats implements PlayerStats
 		{
 			final Achievement A=a.nextElement();
 			if((achievePiece != null) && achievePiece.parms().containsKey(A.getTattoo()))
-				achievementers.put(A.getTattoo(), A.getTracker(CMath.s_int(achievePiece.parms().get(A.getTattoo()).trim())));
+				achievementers.put(A.getTattoo(), A.getTracker(achievePiece.parms().get(A.getTattoo()).trim()));
 			else
-				achievementers.put(A.getTattoo(), A.getTracker(0));
+				achievementers.put(A.getTattoo(), A.getTracker("0"));
 		}
-
 		final String[] codes=getStatCodes();
 		for(int i=getSaveStatIndex();i<codes.length;i++)
 		{
@@ -1379,18 +1489,7 @@ public class DefaultPlayerStats implements PlayerStats
 				str="";
 			setStat(codes[i].toUpperCase(),xmlLib.restoreAngleBrackets(str));
 		}
-		final String[] nextPeriods=xmlLib.getValFromPieces(xml, "NEXTPRIDEPERIODS").split(",");
-		final String[] prideStats=xmlLib.getValFromPieces(xml, "PRIDESTATS").split(";");
-		final Pair<Long,int[]>[] finalPrideStats = CMLib.players().parsePrideStats(nextPeriods, prideStats);
-		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
-		{
-			if(period.ordinal()<finalPrideStats.length)
-			{
-				this.prideExpireTime[period.ordinal()]=finalPrideStats[period.ordinal()].first.longValue();
-				this.prideStats[period.ordinal()]=finalPrideStats[period.ordinal()].second;
-			}
-		}
-
+		super.setXML(xmlLib, xml);
 		str = xmlLib.getValFromPieces(xml,"ACCOUNT");
 		if(debug)
 			Log.debugOut("ACCOUNT="+str);
@@ -1398,6 +1497,19 @@ public class DefaultPlayerStats implements PlayerStats
 		{
 			if((str != null)&&(str.length()>0))
 				account = CMLib.players().getLoadAccount(str);
+		}
+		this.setApprovalList(xmlLib.getValFromPieces(xml, "APPROVES"));
+
+		final XMLTag xferDataPiece = xmlLib.getPieceFromPieces(xml, "XFERDATA");
+		if(xferDataPiece != null)
+		{
+			final String hostStr = xmlLib.restoreAngleBrackets(xferDataPiece.getParmValue("host"));
+			if((hostStr != null) && (hostStr.length() > 0))
+				imudXferData = new IMudTransferData(
+					hostStr,
+					CMath.s_int(xferDataPiece.getParmValue("port")),
+					CMath.s_long(xferDataPiece.getParmValue("tm")),
+					CMath.s_bool(xferDataPiece.getParmValue("local")));
 		}
 
 		final String[] allAccStats=xmlLib.getValFromPieces(xml, "PCCSTATS").split(";");
@@ -1412,7 +1524,7 @@ public class DefaultPlayerStats implements PlayerStats
 
 		setStat("AUTOINVSET",CMLib.xml().restoreAngleBrackets(xmlLib.getValFromPieces(xml,"AUTOINVSET")));
 
-		final XMLLibrary.XMLTag xpPiece = CMLib.xml().getPieceFromPieces(xml, "XP");
+		final XMLTag xpPiece = CMLib.xml().getPieceFromPieces(xml, "XP");
 		if(xpPiece != null)
 		{
 			this.maxRolePlayXP = CMath.s_int(xpPiece.getParmValue("MAXRP"));
@@ -1422,6 +1534,7 @@ public class DefaultPlayerStats implements PlayerStats
 		}
 		this.lastXPDateTime=CMath.s_long(xmlLib.getValFromPieces(xml, "LASTXPMILLIS"));
 		this.deathCounter=CMath.s_int(xmlLib.getValFromPieces(xml, "NUMDEATHS"));
+		setClassMapXML(xml);
 	}
 
 	private String getLevelDateTimesStr()
@@ -1457,6 +1570,25 @@ public class DefaultPlayerStats implements PlayerStats
 		return securityFlags;
 	}
 
+	@Override
+	public Boolean getAutoApproved(final String ID)
+	{
+		if(ID == null)
+			return null;
+		return autoApproves.get(ID.toUpperCase());
+	}
+
+	@Override
+	public void setAutoApproved(final String ID, final Boolean yOrN)
+	{
+		if(ID != null)
+		{
+			if(yOrN == null)
+				autoApproves.remove(ID.toUpperCase());
+			else
+				autoApproves.put(ID.toUpperCase(), yOrN);
+		}
+	}
 	@Override
 	public void setPoofs(final String poofIn, final String poofOut, final String tranPoofIn, final String tranPoofOut)
 	{
@@ -1645,7 +1777,7 @@ public class DefaultPlayerStats implements PlayerStats
 		}
 		else
 		{
-			T=A.getTracker(0);
+			T=A.getTracker("0");
 			achievementers.put(A.getTattoo(), T);
 		}
 		return T;
@@ -1658,9 +1790,9 @@ public class DefaultPlayerStats implements PlayerStats
 		if(A!=null)
 		{
 			if(achievementers.containsKey(A.getTattoo()))
-				achievementers.put(A.getTattoo(), A.getTracker(achievementers.get(A.getTattoo()).getCount(mob)));
+				achievementers.put(A.getTattoo(), A.getTracker(achievementers.get(A.getTattoo()).getCountParms(mob)));
 			else
-				achievementers.put(A.getTattoo(), A.getTracker(0));
+				achievementers.put(A.getTattoo(), A.getTracker("0"));
 		}
 		else
 			achievementers.remove(achievementTattoo);
@@ -1795,6 +1927,18 @@ public class DefaultPlayerStats implements PlayerStats
 	public void setAccount(final PlayerAccount account)
 	{
 		this.account = account;
+	}
+
+	@Override
+	public IMudTransferData getIMudTransferData()
+	{
+		return imudXferData;
+	}
+
+	@Override
+	public void setIMudTransferData(final IMudTransferData data)
+	{
+		this.imudXferData = data;
 	}
 
 	@Override
@@ -2146,7 +2290,10 @@ public class DefaultPlayerStats implements PlayerStats
 			pageBreak = CMath.s_parseIntExpression(val);
 			break;
 		case 21:
-			savedPose = val;
+			if(val == null)
+				savedPose = "";
+			else
+				savedPose = val;
 			break;
 		case 22:
 			theme = CMath.s_parseIntExpression(val);
@@ -2362,6 +2509,7 @@ public class DefaultPlayerStats implements PlayerStats
 		alias.clear();
 		legacy.clear();
 		combatSpams.clear();
+		classMap.clear();
 		ableMap.clear();
 		experMap.clear();
 		levelInfo.clear();
@@ -2371,7 +2519,8 @@ public class DefaultPlayerStats implements PlayerStats
 	@Override
 	public boolean isSavable()
 	{
-		return isSavable;
+		return isSavable
+				&& ((this.imudXferData == null)||(this.imudXferData.isLocal));
 	}
 
 	@Override

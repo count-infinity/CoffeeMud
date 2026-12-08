@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -91,7 +91,7 @@ public class Chant_SweetScent extends Chant
 				{
 					final MOB M=room.fetchInhabitant(i);
 					if((M!=null)
-					&&(CMLib.flags().isAnimalIntelligence(M))
+					&&(CMLib.flags().isAnAnimal(M))
 					&&(CMLib.flags().canSmell(M,I)))
 						M.tell(M,I,null,L("<T-NAME> smell(s) absolutely intoxicating!"));
 				}
@@ -104,7 +104,7 @@ public class Chant_SweetScent extends Chant
 						{
 							final MOB M=R.fetchInhabitant(i);
 							if((M!=null)
-							&&(CMLib.flags().isAnimalIntelligence(M))
+							&&(CMLib.flags().isAnAnimal(M))
 							&&(!M.isInCombat())
 							&&((!M.isMonster())||(CMLib.flags().isMobile(M)))
 							&&(CMLib.flags().canSmell(M,I)))

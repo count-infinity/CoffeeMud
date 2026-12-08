@@ -23,7 +23,7 @@ import java.io.IOException;
 
 // requires nothing to load
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -86,7 +86,7 @@ public class Socials extends StdLibrary implements SocialsList
 					}
 					if(fail)
 					{
-						Log.errOut("Socials", "Unknown S code: '"+s.charAt(1)+"' in "+getline);
+						Log.errOut("Socials", "Unknown S code: '"+s.charAt(0)+"' in "+getline);
 						continue;
 					}
 				}
@@ -550,13 +550,13 @@ public class Socials extends StdLibrary implements SocialsList
 					{
 						str.append((v+1)+") "+S.getTargetDesc()+" ("+S.targetName()+")");
 						if(S.argumentName().trim().length()>0)
-							str.append(" with argument ("+S.argumentName()+")");
+							str.append(L(" with argument (@x1)",S.argumentName()));
 						str.append("\n\r");
 						continue;
 					}
 					str.append((v+1)+") "+S.getTargetDesc());
 					if(S.argumentName().trim().length()>0)
-						str.append(" with argument ("+S.argumentName()+")");
+						str.append(L(" with argument (@x1)",S.argumentName()));
 					str.append("\n\r");
 				}
 				str.append(L("@x1) Add a new target\n\r",""+(socials.size()+1)));

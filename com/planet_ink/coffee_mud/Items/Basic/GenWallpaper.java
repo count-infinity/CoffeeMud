@@ -12,6 +12,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
- Copyright 2002-2024 Bo Zimmerman
+ Copyright 2004-2026 Bo Zimmerman
 
  Licensed under the Apache License, Version 2.0 (the "License");
  you may not use this file except in compliance with the License.
@@ -61,7 +62,7 @@ public class GenWallpaper implements Item
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override
@@ -432,7 +433,7 @@ public class GenWallpaper implements Item
 	@Override
 	public void setMiscText(final String newText)
 	{
-		final List<XMLLibrary.XMLTag> V = CMLib.xml().parseAllXML(newText);
+		final List<XMLTag> V = CMLib.xml().parseAllXML(newText);
 		if (V != null)
 		{
 			setName(CMLib.xml().getValFromPieces(V, "NAME"));
@@ -701,6 +702,28 @@ public class GenWallpaper implements Item
 			final MOB mob = (MOB) owner;
 			mob.delItem(this);
 		}
+	}
+
+	@Override
+	public void addTag(final String tag)
+	{
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+	}
+
+	@Override
+	public Enumeration<String> tags()
+	{
+		return EmptyEnumeration.INSTANCE;
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		return false;
 	}
 
 	@Override

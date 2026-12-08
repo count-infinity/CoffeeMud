@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -170,8 +170,10 @@ public class Chant_MagneticEarth extends Chant
 			return false;
 		if((!auto)
 		&&(!CMLib.flags().isACityRoom(target))
+		&&(target.domainType()!=Room.DOMAIN_INDOORS_CAVE)
 		&&(target.domainType()!=Room.DOMAIN_OUTDOORS_MOUNTAINS)
 		&&(target.domainType()!=Room.DOMAIN_OUTDOORS_ROCKS)
+		&&((target.domainType()!=Room.DOMAIN_INDOORS_STONE)||(target.maxRange()<5)||(target.phyStats().weight()<3))
 		&&((target.getAtmosphere()&RawMaterial.MATERIAL_MASK)!=RawMaterial.MATERIAL_ROCK))
 		{
 			mob.tell(L("This chant only works in caves, mountains, or rocky areas."));

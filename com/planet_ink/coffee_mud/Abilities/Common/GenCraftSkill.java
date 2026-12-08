@@ -19,6 +19,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ListingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaterialLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -27,7 +28,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -75,7 +76,9 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 	private static final int	V_CNBN			= 8;	// B
 	private static final int	V_SOND			= 9;	// S
 	private static final int	V_CNST			= 10;	// B
-	private static final int	NUM_VS			= 11;	// S
+	private static final int	V_FIRE			= 11;	// B
+	private static final int	V_HARD			= 12;	// B
+	private static final int	NUM_VS			= 13;	// S
 
 	//
 
@@ -132,6 +135,8 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 		O[V_CNBN]=Boolean.valueOf(true);
 		O[V_SOND]="sawing.wav";
 		O[V_CNST]=Boolean.valueOf(false);
+		O[V_FIRE]=Boolean.valueOf(false);
+		O[V_HARD]=Boolean.valueOf(false);
 		return O;
 	}
 
@@ -232,6 +237,8 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 										 "CANBUNDLE",//10S
 										 "SOUND",//11S
 										 "CANSIT",//12S
+										 "NEEDFIRE",//13B
+										 "NOHARDBONUS",//14B
 										};
 
 	@Override
@@ -293,6 +300,10 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			return (String) V(ID, V_SOND);
 		case 12:
 			return Boolean.toString(((Boolean) V(ID, V_CNST)).booleanValue());
+		case 13:
+			return this.isFireRequired()?"true":"false";
+		case 14:
+			return this.skipHardnessBonus()?"true":"false";
 		default:
 			if (code.equalsIgnoreCase("javaclass"))
 				return "GenCraftSkill";
@@ -301,6 +312,12 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 				return getAllXML();
 			return super.getStat(code);
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Skill text/colh=Text).. ])";
 	}
 
 	@Override
@@ -369,6 +386,12 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 		case 12:
 			SV(ID, V_CNST, Boolean.valueOf(CMath.s_bool(val)));
 			break;
+		case 13:
+			SV(ID, V_FIRE, Boolean.valueOf(CMath.s_bool(val)));
+			break;
+		case 14:
+			SV(ID, V_HARD, Boolean.valueOf(CMath.s_bool(val)));
+			break;
 		default:
 			if(code.equalsIgnoreCase("allxml")&&ID.equalsIgnoreCase("GenCraftSkill"))
 				parseAllXML(val);
@@ -392,7 +415,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 
 	private void parseAllXML(final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if((V==null)||(V.size()==0))
 			return;
 		for(int c=0;c<getStatCodes().length;c++)
@@ -435,6 +458,17 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 				unInvoke();
 		}
 		return super.tick(ticking,tickID);
+	}
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return ((Boolean)V(ID,V_FIRE)).booleanValue();
+	}
+
+	protected boolean skipHardnessBonus()
+	{
+		return ((Boolean)V(ID,V_HARD)).booleanValue();
 	}
 
 	@Override
@@ -567,6 +601,26 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 		return autoGenInvoke(mob,commands,givenTarget,auto,asLevel,0,false,new ArrayList<CraftedItem>(0));
 	}
 
+	protected boolean checkRecipeRace(final MOB mob, final List<String> recipe)
+	{
+		if(recipe.size()>RCP_KEYVALUE)
+		{
+			final String keyValueParmStr=recipe.get(RCP_KEYVALUE);
+			if(keyValueParmStr.length()>0)
+			{
+				final Map<String,String> kvMap=CMParms.parseEQParms(keyValueParmStr);
+				final String race = kvMap.get("RACEREQUIREMENT");
+				if((race!=null)
+				&&(race.length()>0)
+				&&(!mob.charStats().getMyRace().ID().equalsIgnoreCase(race))
+				&&(!mob.charStats().getMyRace().name().equalsIgnoreCase(race))
+				&&(!mob.charStats().getMyRace().racialCategory().equalsIgnoreCase(race)))
+					return false;
+			}
+		}
+		return true;
+	}
+
 	@Override
 	protected boolean autoGenInvoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto,
 								 final int asLevel, final int autoGenerate, final boolean forceLevels, final List<CraftedItem> crafted)
@@ -588,7 +642,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 		if(commands.size()==0)
 		{
 			final StringBuilder features=new StringBuilder(noun+" what? Enter \""+noun.toLowerCase()+" list\" for a list");
-			features.append(", \""+noun.toLowerCase()+" info\" to details");
+			features.append(", \""+noun.toLowerCase()+" info\" for details");
 			if(canMendB.booleanValue())
 				features.append(", \""+noun.toLowerCase()+" mend <item>\" to mend broken items, \""+noun.toLowerCase()+" scan\" to scan for mendable items");
 			if(canRefitB.booleanValue())
@@ -643,7 +697,8 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 					final String item=replacePercent(V.get(RCP_FINALNAME),"");
 					final int level=CMath.s_int(V.get(RCP_LEVEL));
 					final String mats=getComponentDescription(mob,V,RCP_AMOUNTMATS);
-					if((level<=xlevel(mob))||allFlag)
+					if(((level<=xlevel(mob))||allFlag)
+					&&(checkRecipeRace(mob, V)))
 					{
 						if(mats.length()>5)
 						{
@@ -672,6 +727,12 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			activity = CraftingActivity.CRAFTING;
 			key=null;
 			messedUp=false;
+			if(this.isFireRequired())
+			{
+				final Item fire=getRequiredFire(mob,autoGenerate);
+				if(fire==null)
+					return false;
+			}
 			final Vector<String> newCommands=CMParms.parse(CMParms.combine(commands,1));
 			buildingI=getTargetItemFavorMOB(mob,mob.location(),givenTarget,newCommands,Wearable.FILTER_UNWORNONLY);
 			if(!canMend(mob, buildingI,false))
@@ -693,19 +754,25 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			buildingI=getTargetItemFavorMOB(mob,mob.location(),givenTarget,newCommands,Wearable.FILTER_UNWORNONLY);
 			if(buildingI==null)
 				return false;
+			if(this.isFireRequired())
+			{
+				final Item fire=getRequiredFire(mob,autoGenerate);
+				if(fire==null)
+					return false;
+			}
 			if((!this.mayICraft(mob, buildingI))&&(!super.isMadeOfSupportedResource(buildingI)))
 			{
-				commonTelL(mob,"That's can't be refitted with this skill.");
+				commonFaiL(mob,commands,"That's can't be refitted with this skill.");
 				return false;
 			}
 			if(!(buildingI instanceof Armor))
 			{
-				commonTelL(mob,"You don't know how to refit that sort of thing.");
+				commonFaiL(mob,commands,"You don't know how to refit that sort of thing.");
 				return false;
 			}
 			if(buildingI.phyStats().height()==0)
 			{
-				commonTelL(mob,"@x1 is already the right size.",buildingI.name(mob));
+				commonFaiL(mob,commands,"@x1 is already the right size.",buildingI.name(mob));
 				return false;
 			}
 			activity = CraftingActivity.REFITTING;
@@ -722,6 +789,12 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			aborted=false;
 			key=null;
 			messedUp=false;
+			if(this.isFireRequired())
+			{
+				final Item fire=getRequiredFire(mob,autoGenerate);
+				if(fire==null)
+					return false;
+			}
 			int amount=-1;
 			if((commands.size()>1)&&(CMath.isNumber(commands.get(commands.size()-1))))
 			{
@@ -739,7 +812,8 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 				if(V.size()>0)
 				{
 					final int level=CMath.s_int(V.get(RCP_LEVEL));
-					if((autoGenerate>0)||(level<=xlevel(mob)))
+					if((autoGenerate>0)
+					||((level<=xlevel(mob))&&(checkRecipeRace(mob, V))))
 					{
 						foundRecipe=V;
 						recipeLevel=level;
@@ -749,7 +823,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to @x1 a '@x2'.  Try \"@x3 list\" for a list.",noun.toLowerCase(),recipeName,noun.toLowerCase());
+				commonFaiL(mob,commands,"You don't know how to @x1 a '@x2'.  Try \"@x3 list\" for a list.",noun.toLowerCase(),recipeName,noun.toLowerCase());
 				return false;
 			}
 
@@ -796,7 +870,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);
@@ -815,7 +889,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			buildingI.setDescription(determineDescription(itemName, buildingI.material(), deadMats, deadComps));
 			buildingI.basePhyStats().setWeight(getStandardWeight(numRequired, data[1][FOUND_CODE], bundling));
 			buildingI.setBaseValue(CMath.s_int(foundRecipe.get(RCP_VALUE)));
-			final int hardness=RawMaterial.CODES.HARDNESS(buildingI.material())-3;
+			final int hardness=skipHardnessBonus()?0:(RawMaterial.CODES.HARDNESS(buildingI.material())-3);
 			buildingI.basePhyStats().setLevel(CMath.s_int(foundRecipe.get(RCP_LEVEL))+(hardness));
 			if(buildingI.basePhyStats().level()<1)
 				buildingI.basePhyStats().setLevel(1);
@@ -877,7 +951,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 			else
 			if(buildingI instanceof Weapon)
 			{
-				((Weapon)buildingI).setRawLogicalAnd((capacity>1));
+				buildingI.setRawLogicalAnd((capacity>1));
 			}
 			if(buildingI instanceof Weapon)
 			{
@@ -885,15 +959,15 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 				setWeaponTypeClass((Weapon)buildingI,misctype,Weapon.TYPE_SLASHING);
 				buildingI.basePhyStats().setAttackAdjustment((baseYield()+abilityCode()+(hardness*5)-1));
 				buildingI.basePhyStats().setDamage(armordmg+hardness);
-				((Weapon)buildingI).setRawProperLocationBitmap(Wearable.WORN_WIELD|Wearable.WORN_HELD);
+				buildingI.setRawProperLocationBitmap(Wearable.WORN_WIELD|Wearable.WORN_HELD);
 				if(!(buildingI instanceof Container))
 					buildingI.basePhyStats().setAttackAdjustment(buildingI.basePhyStats().attackAdjustment()+(int)canContain);
 			}
 			if((buildingI instanceof Armor)&&(!(buildingI instanceof FalseLimb)))
 			{
-				((Armor)buildingI).basePhyStats().setArmor(0);
+				buildingI.basePhyStats().setArmor(0);
 				if(armordmg!=0)
-					((Armor)buildingI).basePhyStats().setArmor(armordmg+(baseYield()+abilityCode()-1));
+					buildingI.basePhyStats().setArmor(armordmg+(baseYield()+abilityCode()-1));
 				setWearLocation(buildingI,misctype,hardness);
 			}
 			if(buildingI instanceof Light)
@@ -905,7 +979,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 					((Light)buildingI).setDuration(200);
 					if((buildingI.fitsOn(Wearable.WORN_MOUTH))
 					||(((Container)buildingI).containTypes()==Container.CONTAIN_SMOKEABLES))
-						((Container)buildingI).setCapacity(((Container)buildingI).basePhyStats().weight()+1);
+						((Container)buildingI).setCapacity(buildingI.basePhyStats().weight()+1);
 					else
 						((Container)buildingI).setCapacity(0);
 				}
@@ -916,6 +990,7 @@ public class GenCraftSkill extends EnhancedCraftingSkill implements ItemCraftor
 				if(keyValueParmStr.length()>0)
 				{
 					final Map<String,String> kvMap=CMParms.parseEQParms(keyValueParmStr);
+					kvMap.remove("RACEREQUIREMENT");
 					for(final String key : kvMap.keySet())
 						buildingI.setStat(key, kvMap.get(key));
 				}

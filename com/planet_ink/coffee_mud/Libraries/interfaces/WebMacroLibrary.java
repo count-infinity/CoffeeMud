@@ -16,10 +16,11 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import com.planet_ink.coffee_web.interfaces.HTTPOutputConverter;
 import com.planet_ink.coffee_web.interfaces.HTTPRequest;
+import com.planet_ink.coffee_web.interfaces.HTTPResponse;
 
 import java.util.*;
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -92,6 +93,15 @@ public interface WebMacroLibrary extends CMLibrary, HTTPOutputConverter
 	public StringBuffer virtualPageFilter(StringBuffer data) throws HTTPRedirectException;
 
 	/**
+	 * Creates a fake HTTPRequest for interacting with webmacros.
+	 *
+	 * @param parms request parameter key values.
+	 * @param objs a set of macro-specific objects, usually empty.
+	 * @return the fake request, ready to pass around.
+	 */
+	public HTTPRequest createFakeRequest(final Map<String, String> parms, final Map<String, Object> objs);
+
+	/**
 	 * Does macro filtering on a fake web page by constructing a fake request
 	 * and calling the full page filter method.
 	 *
@@ -122,10 +132,12 @@ public interface WebMacroLibrary extends CMLibrary, HTTPOutputConverter
 	 * @param processStartTime a 1-dimensional array with start time-ms, for timeouts
 	 * @param lastFoundMacro a 1-dimensional array for storing the last found macro
 	 * @param data the page data, which will be modified and returned by the filter
+	 * @param response the response object, for setting cookies and such
 	 * @return the modified and filtered page data
 	 * @throws HTTPRedirectException an http redirect exception found
 	 */
-	public StringBuffer virtualPageFilter(HTTPRequest request, Map<String, Object> objects, long[] processStartTime, String[] lastFoundMacro, StringBuffer data) throws HTTPRedirectException;
+	public StringBuffer virtualPageFilter(HTTPRequest request, Map<String, Object> objects, long[] processStartTime,
+										  String[] lastFoundMacro, StringBuffer data, HTTPResponse response) throws HTTPRedirectException;
 
 	/**
 	 * Searches for web-macro commands in the given string and, if found,

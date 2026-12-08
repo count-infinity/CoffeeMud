@@ -12,6 +12,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +21,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -97,9 +98,9 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 		O[V_RMSK]="";
 		O[V_PMSK]="";
 		O[V_YILD]="(1?5)+3";
-		O[V_MSG1]="<S-NAME> start(s) trying to do something.";
+		O[V_MSG1]=CMLib.lang().L("<S-NAME> start(s) trying to do something.");
 		O[V_MSG2]="<S-NAME> find(s) @x1.";
-		O[V_MSG3]="You don't find anything useful to gather here.";
+		O[V_MSG3]=CMLib.lang().L("You don't find anything useful to gather here.");
 		O[V_MSG4]="<S-NAME> manage(s) to gather @x1 @x2.";
 		O[V_IXML]="";
 		O[V_COSM]=Boolean.valueOf(false);
@@ -305,6 +306,12 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Skill text/colh=Text).. ])";
+	}
+
+	@Override
 	public void setStat(String code, final String val)
 	{
 		int num=0;
@@ -443,7 +450,7 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 
 	private void parseAllXML(final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if((V==null)||(V.size()==0))
 			return;
 		for(int c=0;c<getStatCodes().length;c++)
@@ -534,7 +541,7 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 							final String plural = (msg.value()==1)
 									? CMLib.english().removeArticleLead(foundShortName)
 									: CMLib.english().makePlural(CMLib.english().removeArticleLead(foundShortName));
-							msg.modify(L((String)V(ID, V_MSG4),""+msg.value(),plural));
+							msg.modify(L((String)V(ID, V_MSG4),""+msg.value(),plural)); // need to keep variable support, so localize
 							mob.location().send(mob, msg);
 							if(!((Boolean) V(ID, V_COSM)).booleanValue())
 							{
@@ -739,7 +746,7 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 		&&(!auto)
 		&&(!CMLib.masking().maskCheck(playerMask, mob, true)))
 		{
-			commonTelL(mob,"To do this, you must meet these requirements:  @x1.",CMLib.masking().maskDesc(playerMask, false));
+			commonFaiL(mob,commands,"To do this, you must meet these requirements:  @x1.",CMLib.masking().maskDesc(playerMask, false));
 			return false;
 		}
 
@@ -768,13 +775,13 @@ public class GenGatheringSkill extends GatheringSkill implements ItemCollection
 			}
 		}
 		final int duration=getDuration(mob,mob.basePhyStats().level());
-		final Item oldFound=found;
-		final CMMsg msg=CMClass.getMsg(mob,found,this,getActivityMessageType(),L((String)V(ID, V_MSG1)));
+		final String oldFoundName = (found==null)?"":found.Name();
+		final CMMsg msg=CMClass.getMsg(mob,found,this,getActivityMessageType(),(String)V(ID, V_MSG1));
 		if(mob.location().okMessage(mob,msg))
 		{
 			mob.location().send(mob,msg);
 			found=(Item)msg.target();
-			if((found != oldFound)&&(found!=null))
+			if((found!=null)&&(!found.Name().equals(oldFoundName)))
 				foundShortName=CMLib.english().removeArticleLead(found.Name());
 			beneficialAffect(mob,mob,asLevel,duration);
 		}

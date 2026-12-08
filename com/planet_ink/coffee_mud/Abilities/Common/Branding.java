@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,6 +85,13 @@ public class Branding extends CommonSkill implements PrivateProperty
 	protected boolean	messedUp	= false;
 	protected int		price		= -1;
 	protected String	owner		= "";
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((PRICE=[NUMBER(prompt=Price/colh=Price)])"
+			+"/(OWNER=(\")[STRING(prompt=Owner/colh=Owner)...](\")))...)"  ;
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -327,18 +334,18 @@ public class Branding extends CommonSkill implements PrivateProperty
 		branding=null;
 		if(!CMLib.flags().canBeSeenBy(M,mob))
 		{
-			commonTelL(mob,"You don't see anyone called '@x1' here.",str);
+			commonFaiL(mob,commands,"You don't see anyone called '@x1' here.",str);
 			return false;
 		}
 		if((!M.isMonster())
 		||(!CMLib.flags().isAnimalIntelligence(M)))
 		{
-			commonTelL(mob,"You can't brand @x1.",M.name(mob));
+			commonFaiL(mob,commands,"You can't brand @x1.",M.name(mob));
 			return false;
 		}
 		if(!CMLib.law().doesOwnThisLand(mob, mob.location()))
 		{
-			commonTelL(mob,"You can't brand @x1 here.",M.name(mob));
+			commonFaiL(mob,commands,"You can't brand @x1 here.",M.name(mob));
 			return false;
 		}
 		branding=M;

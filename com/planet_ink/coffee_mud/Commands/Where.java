@@ -24,7 +24,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -162,6 +162,25 @@ public class Where extends StdCommand
 					areaFlag=true;
 					who=who.substring(5).trim();
 				}
+				if(who.toUpperCase().startsWith("#"))
+				{
+					final String tag =who.substring(1).trim();
+					for (final Enumeration<Taggable> e = CMLib.map().getTaggedObjects(tag); e.hasMoreElements();)
+					{
+						final Taggable O = e.nextElement();
+						if(O instanceof Physical)
+						{
+							final Physical P = (Physical)O;
+							final Room R = CMLib.map().roomLocation(P);
+							lines.append("^!"+CMStrings.padRight(cataMark(P)+P.name(mob),firstColWidth)+"^N| ");
+							if(R != null)
+								lines.append(R.displayText(mob));
+							lines.append(" (^<LSTROOMID^>"+getRoomDesc(mob,R,P)+"^</LSTROOMID^>)");
+							lines.append("\n\r");
+						}
+					}
+				}
+				else
 				if(who.toUpperCase().startsWith("SELECT:"))
 				{
 					lines.setLength(0);
@@ -207,11 +226,7 @@ public class Where extends StdCommand
 					}
 					catch(final MQLException e)
 					{
-						final ByteArrayOutputStream bout=new ByteArrayOutputStream();
-						final PrintStream pw=new PrintStream(bout);
-						e.printStackTrace(pw);
-						pw.flush();
-						lines.append(e.getMessage()+"\n\r"+bout.toString());
+						lines.append(e.getMessage());
 					}
 				}
 				else
@@ -244,36 +259,70 @@ public class Where extends StdCommand
 								{
 									for(final UpdateSet o : todo)
 									{
-										o.first.setStat(o.second, o.third);
+										final boolean destroy = (o.second.equalsIgnoreCase("class") && o.third.equalsIgnoreCase("null"));
+										if(!destroy)
+											o.first.setStat(o.second, o.third);
 										if(o.first instanceof Environmental)
 										{
 											Environmental E=(Environmental)o.first;
 											final Room R=CMLib.map().roomLocation(E);
 											if((R!=null) && R.isSavable() && (R.roomID().length()>0))
 											{
-												Log.infoOut(mob.name()+" modified "+E.name()+" at "+R.roomID());
-												if(E instanceof Ability)
-													E=((Ability)E).affecting();
+												if(destroy)
+													Log.infoOut(mob.name()+" destroyed "+E.name()+" at "+R.roomID());
+												else
+												{
+													Log.infoOut(mob.name()+" modified "+E.name()+" at "+R.roomID());
+													if(E instanceof Ability)
+														E=((Ability)E).affecting();
+												}
 												if(E instanceof Room)
-													CMLib.database().DBUpdateRoom(R);
+												{
+													if(destroy)
+														CMLib.map().obliterateMapRoom((Room)E);
+													else
+														CMLib.database().DBUpdateRoom(R);
+												}
 												else
 												if(E instanceof Item)
 												{
 													final Item I=(Item)E;
 													if((I.owner() instanceof Room)
 													&&(I.databaseID().length()>0))
-														CMLib.database().DBUpdateItem(R.roomID(), I);
+													{
+														if(destroy)
+														{
+															I.destroy();
+															CMLib.database().DBDeleteItem(R.roomID(), I);
+														}
+														else
+															CMLib.database().DBUpdateItem(R.roomID(), I);
+													}
 													else
 													if((I.owner() instanceof MOB)
 													&&(((MOB)I.owner()).databaseID().length()>0)
 													&&(((MOB)I.owner()).getStartRoom()!=null)
 													&&(((MOB)I.owner()).getStartRoom().roomID().length()>0))
-														CMLib.database().DBUpdateMOB(((MOB)I.owner()).getStartRoom().roomID(), (MOB)I.owner());
+													{
+														final MOB M = (MOB)I.owner();
+														final Room oR = M.getStartRoom();
+														if(destroy)
+															I.destroy();
+														CMLib.database().DBUpdateMOB(oR.roomID(), M);
+													}
 												}
 												else
 												if((E instanceof MOB)
 												&&(((MOB)E).databaseID().length()>0))
-													CMLib.database().DBUpdateMOB(R.roomID(), (MOB)E);
+												{
+													if(destroy)
+													{
+														E.destroy();
+														CMLib.database().DBDeleteMOB(R.roomID(), (MOB)E);
+													}
+													else
+														CMLib.database().DBUpdateMOB(R.roomID(), (MOB)E);
+												}
 											}
 										}
 									}
@@ -419,10 +468,10 @@ public class Where extends StdCommand
 						who=who.substring(10).trim();
 					}
 
-					MultiEnumeration<Room> r=new MultiEnumeration<Room>((roomOnly||exitOnly)?CMLib.map().rooms():CMLib.map().roomsFilled());
+					MultiEnumeration<Room> r=new MultiEnumeration<Room>((roomOnly||exitOnly)?CMLib.map().rooms():CMLib.map().rooms());
 					if(who.toUpperCase().startsWith("AREA ")||areaFlag)
 					{
-						r=new MultiEnumeration<Room>((roomOnly||exitOnly)?mob.location().getArea().getProperMap():mob.location().getArea().getFilledProperMap());
+						r=new MultiEnumeration<Room>((roomOnly||exitOnly)?mob.location().getArea().getProperMap():mob.location().getArea().getProperMap());
 						areaFlag=true;
 					}
 					if(who.toUpperCase().startsWith("AREA "))
@@ -439,7 +488,9 @@ public class Where extends StdCommand
 							if((sess != null)&&(sess.isStopped()))
 								break;
 							R=r.nextElement();
-							if((R!=null)&&(CMSecurity.isAllowed(mob,R,CMSecurity.SecFlag.WHERE))&&(CMLib.flags().canAccess(mob,R.getArea())))
+							if((R!=null)
+							&&(CMSecurity.isAllowed(mob,R,CMSecurity.SecFlag.WHERE))
+							&&(CMLib.flags().canAccess(mob,R.getArea())))
 							{
 								if((!mobOnly)&&(!itemOnly)&&(!exitOnly))
 								{
@@ -520,7 +571,8 @@ public class Where extends StdCommand
 								for(int m=0;m<R.numInhabitants();m++)
 								{
 									final MOB M=R.fetchInhabitant(m);
-									if((M!=null)&&((M.isMonster())||(canShowTo(mob,M))))
+									if((M!=null)
+									&&((M.isMonster())||(canShowTo(mob,M))))
 									{
 										if((!itemOnly)&&(!roomOnly)&&(!exitOnly))
 										{
@@ -718,6 +770,7 @@ public class Where extends StdCommand
 			{
 				final Area A=a.nextElement();
 				if((CMLib.flags().canAccess(mob,A))
+				&&(!CMath.bset(A.flags(),Area.FLAG_INSTANCE_CHILD))
 				&&(CMLib.flags().canBeLocated(A)))
 				{
 					int median=A.getPlayerLevel();
@@ -754,7 +807,8 @@ public class Where extends StdCommand
 			for(final Enumeration<Area> a=CMLib.map().areas();a.hasMoreElements();)
 			{
 				final Area A=a.nextElement();
-				if(CMLib.flags().canAccess(mob,A))
+				if(CMLib.flags().canAccess(mob,A)
+				&&(!CMath.bset(A.flags(),Area.FLAG_INSTANCE_CHILD)))
 				{
 					int index=levelsV.indexOfFirst(A);
 					if(index>=0)

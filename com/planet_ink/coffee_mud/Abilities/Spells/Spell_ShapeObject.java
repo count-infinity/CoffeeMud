@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -71,6 +71,12 @@ public class Spell_ShapeObject extends Spell
 	public void affectPhyStats(final Physical affectedEnv, final PhyStats affectableStats)
 	{
 		affectableStats.setName(L("@x1 shaped like @x2",affectedEnv.Name(),text()));
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Shape Name/colh=Shape).. ])";
 	}
 
 	@Override

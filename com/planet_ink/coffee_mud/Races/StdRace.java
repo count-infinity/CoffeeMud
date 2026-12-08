@@ -23,7 +23,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -629,7 +629,7 @@ public class StdRace implements Race
 
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	protected boolean giveMobAbility(final MOB mob, final Ability A,
@@ -653,7 +653,7 @@ public class StdRace implements Race
 			if(autoInvoke)
 			{
 				A.autoInvocation(mob, false);
-				final boolean isChild=CMLib.flags().isChild(mob);
+				final boolean isChild=CMLib.flags().isAgedChild(mob);
 				final boolean isAnimal=CMLib.flags().isAnimalIntelligence(mob);
 				final boolean isMonster=mob.isMonster();
 				if(((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
@@ -725,7 +725,7 @@ public class StdRace implements Race
 						}
 					}
 					else
-					if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+					if(CMProps.isState(CMProps.HostState.RUNNING))
 					{
 						if((!CMSecurity.isDisabled(DisFlag.LANGUAGES))
 						||(!CMClass.isLanguage(mapping.abilityID())))
@@ -819,7 +819,7 @@ public class StdRace implements Race
 	{
 		if((items == null)||(items.size()==0))
 			return;
-		for(final Item I : items)
+		for(final Item I : new XArrayList<Item>(items))
 		{
 			I.setBaseValue(0);
 		}
@@ -941,7 +941,7 @@ public class StdRace implements Race
 	protected RawMaterial makeResource(final String name, final int type, final String subType)
 	{
 		final PhysicalAgent A = CMLib.materials().makeResource(type,ID(),true,name, "");
-		if(A instanceof RawMaterial)
+		if((A instanceof RawMaterial)&&(subType != null))
 		{
 			((RawMaterial) A).setSubType(subType.toUpperCase().trim());
 			return (RawMaterial)A;
@@ -959,10 +959,10 @@ public class StdRace implements Race
 		if(mob.isMonster())
 		{
 			final MOB following=mob.amFollowing();
-			final MOB ultFollow=mob.amUltimatelyFollowing();
+			final MOB ultFollow=mob.getGroupLeader();
 			if((following!=null)
 			&&((!following.isMonster())
-				||((ultFollow != null) && (!ultFollow.isMonster()))))
+				||(!ultFollow.isMonster())))
 			{
 				final MOB M=(MOB)mob.copyOf();
 				CMLib.threads().unTickAll(M);
@@ -978,7 +978,7 @@ public class StdRace implements Race
 		bodyI.setCharStats((CharStats)mob.baseCharStats().copyOf());
 		bodyI.basePhyStats().setLevel(mob.basePhyStats().level());
 		bodyI.basePhyStats().setWeight(mob.basePhyStats().weight());
-		bodyI.setIsPlayerCorpse(!mob.isMonster());
+		bodyI.setIsPlayerCorpse(mob.isPlayer());
 		bodyI.setTimeOfDeath(System.currentTimeMillis());
 		bodyI.setMobPKFlag(mob.isAttributeSet(MOB.Attrib.PLAYERKILL));
 		bodyI.setName(L("the body of @x1",mob.Name().replace('\'','`')));
@@ -1021,7 +1021,8 @@ public class StdRace implements Race
 			for(int i=0;i<mob.numItems();i++)
 			{
 				final Item thisItem=mob.getItem(i);
-				if(thisItem != null)
+				if((thisItem != null)
+				&&(!CMLib.flags().isKeptOverDeath(thisItem)))
 					itemsToGo.add(thisItem);
 			}
 			for(Item thisItem : itemsToGo)
@@ -1052,6 +1053,13 @@ public class StdRace implements Race
 					}
 					else
 						mob.delItem(thisItem); // why don't mobs get their items deleted also?
+					if(CMath.bset(thisItem.basePhyStats().sensesMask(),PhyStats.SENSE_CORPSEDROP))
+					{
+						thisItem.basePhyStats().setSensesMask(thisItem.basePhyStats().sensesMask() & (~PhyStats.SENSE_CORPSEDROP));
+						thisItem.phyStats().setSensesMask(thisItem.phyStats().sensesMask() & (~PhyStats.SENSE_CORPSEDROP));
+						thisItem.basePhyStats().setDisposition(thisItem.basePhyStats().disposition() & (~PhyStats.IS_NOT_SEEN));
+						thisItem.phyStats().setDisposition(thisItem.phyStats().disposition() & (~PhyStats.IS_NOT_SEEN));
+					}
 					thisItem.unWear();
 					if(thisItem.container()==null)
 						thisItem.setContainer(bodyI);
@@ -1097,7 +1105,7 @@ public class StdRace implements Race
 						room.addItem(I,ItemPossessor.Expire.Monster_EQ);
 				}
 				else
-				if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+				if(CMProps.isState(CMProps.HostState.RUNNING))
 					Log.errOut("Race "+ID()+" had NULL resource!");
 			}
 		}
@@ -1229,7 +1237,7 @@ public class StdRace implements Race
 						finalV.add(A);
 					}
 					else
-					if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+					if(CMProps.isState(CMProps.HostState.RUNNING))
 					{
 						if((!CMSecurity.isDisabled(DisFlag.LANGUAGES))
 						||(!CMClass.isLanguage(racialEffectNames()[v])))
@@ -1256,7 +1264,7 @@ public class StdRace implements Race
 					finalV.add(A1);
 				}
 			}
-			if((finalV != empty)&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			if((finalV != empty)&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				((CMUniqSortSVec<Ability>)finalV).trimToSize();
 				racialEffectMap.put(level, (CMUniqSortSVec<Ability>)finalV);
@@ -1704,9 +1712,9 @@ public class StdRace implements Race
 		final List<RawMaterial> rscs=nonHuman.myResources();
 		GR.setStat("NUMRSC",""+rscs.size());
 		for(int i=0;i<rscs.size();i++)
-			GR.setStat("GETRSCID"+i,((Item)rscs.get(i)).ID());
+			GR.setStat("GETRSCID"+i,rscs.get(i).ID());
 		for(int i=0;i<rscs.size();i++)
-			GR.setStat("GETRSCPARM"+i,((Item)rscs.get(i)).text());
+			GR.setStat("GETRSCPARM"+i,rscs.get(i).text());
 
 		GR.setStat("NUMOFT","");
 		final Race outfitRace=(nonHuman.outfit(null)!=null)?nonHuman:otherRace;
@@ -1918,7 +1926,7 @@ public class StdRace implements Race
 			level=Integer.valueOf(Integer.MAX_VALUE);
 		if(racialAbilityMap.containsKey(level))
 			return racialAbilityMap.get(level);
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return emptyIDs;
 		final List<AbilityMapper.AbilityMapping> V=CMLib.ableMapper().getUpToLevelListings(ID(),level.intValue(),true,(mob!=null));
 		final CMUniqSortSVec<Ability> finalV=new CMUniqSortSVec<Ability>(V.size());
@@ -1935,7 +1943,7 @@ public class StdRace implements Race
 				finalV.add(A);
 			}
 			else
-			if((A==null)&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			if((A==null)&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				if((!CMSecurity.isDisabled(DisFlag.LANGUAGES))
 				||(!CMClass.isLanguage(able.abilityID())))
@@ -2034,7 +2042,9 @@ public class StdRace implements Race
 	{
 		if((baseStatChgDesc == null)
 		||(dispChgDesc==null)
-		||(sensesChgDesc==null))
+		||(sensesChgDesc==null)
+		||(abilitiesDesc==null)
+		||(languagesDesc==null))
 		{
 			StringBuilder str=new StringBuilder("");
 			final Session sess = (Session)CMClass.getCommon("DefaultSession");
@@ -2107,11 +2117,14 @@ public class StdRace implements Race
 			for(final Iterator<Ability> e=ables.iterator();e.hasNext();)
 			{
 				A=e.next();
-				str = ((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)?lstr:astr;
-				str.append(A.name());
-				if(A.proficiency()>0)
-					str.append("("+A.proficiency()+"%)");
-				str.append(", ");
+				if(A!=null)
+				{
+					str = ((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)?lstr:astr;
+					str.append(A.name());
+					if(A.proficiency()>0)
+						str.append("("+A.proficiency()+"%)");
+					str.append(", ");
+				}
 			}
 			abilitiesDesc=astr.toString();
 			if(abilitiesDesc.endsWith(", "))

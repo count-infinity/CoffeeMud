@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<!-- ----------------------------------------------------------------------------
-Copyright 2020-2024 Bo Zimmerman
+<!-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Copyright 2020-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -13,7 +13,7 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
---------------------------------------------------------------------------------
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 See guides/RandomAreas.html for information about documents of this type.
 
@@ -52,10 +52,11 @@ settable vars:
 	<FACTION>$target_faction</FACTION>
 	<NUMFACTION>$[$target_faction_amt / 500]</NUMFACTION>
 	<DELIVEREE_COUNT>$num_targets</DELIVEREE_COUNT>
-	<QUEST_NAME SELECT="Any-1">
+	<QUEST_NAME SELECT="Pick-1">
 		<QUEST_NAME>You need ${target_item_name} $reason_verbed to $c_target_name in ${C:target_area_name}</QUEST_NAME>
 		<QUEST_NAME>You want ${target_item_name} $reason_verbed to $c_target_name in ${C:target_area_name}</QUEST_NAME>
 		<QUEST_NAME>${C:reason_verb} ${target_item_name} to $c_target_name in ${C:target_area_name}</QUEST_NAME>
+		<QUEST_NAME PICKWEIGHT="99" CONDITION="$deityname!=''">$deityname needs ${target_item_name} $reason_verbed to $c_target_name in ${C:target_area_name}</QUEST_NAME>
 	</QUEST_NAME>
 	<QUEST_WINSPEECH_TEXT>${j:1:quest_winspeech}</QUEST_WINSPEECH_TEXT>
 	<QUEST_INSTRUCTIONSSTRING>${j:1:quest_instructionstring}</QUEST_INSTRUCTIONSSTRING>
@@ -99,7 +100,7 @@ settable vars:
 	<STRING ID="reason_verbed" PREDEFINE="reason=$reason">delivered</STRING>
 	<STRING ID="reason_verb" PREDEFINE="reason=$reason">deliver</STRING>
 	<STRING ID="reason_desc" PREDEFINE="reason=$reason">$reason_desc</STRING>
-	<STRING ID="reason" DEFINE="reason" SELECT="Any-1">
+	<STRING ID="reason" DEFINE="reason" SELECT="Pick-1">
 		<STRING CONDITION="$target_int &gt; 5">$reason_theyoweme</STRING>
 		<STRING CONDITION="$num_targets=1">$reason_partytime</STRING>
 		<STRING CONDITION="$target_int &gt; 5">$reason_iowethem</STRING>
@@ -109,6 +110,19 @@ settable vars:
 		<STRING CONDITION="$target_int &gt; 5">$reason_wedotogether</STRING>
 		<STRING>$reason_idotothem</STRING>
 		<STRING>$reason_wedotoeachother</STRING>
+		<STRING PICKWEIGHT="99" CONDITION="$deityname!=''">$reason_deitydo</STRING>
+	</STRING>
+	<STRING ID="reason_deitydo" SELECT="All" REQUIRES="deityname=$">
+		<STRING define="quest_delivered">$quest_generic_delivered_speeches</STRING>
+		<STRING define="quest_hellospeech">$quest_generic_hello_speeches</STRING>
+		<STRING define="reason_short">${c:deityname} wants $target_item_name delivered to ${p_target_name}.</STRING>
+		<STRING define="reason_desc" SELECT="Any-1">
+			<STRING>${c:deityname} requires that I start a ${target_item_name} factory with ${p_target_name} help.</STRING>
+			<STRING>${c:deityname} requires that ${c:p_target_name} and I study $target_item_name today.</STRING>
+			<STRING>${c:p_target_name} has insulted ${c:deityname}'s honor, and only a ritual delivery of $target_item_name will satisfy it.</STRING>
+			<STRING>${c:deityname} wants $target_item_name delivered to ${p_target_name}.</STRING>
+			<STRING>${c:deityname} wants $target_item_name delivered to ${p_target_name}.</STRING>
+		</STRING>
 	</STRING>
 
 	<STRING id="quest_generic_hello_speeches" SELECT="Any-1">
@@ -246,13 +260,13 @@ settable vars:
 	</STRING>
 
 	<STRING ID="aggression" DEFINE="aggression" SELECT="Pick-1">
-		<STRING PICKWEIGHT=50>NO</STRING>
+		<STRING PICKWEIGHT="50">NO</STRING>
 		<STRING PICKWEIGHT="$target_level">YES</STRING>
 	</STRING>
 	
 	<STRING ID="quest_point_awarded" DEFINE="quest_point_awarded" SELECT="Pick-1">
-		<STRING PICKWEIGHT=2>NO</STRING>
-		<STRING PICKWEIGHT=1>YES</STRING>
+		<STRING PICKWEIGHT="2">NO</STRING>
+		<STRING PICKWEIGHT="1">YES</STRING>
 	</STRING>
 
 	<STRING ID="gold_amount_awarded" DEFINE="gold_amount_awarded" SELECT="any-1">
@@ -267,7 +281,7 @@ settable vars:
 		<STRING>${SELECT:MED_LEVEL from $target_area}</STRING>
 	</STRING>
 	
-	<STRING ID="level_range" SELECT="any-1" DEFINE="level_range" MERGE=true>
+	<STRING ID="level_range" SELECT="any-1" DEFINE="level_range" merge="true">
 		<STRING>$target_level</STRING>
 	</STRING>
 	
@@ -346,18 +360,18 @@ settable vars:
 	</STRING>
 	
 	<OBJECT ID="target_area" SELECT="Pick-1" DEFINE="target_area">
-		<OBJECT pickweight=55555 condition="$targetarea_name != ''">SELECT: ANY\. FROM areas where NAME=$targetarea_name</OBJECT> 
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel = '' and $num_targets = 1">
+		<OBJECT pickweight="55555" condition="$targetarea_name != ''">SELECT: ANY\. FROM areas where NAME=$targetarea_name</OBJECT> 
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel = '' and $num_targets = 1">
 			SELECT: ANY\. FROM areas WHERE (SELECT: count\. from $mql_viable_questtarget) &gt; 0
 		</OBJECT>
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel = '' and $num_targets &gt; 1">
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel = '' and $num_targets &gt; 1">
 			SELECT: ANY\. FROM areas WHERE (SELECT: count\. from $mql_viable_questtargets) &gt; 0
 		</OBJECT>
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel != '' and $num_targets = 1">
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel != '' and $num_targets = 1">
 			SELECT: ANY\. FROM areas WHERE MED_LEVEL &gt;= $target_min_arealevel and MED_LEVEL &lt;= $target_max_arealevel 
 				and (SELECT: count\. from $mql_viable_questtarget) &gt; 0
 		</OBJECT>
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel != '' and $num_targets &gt; 1">
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel != '' and $num_targets &gt; 1">
 			SELECT: ANY\. FROM areas WHERE MED_LEVEL &gt;= $target_min_arealevel and MED_LEVEL &lt;= $target_max_arealevel 
 				and (SELECT: count\. from $mql_viable_questtargets) &gt; 0
 		</OBJECT>
@@ -376,23 +390,23 @@ settable vars:
 		<OBJECT condition="$itemname!=''">
 			<ITEM class="GenItem" name="$itemname" display="$itemname lies here">
 				<MATERIAL SELECT="Pick-1">
-					<MATERIAL PICKWEIGHT=99 CONDITION="$item_material=''">$any_Item_material</MATERIAL>
-					<MATERIAL PICKWEIGHT=1 CONDITION="$item_material!=''">$item_material</MATERIAL>
+					<MATERIAL PICKWEIGHT="99" CONDITION="$item_material=''">$any_Item_material</MATERIAL>
+					<MATERIAL PICKWEIGHT="1" CONDITION="$item_material!=''">$item_material</MATERIAL>
 				</MATERIAL>
 				<LEVEL SELECT="Pick-1">
-					<LEVEL PICKWEIGHT=99 CONDITION="$item_level=''">$level_range</LEVEL>
-					<LEVEL PICKWEIGHT=1 CONDITION="$item_level!=''">$item_level</LEVEL>
+					<LEVEL PICKWEIGHT="99" CONDITION="$item_level=''">$level_range</LEVEL>
+					<LEVEL PICKWEIGHT="1" CONDITION="$item_level!=''">$item_level</LEVEL>
 				</LEVEL>
 			</ITEM>
 		</OBJECT>
 	</OBJECT>
 	
 	<STRING ID="multi_target" define="multi_target" select="Pick-1">
-		<STRING pickweight=2>no</STRING>
-		<STRING pickweight=1>yes</STRING>
+		<STRING pickweight="2">no</STRING>
+		<STRING pickweight="1">yes</STRING>
 	</STRING>
 
-	<STRING ID="num_targets" SELECT="any-1" DEFINE="num_targets" MERGE=overwrite>
+	<STRING ID="num_targets" SELECT="any-1" DEFINE="num_targets" merge="overwrite">
 		<STRING condition="$multi_target!='yes'">1</STRING>
 		<STRING condition="$multi_target='yes'">$[3?8]</STRING>
 	</STRING>

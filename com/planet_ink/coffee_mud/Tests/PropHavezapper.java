@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -61,17 +61,17 @@ public class PropHavezapper extends PropTest
 		resetTest();
 		final Ability HaveZapper = CMClass.getAbility("Prop_HaveZapper");
 		HaveZapper.setMiscText("-RACE +Dwarf");
-		//mob.tell(L("Test:"+what+"-1: @x1", HaveZapper.accountForYourself()));
+		//mob.tell(("Test:@x2-1: @x1", HaveZapper.accountForYourself(),what));
 		IS = giveTo(CMClass.getWeapon("Sword"), HaveZapper, mobs[0], mobs[1], 2);
 		CMLib.commands().postGet(mobs[0], null, IS[0], false);
 		CMLib.commands().postGet(mobs[1], null, IS[1], false);
 		if (!mobs[0].isMine(IS[0]))
 		{
-			return (L("Error#1"));
+			return (("Error#1"));
 		}
 		if (mobs[1].isMine(IS[1]))
 		{
-			return (L("Error#2"));
+			return (("Error#2"));
 		}
 		return null;
 	}

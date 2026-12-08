@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -97,6 +97,19 @@ public class Burning extends StdAbility
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((([CHECK(name=PERMANENT/prompt=Permanent/colh=Permanent)])"
+			+"/([CHECK(name=UNEXTINGUISHABLE/prompt=Unextinguishable/colh=Unextinguishable)])"
+			+"/([CHECK(name=PERSISTFLAGS/prompt=Persist flags/colh=Persist flags)])"
+			+"/([CHECK(name=DESTROY/prompt=Destroy/colh=Destroy)])"
+			+"/([CHECK(name=DESTROYHOST/prompt=Destroy host/colh=Destroy host)])"
+			+"/([CHECK(name=NODESTROY/prompt=No destroy/colh=No destroy)])"
+			+"/([CHECK(name=NODESTROYHOST/prompt=No destroy host/colh=No destroy host)])"
+			+"/([CHECK(name=NOSPREAD/prompt=No spread/colh=No spread)]))...)";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText(newMiscText);
@@ -138,6 +151,7 @@ public class Burning extends StdAbility
 		Physical affected=this.affected;
 		if((affected instanceof Item)
 		&&(((Item)affected).owner() instanceof Room)
+		&&(((Item)affected).container()==null)
 		&&(!CMath.bset(abilityCode(), Burning.FIREFLAG_UNEXTINGUISHABLE)))
 		{
 			int unInvokeChance;
@@ -199,6 +213,19 @@ public class Burning extends StdAbility
 					&&(room.isContent(affI)))
 					{
 						final Container C=affI.container();
+						if((C instanceof Drink)
+						&&(affI.material()==((Drink)C).liquidType())
+						&&(((Drink)C).liquidRemaining()>0)
+						&&(C.getContents().size()<2))
+						{
+							final Item testResource = CMLib.materials().makeItemResource(((Drink)C).liquidType());
+							if(CMLib.materials().getBurnDuration(testResource)>0)
+							{
+								testResource.setContainer(C);
+								((Drink)C).setLiquidRemaining(((Drink)C).liquidRemaining()-1);
+								C.owner().addItem(testResource);
+							}
+						}
 						for(int i=0;i<room.numItems();i++)
 						{
 							final Item I=room.getItem(i);
@@ -264,7 +291,7 @@ public class Burning extends StdAbility
 								ash.recoverPhyStats();
 								room.addItem(ash,ItemPossessor.Expire.Monster_EQ);
 								ash.setContainer(affI.container());
-								((RawMaterial)ash).rebundle();
+								((AutoBundler)ash).autoBundle();
 								if((affI instanceof RawMaterial)
 								&&(affI.basePhyStats().weight()>1)
 								&&(CMLib.materials().getBurnDuration(affI)>0))

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -219,8 +219,8 @@ public class Chant_MuddyGrounds extends Chant
 				mob.location().showHappens(CMMsg.MSG_OK_VISUAL,L("The ground here turns to MUD!"));
 				final Chant_MuddyGrounds cmA;
 				final Item mudI=CMClass.getItem("GenItem");
-				mudI.setDisplayText("^YThe ground here is covered in sludgy mud.^N");
-				mudI.setName("^Ythe mud^N");
+				mudI.setDisplayText(L("^YThe ground here is covered in sludgy mud.^N"));
+				mudI.setName(L("^Ythe mud^N"));
 				final boolean saving=CMLib.law().doesOwnThisLand(mob,mob.location());
 				mudI.basePhyStats().setDisposition(mudI.basePhyStats().disposition()|
 					(saving?0:PhyStats.IS_UNSAVABLE)

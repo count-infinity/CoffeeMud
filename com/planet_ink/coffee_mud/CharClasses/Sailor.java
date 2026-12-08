@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.CharClasses;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -306,7 +307,7 @@ public class Sailor extends StdCharClass
 			if(mob.playerStats().addRoomVisit(R))
 			{
 				final Area A=R.getArea();
-				CMLib.players().bumpPrideStat(mob,AccountStats.PrideStat.ROOMS_EXPLORED,1);
+				CMLib.players().bumpPrideStat(mob,PrideStats.PrideStat.ROOMS_EXPLORED,1);
 				if(mob.playerStats().hasVisited(R))
 				{
 					CMLib.leveler().postExperience(mob, "CLASS:"+ID(), null, null, amt, false);
@@ -324,7 +325,11 @@ public class Sailor extends StdCharClass
 								xp=50;
 							if((xp>0)
 							&&((xp=CMLib.leveler().postExperience(mob,"CLASS:"+ID(),null,null,xp, true))>0))
-								msg.addTrailerMsg(CMClass.getMsg(mob,null,null,CMMsg.MSG_OK_VISUAL,CMLib.lang().L("^HYou have familiarized yourself with '@x1', you gain @x2 experience.^?",A.name(),""+xp),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+							{
+								if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+									msg.addTrailerMsg(CMClass.getMsg(mob,null,null,CMMsg.MSG_OK_VISUAL,
+											CMLib.lang().L("^HYou have familiarized yourself with '@x1', you gain @x2 experience.^?",A.name(),CMLib.leveler().getXPAmountTerm(xp)),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+							}
 						}
 						else
 						if((pctBefore<90)&&(pctAfter>=90))
@@ -336,7 +341,11 @@ public class Sailor extends StdCharClass
 								xp=125;
 							if((xp>0)
 							&&((xp=CMLib.leveler().postExperience(mob,"CLASS:"+ID(),null,null,xp, true))>0))
-								msg.addTrailerMsg(CMClass.getMsg(mob,null,null,CMMsg.MSG_OK_VISUAL,CMLib.lang().L("^HYou have explored '@x1', you gain @x2 experience.^?",A.name(),""+xp),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+							{
+								if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+									msg.addTrailerMsg(CMClass.getMsg(mob,null,null,CMMsg.MSG_OK_VISUAL,
+											CMLib.lang().L("^HYou have explored '@x1', you gain @x2 experience.^?",A.name(),CMLib.leveler().getXPAmountTerm(xp)),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+							}
 						}
 					}
 				}
@@ -428,8 +437,8 @@ public class Sailor extends StdCharClass
 			final Weapon w=CMClass.getWeapon("GenWeapon");
 			if(w != null)
 			{
-				w.setName("a belaying pin");
-				w.setDisplayText("a belaying pin lies here.");
+				w.setName(L("a belaying pin"));
+				w.setDisplayText(L("a belaying pin lies here."));
 				w.setMaterial(RawMaterial.RESOURCE_WOOD);
 				w.setWeaponClassification(Weapon.CLASS_BLUNT);
 				w.setWeaponDamageType(Weapon.TYPE_BASHING);

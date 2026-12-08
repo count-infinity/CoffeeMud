@@ -1,6 +1,6 @@
 package com.planet_ink.coffee_mud.Libraries.interfaces;
 import com.planet_ink.coffee_mud.core.interfaces.*;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.net.SocketException;
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -184,6 +184,17 @@ public interface CharCreationLibrary extends CMLibrary
 	 * @return true if it's selectable, false otherwise
 	 */
 	public boolean isAvailableRace(Race R);
+
+	/**
+	 * Checks for an account wide tattoo from the player, account,
+	 * clan, etc.
+	 *
+	 * @param mob the mob to check
+	 * @param fullID the tattoo id
+	 * @return true if found, false otherwise
+	 */
+	public boolean isTattooedLike(final MOB mob, final String fullID);
+
 
 	/**
 	 * Returns whether the given character class may be selected by a user.
@@ -432,6 +443,17 @@ public interface CharCreationLibrary extends CMLibrary
 	 * @throws IOException any I/O errors during the process
 	 */
 	public LoginResult completePlayerLogin(final Session session, boolean wizi) throws IOException;
+
+	/**
+	 * Completes a non-interactive, already-selected login of the given mob.
+	 *
+	 * @param session the session that will run the mob
+	 * @param mob the already-selected mob to log in on the session
+	 * @param fromAfar true if the connection is remote to the mob's home, false
+	 *            if the mob has returned home
+	 * @return true if the login was completed successfully, false if it was refused
+	 */
+	public boolean finishDirectLogin(final Session session, final MOB mob, final boolean fromAfar);
 
 	/**
 	 * Creates a new Login Session for the given Session, which will start the login state machine process

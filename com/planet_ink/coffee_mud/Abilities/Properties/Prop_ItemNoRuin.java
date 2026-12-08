@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -71,6 +71,12 @@ public class Prop_ItemNoRuin extends Property
 	{
 		super.setMiscText(newMiscText);
 		nevermind = newMiscText.equalsIgnoreCase("NEVERMIND");
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "[CHECK(name=NEVERMIND/prompt=Nevermind/colh=Nevermind)]";
 	}
 
 	@Override

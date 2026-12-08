@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -116,7 +116,7 @@ public class Spell_FindDirections extends Spell
 
 		if(A==null)
 		{
-			commonTelL(mob,"You know of nowhere called \"@x1\".",CMParms.combine(commands));
+			commonFaiL(mob,commands,"You know of nowhere called \"@x1\".",CMParms.combine(commands));
 			return false;
 		}
 
@@ -130,7 +130,8 @@ public class Spell_FindDirections extends Spell
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
-				commonTelL(mob,"The directions are taking shape in your mind: \n\r@x1",CMLib.tracking().getTrailToDescription(targetR, new Vector<Room>(), A.Name(), null, 100, null,1));
+				commonTelL(mob,"The directions are taking shape in your mind: \n\r@x1",
+						CMLib.tracking().getTrailToDescription(targetR, new Vector<Room>(), A.Name(), null, null, 100,null,", ", 1));
 			}
 		}
 		else

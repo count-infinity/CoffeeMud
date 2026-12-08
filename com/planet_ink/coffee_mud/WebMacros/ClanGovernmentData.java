@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -475,7 +475,7 @@ public class ClanGovernmentData extends StdWebMacro
 			}
 			if(parms.containsKey("RABLE"))
 			{
-				final MOB mob=Authenticate.getAuthenticatedMob(httpReq);
+				final MOB mob=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 				str.append(RaceData.dynAbilities(mob,G.getClanLevelAbilities(null,null,Integer.valueOf(Integer.MAX_VALUE)),G.getName(),G,httpReq,parms,1,parms.get("FONT"))+", ");
 			}
 			if(parms.containsKey("REFFS"))

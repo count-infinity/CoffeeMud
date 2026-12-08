@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class Spell_SpottersOrders extends Spell
 	@Override
 	public String displayText()
 	{
-		return L("(Spotting weaknesses of "+text()+")");
+		return L("(Spotting weaknesses of @x1)",text());
 	}
 
 	@Override
@@ -100,6 +100,12 @@ public class Spell_SpottersOrders extends Spell
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Victim Name/colh=Victim).. ])";
+	}
+
+	@Override
 	public void affectPhyStats(final Physical affected, final PhyStats affectableStats)
 	{
 		super.affectPhyStats(affected,affectableStats);
@@ -142,7 +148,7 @@ public class Spell_SpottersOrders extends Spell
 			}
 			if(groupMembers==null)
 			{
-				final Set<MOB> grp=mob.getGroupMembers(new TreeSet<MOB>());
+				final Set<MOB> grp=mob.getGroupMembers(new XTreeSet<MOB>());
 				groupMembers=new LinkedList<Triad<MOB,Ability,long[]>>();
 				for(final MOB M : grp)
 				{
@@ -227,13 +233,13 @@ public class Spell_SpottersOrders extends Spell
 			target=(MOB)givenTarget;
 		if(!target.isInCombat())
 		{
-			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not in combat."));
+			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not in combat."), commands);
 			return false;
 		}
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> target."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> target."), commands);
 			return false;
 		}
 

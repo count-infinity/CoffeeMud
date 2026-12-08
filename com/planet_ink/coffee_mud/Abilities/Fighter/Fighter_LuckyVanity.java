@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -157,6 +157,7 @@ public class Fighter_LuckyVanity extends FighterSkill implements Runnable
 			charStats.setStat(CharStats.STAT_SAVE_MIND, charStats.getStat(CharStats.STAT_SAVE_MIND)+(int)bonus);
 			charStats.setStat(CharStats.STAT_SAVE_POISON, charStats.getStat(CharStats.STAT_SAVE_POISON)+(int)bonus);
 			charStats.setStat(CharStats.STAT_SAVE_PARALYSIS, charStats.getStat(CharStats.STAT_SAVE_PARALYSIS)+(int)bonus);
+			charStats.setStat(CharStats.STAT_SAVE_POLYMORPH, charStats.getStat(CharStats.STAT_SAVE_POLYMORPH)+(int)bonus);
 			charStats.setStat(CharStats.STAT_SAVE_DISEASE, charStats.getStat(CharStats.STAT_SAVE_DISEASE)+(int)bonus);
 			charStats.setStat(CharStats.STAT_SAVE_TRAPS, charStats.getStat(CharStats.STAT_SAVE_TRAPS)+(int)bonus);
 		}

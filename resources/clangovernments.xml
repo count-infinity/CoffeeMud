@@ -149,8 +149,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -317,8 +317,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -475,8 +475,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -640,8 +640,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -806,8 +806,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -895,6 +895,25 @@
             <POWER>JOURNAL</POWER>
         </POSITION>
         <POSITION ID="MISTER" ROLEID=3 RANK=1 NAME="MISTER" PLURAL="MISTERS" MAX=999999 INNERMASK="-FEMALE -NEUTER" PUBLIC="true">
+            <POWER>ACCEPT</POWER>
+            <POWER>ASSIGN</POWER>
+            <POWER>WITHDRAW</POWER>
+            <POWER>DEPOSIT</POWER>
+            <POWER>ORDER_UNDERLINGS</POWER>
+            <POWER>ORDER_CONQUERED</POWER>
+            <POWER>CREATE_LAW</POWER>
+            <POWER>DEPOSIT_LIST</POWER>
+            <POWER>TAX</POWER>
+            <POWER>ENCHANT</POWER>
+            <POWER>CHANNEL</POWER>
+            <POWER>MORGUE</POWER>
+            <POWER>LIST_MEMBERS</POWER>
+            <POWER>HOME_PRIVS</POWER>
+            <POWER>CLAN_BENEFITS</POWER>
+            <POWER>CLAN_TITLES</POWER>
+            <POWER>JOURNAL</POWER>
+        </POSITION>
+        <POSITION ID="NEUTER" ROLEID=7 RANK=1 NAME="NEUTER" PLURAL="NEUTERS" MAX=999999 INNERMASK="-FEMALE -MALE" PUBLIC="true">
             <POWER>ACCEPT</POWER>
             <POWER>ASSIGN</POWER>
             <POWER>WITHDRAW</POWER>
@@ -1003,8 +1022,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -1088,8 +1107,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEXTERITY+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STRENGTH+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -1236,6 +1255,7 @@
             <POWER>CHANNEL</POWER>
             <POWER>ENCHANT</POWER>
             <POWER>CHANNEL</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>LIST_MEMBERS</POWER>
             <POWER>HOME_PRIVS</POWER>
             <POWER>CLAN_BENEFITS</POWER>
@@ -1296,8 +1316,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -1307,7 +1327,7 @@
     <SHORTDESC>ruled by those who donate the most XP to their clan</SHORTDESC>
     <LONGDESC>The meritocracy is an hierarchical organization run by those who donate the most net XP to the clan.  The ranks, from entrepreneurs down to workers, are automatically assigned by who has donated the most net XP to the clan.  Members also have the authority to maintain discipline in the ranks using the ORDER command.</LONGDESC>
     <POSITIONS>
-        <POSITION ID="HIGH ENTREPRENUER" ROLEID=5 RANK=0 NAME="HIGH ENTREPRENUER" PLURAL="HIGH ENTREPRENUERS" MAX=2% INNERMASK="" PUBLIC="true">
+        <POSITION ID="HIGH ENTREPRENEUR" ROLEID=5 RANK=0 NAME="HIGH ENTREPRENEUR" PLURAL="HIGH ENTREPRENEURS" MAX=2% INNERMASK="" PUBLIC="true">
             <POWER>ACCEPT</POWER>
             <POWER>EXILE</POWER>
             <POWER>SET_HOME</POWER>
@@ -1365,6 +1385,7 @@
             <POWER>ORDER_UNDERLINGS</POWER>
             <POWER>ORDER_CONQUERED</POWER>
             <POWER>DEPOSIT_LIST</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>CHANNEL</POWER>
             <POWER>LIST_MEMBERS</POWER>
             <POWER>HOME_PRIVS</POWER>
@@ -1378,6 +1399,7 @@
             <POWER>ORDER_UNDERLINGS</POWER>
             <POWER>ORDER_CONQUERED</POWER>
             <POWER>DEPOSIT_LIST</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>CHANNEL</POWER>
             <POWER>LIST_MEMBERS</POWER>
             <POWER>HOME_PRIVS</POWER>
@@ -1388,6 +1410,7 @@
         <POSITION ID="WORKER" ROLEID=1 RANK=4 NAME="WORKER" PLURAL="WORKER" MAX=999999 INNERMASK="" PUBLIC="false">
             <POWER>DEPOSIT</POWER>
             <POWER>CHANNEL</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>LIST_MEMBERS</POWER>
             <POWER>CLAN_BENEFITS</POWER>
             <POWER>CLAN_TITLES</POWER>
@@ -1448,8 +1471,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />
@@ -1502,6 +1525,7 @@
             <POWER>CLAN_BENEFITS</POWER>
             <POWER>CLAN_TITLES</POWER>
             <POWER>JOURNAL</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>CREATE_CALENDAR</POWER>
         </POSITION>
         <POSITION ID="LANDLORD" ROLEID=3 RANK=2 NAME="LANDLORD" PLURAL="LANDLORDS" MAX=5% INNERMASK="" PUBLIC="false">
@@ -1516,6 +1540,7 @@
             <POWER>HOME_PRIVS</POWER>
             <POWER>CLAN_BENEFITS</POWER>
             <POWER>CLAN_TITLES</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>JOURNAL</POWER>
         </POSITION>
         <POSITION ID="TENNANT" ROLEID=2 RANK=3 NAME="HARD WORKER" PLURAL="HARD WORKERS" MAX=50% INNERMASK="" PUBLIC="false">
@@ -1526,6 +1551,7 @@
             <POWER>HOME_PRIVS</POWER>
             <POWER>CLAN_BENEFITS</POWER>
             <POWER>CLAN_TITLES</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>JOURNAL</POWER>
         </POSITION>
         <POSITION ID="SERF" ROLEID=1 RANK=4 NAME="WORKER" PLURAL="WORKER" MAX=999999 INNERMASK="" PUBLIC="false">
@@ -1534,6 +1560,7 @@
             <POWER>LIST_MEMBERS</POWER>
             <POWER>CLAN_BENEFITS</POWER>
             <POWER>CLAN_TITLES</POWER>
+            <POWER>MORGUE</POWER>
             <POWER>JOURNAL</POWER>
         </POSITION>
         <POSITION ID="APPLICANT" ROLEID=0 RANK=5 NAME="APPLICANT" PLURAL="APPLICANTS" MAX=999999 INNERMASK="" PUBLIC="false">
@@ -1589,8 +1616,8 @@
         <EFFECT ID="Prop_Adjuster" LEVEL=18 PARMS="DEX+1 MANA+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=19 PARMS="STR+1 MOVEMENT+3" />
         <EFFECT ID="Prop_Adjuster" LEVEL=20 PARMS="ARMOR-1 MOVEMENT+4" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10%" />
-        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10%" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=21 PARMS="+10% SELF" />
+        <EFFECT ID="Prop_ModExperience" LEVEL=22 PARMS="+10% SELF" />
         <EFFECT ID="Prop_ModFaction" LEVEL=23 PARMS="-REACTION:+1" />
         <EFFECT ID="Prop_ModFaction" LEVEL=24 PARMS="+REACTION:+5" />
         <EFFECT ID="Prop_ModFaction" LEVEL=25 PARMS="+REACTION:+5" />

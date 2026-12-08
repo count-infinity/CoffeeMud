@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -93,12 +93,12 @@ public interface SpaceShip extends SpaceObject, Boardable
 	 * The direction of facing of this object in radians.
 	 * @return 2 dimensional array for the direction of facing
 	 */
-	public double[] facing();
+	public Dir3D facing();
 	/**
 	 * Sets the direction of facing of this object in radians.
 	 * @param dir 2 dimensional array for the direction of facing
 	 */
-	public void setFacing(double[] dir);
+	public void setFacing(Dir3D dir);
 
 	/**
 	 * The full 360 orientation of the top of the object in radians.

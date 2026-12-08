@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Readable;
 import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ViewType;
 import com.planet_ink.coffee_mud.core.interfaces.TickableGroup.LocalType;
 import com.planet_ink.coffee_mud.core.*;
@@ -27,10 +28,10 @@ import java.util.*;
 import java.util.Map.Entry;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -61,7 +62,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			{
 				final int x=newText.indexOf('@');
 				final String dbstr=CMLib.database().DBReadRoomMOBMiscText(newText.substring(6,x),
-																  ((Object)mob).getClass().getName()+newText.substring(x).trim());
+																  mob.getClass().getName()+newText.substring(x).trim());
 				if(dbstr!=null)
 					return dbstr;
 				Log.errOut("Unable to re-read mob data: "+newText);
@@ -180,10 +181,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String unpackAbilitiesFromXml(final String xml, final List<Ability> ables)
 	{
-		final List<XMLLibrary.XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
 		while(xmlV.size()>0)
 		{
-			final XMLLibrary.XMLTag ablk=xmlV.remove(0);
+			final XMLTag ablk=xmlV.remove(0);
 			if(ablk.tag().equalsIgnoreCase("ABILITY"))
 			{
 				final String type=ablk.getParmValue( "TYPE");
@@ -222,8 +223,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			final XMLLibrary xmlLib=CMLib.xml();
 			final StringBuilder str=new StringBuilder("");
 			str.append(xmlLib.convertXMLtoTag("SSRADIUS",((SpaceObject)E).radius()));
-			str.append(xmlLib.convertXMLtoTag("SSCOORDS",CMParms.toListString(((SpaceObject)E).coordinates())));
-			str.append(xmlLib.convertXMLtoTag("SSDIR",CMParms.toListString(((SpaceObject)E).direction())));
+			str.append(xmlLib.convertXMLtoTag("SSCOORDS",CMParms.toListString(((SpaceObject)E).coordinates().toLongs())));
+			str.append(xmlLib.convertXMLtoTag("SSDIR",CMParms.toListString(((SpaceObject)E).direction().toDoubles())));
 			str.append(xmlLib.convertXMLtoTag("SSSPEED",Math.round(((SpaceObject)E).speed())));
 			return str.append((E.isGeneric()?getGenEnvironmentalXML(E):"") + (fromTop?getOrdEnvironmentalXML(E):"")).toString();
 		}
@@ -234,7 +235,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	protected void doGenPropertiesCopy(final Environmental fromE, final Environmental toE)
 	{
 		final String xml = getGenEnvironmentalXML(fromE) + getOrdEnvironmentalXML(fromE);
-		final List<XMLLibrary.XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
 		this.setGenPropertiesFromXML(toE, xmlV);
 		this.setOrdPropertiesFromXML(toE, xmlV);
 		if(toE instanceof Physical)
@@ -253,11 +254,28 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			{
 				str.append(xmlLib.convertXMLtoTag("XGRID",((GridLocale)E).xGridSize()));
 				str.append(xmlLib.convertXMLtoTag("YGRID",((GridLocale)E).yGridSize()));
+				if(E instanceof AutoGenArea)
+				{
+					str.append(xmlLib.convertXMLtoTag("AGXMLPATH",xmlLib.parseOutAngleBrackets(((AutoGenArea)E).getGeneratorXmlPath())));
+					str.append(xmlLib.convertXMLtoTag("AGAUTOVAR",xmlLib.parseOutAngleBrackets(CMParms.toEqListString(((AutoGenArea)E).getAutoGenVariables()))));
+				}
 			}
 			if(E instanceof LocationRoom)
-				str.append(xmlLib.convertXMLtoTag("COREDIR",CMParms.toListString(((LocationRoom)E).getDirectionFromCore())));
-			str.append(getExtraEnvironmentalXML(E));
-			str.append(getGenScriptsXML((Room)E,false));
+			{
+				str.append(xmlLib.convertXMLtoTag("COREDIR",CMParms.toListString(((LocationRoom)E).getDirectionFromCore().toDoubles())));
+			}
+			final int senses = ((Room)E).basePhyStats().sensesMask();
+			final int tempFlags = (PhyStats.SENSE_ROOMSYNC|PhyStats.SENSE_ROOMNOMOVEMENT);
+			((Room)E).basePhyStats().setSensesMask(senses&~tempFlags);
+			try
+			{
+				str.append(getExtraEnvironmentalXML(E));
+				str.append(getGenScriptsXML((Room)E,false));
+			}
+			finally
+			{
+				((Room)E).basePhyStats().setSensesMask(senses);
+			}
 		}
 		else
 		if(E instanceof Area)
@@ -334,6 +352,21 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			str.append(xmlLib.convertXMLtoTag("MREJV",""+M.basePhyStats().rejuv()));
 			str.append(((E.isGeneric()?"":xmlLib.convertXMLtoTag("MTEXT",""+M.text()))));
 		}
+		if(E instanceof PhysicalAgent)
+		{
+			final PhysicalAgent pA = (PhysicalAgent)E;
+			str.append(getGenScriptsXML(pA,false));
+			if(pA.tags().hasMoreElements())
+			{
+				str.append("<TAGS>");
+				for(final Enumeration<String> e=pA.tags(); e.hasMoreElements();)
+				{
+					final String tag = e.nextElement();
+					str.append(CMLib.xml().convertXMLtoTag("TAG", tag));
+				}
+				str.append("</TAGS>");
+			}
+		}
 		return str.toString();
 	}
 
@@ -365,6 +398,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if((SE!=null)&&(SE.isSavable()))
 			{
 				scriptstr.append("<SCRPT>");
+				scriptstr.append(CMLib.xml().convertXMLtoTag("ENG",""+SE.ID()));
 				scriptstr.append(CMLib.xml().convertXMLtoTag("SCRIPT",CMLib.xml().parseOutAngleBrackets(SE.getScript())));
 				scriptstr.append(CMLib.xml().convertXMLtoTag("SQN",""+SE.defaultQuestName()));
 				scriptstr.append(CMLib.xml().convertXMLtoTag("SSCOP",SE.getVarScope()));
@@ -412,6 +446,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected String getPlayerExtraInventory(final MOB M)
 	{
+		if((M==null)||(M.playerStats()==null))
+			return "";
 		final StringBuilder itemstr=new StringBuilder("");
 		final ItemCollection coll=M.playerStats().getExtItems();
 		final List<Item> finalCollection=new LinkedList<Item>();
@@ -445,7 +481,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				CMLib.catalog().updateCatalogIntegrity(thisItem);
 				final Item cont=thisItem.ultimateContainer(null);
 				final String roomID=((cont.owner()==null)&&(thisItem instanceof SpaceObject)&&(CMLib.space().isObjectInSpace((SpaceObject)thisItem)))?
-						("SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates())):CMLib.map().getExtendedRoomID((Room)cont.owner());
+						("SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates().toLongs()))
+							:CMLib.map().getExtendedRoomID((Room)cont.owner());
 				itemstr.append("<ITEM>");
 				itemstr.append(CMLib.xml().convertXMLtoTag("ICLASS",CMClass.classID(thisItem)));
 				itemstr.append((thisItem instanceof Container)
@@ -462,7 +499,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	protected void setPlayerExtraInventory(final MOB M, final List<XMLTag> buf)
 	{
 		final ItemCollection coll=M.playerStats().getExtItems();
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"EXTRAINV");
+		final List<XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"EXTRAINV");
 		if(V==null)
 		{
 			Log.errOut("CoffeeMaker","Error parsing 'EXTRAINV' of "+identifier(M,null)+".  Load aborted");
@@ -486,7 +523,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				Log.errOut("CoffeeMaker","Unknown item "+iblk.getValFromPieces("ICLASS")+" on "+identifier(M,null)+", skipping.");
 				continue;
 			}
-			final List<XMLLibrary.XMLTag> idat=iblk.getContentsFromPieces("IDATA");
+			final List<XMLTag> idat=iblk.getContentsFromPieces("IDATA");
 			if(idat==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'ITEM DATA' of "+identifier(M,null)+".  Load aborted");
@@ -495,7 +532,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			final String ILOC=CMLib.xml().getValFromPieces(idat,"ILOC");
 			coll.addItem(newOne);
 
-			final XMLLibrary.XMLTag irm=iblk.getPieceFromPieces("IROOM");
+			final XMLTag irm=iblk.getPieceFromPieces("IROOM");
 			if(irm ==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'ITEM IROOM' of "+identifier(M,null)+".  Load aborted");
@@ -504,7 +541,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			final String roomID=irm.parms().get("ID");
 			final long expirationDate=CMath.s_long(irm.parms().get("EXPIRE"));
 			if(roomID.startsWith("SPACE.") && (newOne instanceof SpaceObject))
-				CMLib.space().addObjectToSpace((SpaceObject)newOne,CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true)));
+			{
+				CMLib.space().addObjectToSpace((SpaceObject)newOne,
+						new Coord3D(CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true))));
+			}
 			else
 			{
 				final Room itemR=CMLib.map().getRoom(roomID);
@@ -591,7 +631,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if(E instanceof SpaceShip)
 			{
 				text.append(xmlLib.convertXMLtoTag("SSOML",((SpaceShip)item).getOMLCoeff()+""));
-				text.append(xmlLib.convertXMLtoTag("SSFACE", CMParms.toListString(((SpaceShip)item).facing())));
+				text.append(xmlLib.convertXMLtoTag("SSFACE", CMParms.toListString(((SpaceShip)item).facing().toDoubles())));
 			}
 		}
 
@@ -631,8 +671,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		if(E instanceof ShipEngine)
 		{
 			text.append(xmlLib.convertXMLtoTag("SSTHRUST",""+((ShipEngine)E).getMaxThrust()));
-			text.append(xmlLib.convertXMLtoTag("SSIMPL",""+((ShipEngine)E).getSpecificImpulse()));
-			text.append(xmlLib.convertXMLtoTag("SSFEFF",""+((ShipEngine)E).getFuelEfficiency()));
+			text.append(xmlLib.convertXMLtoTag("SSFEFF",""+((ShipEngine)E).getSpecificImpulse()));
 			text.append(xmlLib.convertXMLtoTag("SSNTHRUST",""+((ShipEngine)E).getMinThrust()));
 			text.append(xmlLib.convertXMLtoTag("SSCONST",""+((ShipEngine)E).isReactionEngine()));
 			text.append(xmlLib.convertXMLtoTag("SSAPORTS",CMParms.toListString(((ShipEngine)E).getAvailPorts())));
@@ -861,6 +900,13 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				text.append(xmlLib.convertXMLtoTag("MAXADAYS",""+((Auctioneer)E).maxTimedAuctionDays()));
 				text.append(xmlLib.convertXMLtoTag("MINADAYS",""+((Auctioneer)E).minTimedAuctionDays()));
 			}
+			if(E instanceof CraftBroker)
+			{
+				text.append(xmlLib.convertXMLtoTag("BROCHAIN",""+((CraftBroker)E).brokerChain()));
+				text.append(xmlLib.convertXMLtoTag("MAXCDAYS",""+((CraftBroker)E).maxTimedListingDays()));
+				text.append(xmlLib.convertXMLtoTag("MAXLISTINGS",""+((CraftBroker)E).maxListings()));
+				text.append(xmlLib.convertXMLtoTag("COMMPCT",""+((CraftBroker)E).commissionPct()));
+			}
 			if(E instanceof Deity)
 			{
 				text.append(xmlLib.convertXMLtoTag("CLEREQ",((Deity)E).getClericRequirements()));
@@ -925,8 +971,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					itemstr.append("<SHITEM>");
 					itemstr.append(xmlLib.convertXMLtoTag("SICLASS",CMClass.classID(E2)));
 					itemstr.append(xmlLib.convertXMLtoTag("SITYPE",CMClass.getType(E2).toString()));
-					itemstr.append(xmlLib.convertXMLtoTag("SISTOCK",shop.numberInStock(E2)));
-					itemstr.append(xmlLib.convertXMLtoTag("SIPRICE",shop.stockPrice(E2)));
+					itemstr.append(xmlLib.convertXMLtoTag("SISTOCK",shop.numberInStock(null, E2)));
+					itemstr.append(xmlLib.convertXMLtoTag("SIPRICE",shop.stockPriceCode(E2)));
 					itemstr.append(xmlLib.convertXMLtoTag("SIDATA",getEnvironmentalMiscTextXML(E2,true)));
 					itemstr.append("</SHITEM>");
 				}
@@ -965,7 +1011,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		return msg;
 	}
 
-	protected String unpackErr(final String where, final String msg, final List<XMLLibrary.XMLTag> list)
+	protected String unpackErr(final String where, final String msg, final List<XMLTag> list)
 	{
 		if(list == null)
 			return unpackErr(where, msg);
@@ -977,10 +1023,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected Exit unpackExitFromXML(final String buf)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf);
 		if(xml==null)
 			return null;
-		final List<XMLLibrary.XMLTag> xxV=CMLib.xml().getContentsFromPieces(xml, "XEXIT");
+		final List<XMLTag> xxV=CMLib.xml().getContentsFromPieces(xml, "XEXIT");
 		if(xxV==null)
 			return null;
 		Exit exit=null;
@@ -999,10 +1045,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String unpackRoomFromXML(final String buf, final boolean andContent)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf);
 		if(xml==null)
 			return unpackErr("Room","null 'xml'");
-		final List<XMLLibrary.XMLTag> roomData=CMLib.xml().getContentsFromPieces(xml,"AROOM");
+		final List<XMLTag> roomData=CMLib.xml().getContentsFromPieces(xml,"AROOM");
 		if(roomData==null)
 			return unpackErr("Room","null 'roomData'",xml);
 		return unpackRoomFromXML(roomData, andContent);
@@ -1010,16 +1056,16 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected String unpackRoomFromXML(final List<XMLTag> xml, final boolean andContent)
 	{
-		return unpackRoomFromXML(null, xml, andContent, true);
+		return unpackRoomFromXML(null, xml, andContent, true, false);
 	}
 
 	protected Room unpackRoomObjectFromXML(final String buf, final boolean andContent)
 	{
 		final XMLLibrary xmlLib = CMLib.xml();
-		final List<XMLLibrary.XMLTag> xml=xmlLib.parseAllXML(buf);
+		final List<XMLTag> xml=xmlLib.parseAllXML(buf);
 		if(xml==null)
 			return null;
-		final List<XMLLibrary.XMLTag> roomData=xmlLib.getContentsFromPieces(xml,"AROOM");
+		final List<XMLTag> roomData=xmlLib.getContentsFromPieces(xml,"AROOM");
 		if(roomData==null)
 			return null;
 		final String roomClass=xmlLib.getValFromPieces(roomData,"RCLAS");
@@ -1047,13 +1093,13 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		final XMLLibrary xmlLib = CMLib.xml();
 		final Map<String,Physical> identTable=new Hashtable<String,Physical>();
 
-		final List<XMLLibrary.XMLTag> cV=xmlLib.getContentsFromPieces(xml,"ROOMCONTENT");
+		final List<XMLTag> cV=xmlLib.getContentsFromPieces(xml,"ROOMCONTENT");
 		if(cV==null)
 			return unpackErr("Room","null 'ROOMCONTENT' in room "+newRoom.roomID(),xml);
 		if(cV.size()>0)
 		{
 			final Map<MOB,String> mobRideTable=new Hashtable<MOB,String>();
-			final List<XMLLibrary.XMLTag> mV=xmlLib.getContentsFromPieces(cV,"ROOMMOBS");
+			final List<XMLTag> mV=xmlLib.getContentsFromPieces(cV,"ROOMMOBS");
 			if(mV!=null)
 			{
 				for(int m=0;m<mV.size();m++)
@@ -1089,7 +1135,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			}
 
 			final Map<Item,String> itemLocTable=new Hashtable<Item,String>();
-			final List<XMLLibrary.XMLTag> iV=xmlLib.getContentsFromPieces(cV,"ROOMITEMS");
+			final List<XMLTag> iV=xmlLib.getContentsFromPieces(cV,"ROOMITEMS");
 			if(iV!=null)
 			{
 				for(int i=0;i<iV.size();i++)
@@ -1157,8 +1203,61 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		return "";
 	}
 
+	private Room getLinkableRoom(final Area forceArea, final String roomID, final boolean avoidForceLoad)
+	{
+		if((roomID == null)||(roomID.length()==0))
+			return null;
+		Room linkRoom=null;
+		if(forceArea!=null)
+		{
+			if(avoidForceLoad)
+			{
+				if(forceArea.getProperRoomnumbers().contains(roomID))
+				{
+					if(forceArea.isRoomCached(roomID))
+						linkRoom=forceArea.getRoom(roomID);
+					else
+					{
+						linkRoom=CMClass.getLocale("ThinRoom");
+						linkRoom.setRoomID(roomID);
+						linkRoom.setArea(forceArea);
+					}
+				}
+			}
+			else
+				linkRoom=forceArea.getRoom(roomID);
+		}
+		if(linkRoom==null)
+		{
+			if(avoidForceLoad)
+			{
+				int x = roomID.indexOf('#');
+				if(x<0)
+					linkRoom=CMLib.map().getRoom(roomID);
+				else
+				{
+					final Area A = CMLib.map().getArea(roomID.substring(0,x));
+					if(A != null)
+					{
+						if(A.isRoomCached(roomID))
+							linkRoom=CMLib.map().getRoom(roomID);
+						else
+						{
+							linkRoom=CMClass.getLocale("ThinRoom");
+							linkRoom.setRoomID(roomID);
+							linkRoom.setArea(A);
+						}
+					}
+				}
+			}
+			else
+				linkRoom=CMLib.map().getRoom(roomID);
+		}
+		return linkRoom;
+	}
+	
 	@Override
-	public String unpackRoomFromXML(final Area forceArea, final List<XMLTag> xml, final boolean andContent, final boolean andSave)
+	public String unpackRoomFromXML(final Area forceArea, final List<XMLTag> xml, final boolean andContent, final boolean andSave, boolean avoidForceLoad)
 	{
 		final XMLLibrary xmlLib=CMLib.xml();
 		Area myArea;
@@ -1192,7 +1291,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		newRoom.setMiscText(xmlLib.restoreAngleBrackets(xmlLib.getValFromPieces(xml,"RTEXT")));
 
 		// now EXITS!
-		final List<XMLLibrary.XMLTag> xV=xmlLib.getContentsFromPieces(xml,"ROOMEXITS");
+		final List<XMLTag> xV=xmlLib.getContentsFromPieces(xml,"ROOMEXITS");
 		if(xV==null)
 			return unpackErr("Room","null 'ROOMEXITS' in room "+newRoom.roomID(),xml);
 		for(int x=0;x<xV.size();x++)
@@ -1227,12 +1326,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 						CE.out=(codeddir&256)==256;
 						CE.dir=codeddir&255;
 						((GridLocale)newRoom).addOuterExit(CE);
-						Room linkRoom=null;
-						if(forceArea!=null)
-							linkRoom=forceArea.getRoom(doorID);
-						if(linkRoom==null)
-							linkRoom=CMLib.map().getRoom(doorID);
-						if((!CE.out)&&(linkRoom!=null)&&(!(linkRoom instanceof GridLocale)))
+						Room linkRoom=getLinkableRoom(forceArea, doorID, avoidForceLoad);
+						if((!CE.out)
+						&&(linkRoom!=null)
+						&&(!(linkRoom instanceof GridLocale)))
 						{
 							linkRoom.rawDoors()[CE.dir]=newRoom;
 							linkRoom.setRawExit(CE.dir,CMClass.getExit("Open"));
@@ -1246,7 +1343,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			}
 			else
 			{
-				final List<XMLLibrary.XMLTag> xxV=xblk.getContentsFromPieces("XEXIT");
+				final List<XMLTag> xxV=xblk.getContentsFromPieces("XEXIT");
 				if(xxV==null)
 					return unpackErr("Room","null 'XEXIT' in room "+newRoom.roomID(),xblk.contents());
 				Exit exit=null;
@@ -1265,11 +1362,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				exit.recoverPhyStats();
 				if(doorID.length()>0)
 				{
-					Room linkRoom=null;
-					if(forceArea!=null)
-						linkRoom=forceArea.getRoom(doorID);
-					if(linkRoom==null)
-						linkRoom=CMLib.map().getRoom(doorID);
+					Room linkRoom=getLinkableRoom(forceArea, doorID, avoidForceLoad);
 					if(linkRoom!=null)
 						newRoom.rawDoors()[dir]=linkRoom;
 					else
@@ -1360,15 +1453,15 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
-	public String fillAreaAndCustomVectorFromXML(final String buf, final List<XMLTag> area, final List<CMObject> custom, final Map<String,String> externalFiles)
+	public String fillAreaAndCustomObjectsFromXML(final String buf, final List<XMLTag> area, final List<CMObject> custom, final Map<String,String> externalFiles)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf);
 		if(xml==null)
 			return unpackErr("Fill","null 'xml'");
 		final String error=fillCustomVectorFromXML(xml,custom,externalFiles);
 		if(error.length()>0)
 			return error;
-		final List<XMLLibrary.XMLTag> areaData=CMLib.xml().getContentsFromPieces(xml,"AREA");
+		final List<XMLTag> areaData=CMLib.xml().getContentsFromPieces(xml,"AREA");
 		if(areaData==null)
 			return unpackErr("Fill","null 'AREA'",xml);
 		for(int a=0;a<areaData.size();a++)
@@ -1377,9 +1470,9 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
-	public String fillCustomVectorFromXML(final String xml, final List<CMObject> custom, final Map<String,String> externalFiles)
+	public String fillCustomObjectsFromXML(final String xml, final List<CMObject> custom, final Map<String,String> externalFiles)
 	{
-		final List<XMLLibrary.XMLTag> xmlv=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> xmlv=CMLib.xml().parseAllXML(xml);
 		if(xmlv==null)
 			return unpackErr("Custom","null 'xmlv'",xmlv);
 		return fillCustomVectorFromXML(xmlv,custom,externalFiles);
@@ -1387,7 +1480,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected String fillCustomVectorFromXML(final List<XMLTag> xml, final List<CMObject> custom, final Map<String,String> externalFiles)
 	{
-		List<XMLLibrary.XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"CUSTOM");
+		List<XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"CUSTOM");
 		if((aV!=null)&&(custom!=null))
 		{
 			for(int r=0;r<aV.size();r++)
@@ -1445,7 +1538,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					final Manufacturer M=(Manufacturer)CMClass.getCommon("DefaultManufacturer");
 					if(M!=null)
 					{
-						M.setXml(ablk.value());
+						M.setXML(ablk.value());
 						if(CMLib.tech().getManufacturer(M.name())==null)
 							custom.add(M);
 					}
@@ -1477,11 +1570,11 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String fillAreasVectorFromXML(final String buf, final List<List<XMLTag>> areas, final List<CMObject> custom, final Map<String,String> externalFiles)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf);
 		if(xml==null)
 			return unpackErr("Areas","null 'xml'");
 		fillCustomVectorFromXML(xml,custom,externalFiles);
-		final List<XMLLibrary.XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"AREAS");
+		final List<XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"AREAS");
 		if(aV==null)
 			return unpackErr("Areas","null 'AREAS'",xml);
 		for(int r=0;r<aV.size();r++)
@@ -1610,7 +1703,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			CMLib.database().DBUpdateArea(newArea.Name(),newArea);
 		if(andRooms)
 		{
-			final List<XMLLibrary.XMLTag> rV=xmlLib.getContentsFromPieces(aV,"AROOMS");
+			final List<XMLTag> rV=xmlLib.getContentsFromPieces(aV,"AROOMS");
 			if(rV==null)
 				return unpackErr("Area","null 'AROOMS'",aV);
 			for(int r=0;r<rV.size();r++)
@@ -1623,7 +1716,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				if(savable)
 					err=unpackRoomFromXML(ablk.contents(),true);
 				else
-					err=unpackRoomFromXML(newArea, ablk.contents(), true, false);
+					err=unpackRoomFromXML(newArea, ablk.contents(), true, false, false);
 				if(err.length()>0)
 					return err;
 			}
@@ -1633,10 +1726,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected String unpackAreaFromXML(final String buf, final Session S, final String overrideAreaType, final boolean andRooms)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(buf);
 		if(xml==null)
 			return unpackErr("Area","null 'xml'");
-		final List<XMLLibrary.XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"AREA");
+		final List<XMLTag> aV=CMLib.xml().getContentsFromPieces(xml,"AREA");
 		if(aV==null)
 			return unpackErr("Area","null 'aV'",xml);
 		return unpackAreaFromXML(aV,S,overrideAreaType,andRooms, true);
@@ -1646,7 +1739,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	public Area unpackAreaObjectFromXML(final String xml) throws CMException
 	{
 		final XMLLibrary xmlLib = CMLib.xml();
-		List<XMLLibrary.XMLTag> aV=xmlLib.parseAllXML(xml);
+		List<XMLTag> aV=xmlLib.parseAllXML(xml);
 		if(aV==null)
 			throw new CMException(unpackErr("Area","null 'xml'"));
 		aV=xmlLib.getContentsFromPieces(aV,"AREA");
@@ -1660,13 +1753,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		if(newArea==null)
 			throw new CMException(unpackErr("Area","No class: "+areaClass));
 		newArea.setName(areaName);
-
 		newArea.setDescription(CMLib.coffeeFilter().safetyInFilter(xmlLib.getValFromPieces(aV,"ADESC")));
 		newArea.setClimateType(xmlLib.getIntFromPieces(aV,"ACLIM"));
 		newArea.setTheme(xmlLib.getIntFromPieces(aV,"ATECH"));
 		newArea.setSubOpList(xmlLib.getValFromPieces(aV,"ASUBS"));
 		newArea.setMiscText(xmlLib.restoreAngleBrackets(xmlLib.getValFromPieces(aV,"ADATA")));
-		final List<XMLLibrary.XMLTag> rV=xmlLib.getContentsFromPieces(aV,"AROOMS");
+		final List<XMLTag> rV=xmlLib.getContentsFromPieces(aV,"AROOMS");
 		if(rV==null)
 			throw new CMException(unpackErr("Area","null 'AROOMS'",aV));
 		for(int r=0;r<rV.size();r++)
@@ -1675,7 +1767,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if((!ablk.tag().equalsIgnoreCase("AROOM"))||(ablk.contents()==null))
 				throw new CMException(unpackErr("Area","??"+ablk.tag()));
 			//if(S!=null) S.rawPrint(".");
-			final String err=unpackRoomFromXML(newArea, ablk.contents(),true,false);
+			final String err=unpackRoomFromXML(newArea, ablk.contents(),true,false, false);
 			if(err.length()>0)
 				throw new CMException(err);
 		}
@@ -2121,7 +2213,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public Item unpackItemFromXML(final String xmlBuffer)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		if((xml==null)||(xml.size()==0))
 			return null;
 		final XMLTag iblk=xml.get(0);
@@ -2146,7 +2238,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	{
 		if(xml==null)
 			return unpackErr("Items","null 'xml'");
-		final List<XMLLibrary.XMLTag> iV=CMLib.xml().getContentsFromPieces(xml,"ITEMS");
+		final List<XMLTag> iV=CMLib.xml().getContentsFromPieces(xml,"ITEMS");
 		if(iV==null)
 			return unpackErr("Items","null 'ITEMS' <ITEMS>",xml);
 		for(int i=0;i<iV.size();i++)
@@ -2179,7 +2271,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	{
 		if(xml==null)
 			return unpackErr("MOBs","null 'xml'");
-		final List<XMLLibrary.XMLTag> mV=CMLib.xml().getContentsFromPieces(xml,"MOBS");
+		final List<XMLTag> mV=CMLib.xml().getContentsFromPieces(xml,"MOBS");
 		if(mV==null)
 			return unpackErr("MOBs","null 'MOBS'",xml);
 		for(int m=0;m<mV.size();m++)
@@ -2208,7 +2300,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String addItemsFromXML(final String xmlBuffer, final List<Item> addHere, final Session S)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		return addItemsFromXML(xml, addHere, S);
 	}
 
@@ -2309,7 +2401,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public MOB unpackMobFromXML(final String xmlBuffer)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		if((xml==null)||(xml.size()==0))
 			return null;
 		final XMLTag mblk=xml.get(0);
@@ -2334,7 +2426,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String addMOBsFromXML(final String xmlBuffer, final List<MOB> addHere, final Session S)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		return addMOBsFromXML(xml, addHere, S);
 	}
 
@@ -2400,7 +2492,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		return getRoomXML(room, custom, files, andContent, true, false);
 	}
 
-	protected String getRoomXML(final Room room, final Set<CMObject> custom, final Set<String> files, final boolean andContent, final boolean andIsInDB, final boolean skipDoors)
+	@Override
+	public String getRoomXML(final Room room, final Set<CMObject> custom, final Set<String> files, final boolean andContent, final boolean andIsInDB, final boolean skipDoors)
 	{
 		if(room==null)
 			return "";
@@ -2645,7 +2738,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public void unpackEnvironmentalMiscTextXML(final Environmental E, final String buf, final boolean fromTop)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(buf);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(buf);
 		if(V==null)
 			Log.errOut("CoffeeMaker","setPropertiesStr: null 'V': "+((E==null)?"":E.Name()));
 		else
@@ -2683,13 +2776,13 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if(E instanceof SpaceObject)
 			{
 				((SpaceObject)E).setRadius(CMLib.xml().getLongFromPieces(V,"SSRADIUS"));
-				final long[] coords=CMParms.toLongArray(CMParms.parseCommas(CMLib.xml().getValFromPieces(V,"SSCOORDS"), true));
-				if((coords!=null)&&(coords.length==3))
+				final Coord3D coords=new Coord3D(CMParms.toLongArray(CMParms.parseCommas(CMLib.xml().getValFromPieces(V,"SSCOORDS"), true)));
+				if((coords!=null)&&(coords.length()==3))
 					((SpaceObject)E).setCoords(coords);
 				((SpaceObject)E).setSpeed(CMLib.xml().getDoubleFromPieces(V,"SSSPEED"));
 				final double[] dir=CMParms.toDoubleArray(CMParms.parseCommas(CMLib.xml().getValFromPieces(V,"SSDIR"), true));
 				if((dir!=null)&&(dir.length==2))
-					((SpaceObject)E).setDirection(dir);
+					((SpaceObject)E).setDirection(new Dir3D(dir));
 			}
 		}
 		if(E instanceof Physical)
@@ -2712,9 +2805,18 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			{
 				((GridLocale)E).setXGridSize(CMLib.xml().getIntFromPieces(V,"XGRID"));
 				((GridLocale)E).setYGridSize(CMLib.xml().getIntFromPieces(V,"YGRID"));
+				if(E instanceof AutoGenArea)
+				{
+					((AutoGenArea)E).setGeneratorXmlPath(CMLib.xml().restoreAngleBrackets(CMLib.xml().getValFromPieces(V,"AGXMLPATH")));
+					((AutoGenArea)E).setAutoGenVariables(CMLib.xml().restoreAngleBrackets(CMLib.xml().getValFromPieces(V,"AGAUTOVAR")));
+				}
 			}
 			if(E instanceof LocationRoom)
-				((LocationRoom)E).setDirectionFromCore(CMParms.toDoubleArray(CMParms.parseCommas(CMLib.xml().getValFromPieces(V,"COREDIR"),true)));
+			{
+				final double[] oldDir = CMParms.toDoubleArray(CMParms.parseCommas(CMLib.xml().getValFromPieces(V,"COREDIR"),true));
+				if(oldDir.length==2)
+					((LocationRoom)E).setDirectionFromCore(new Dir3D(oldDir));
+			}
 			((Room)E).setClimateType(CMLib.xml().getIntFromPieces(V,"RCLIM",((Room)E).getClimateTypeCode()));
 			((Room)E).setAtmosphere(CMLib.xml().getIntFromPieces(V,"RATMO",((Room)E).getAtmosphereCode()));
 		}
@@ -2723,10 +2825,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		{
 			((Area)E).setArchivePath(CMLib.xml().getValFromPieces(V,"ARCHP"));
 			if(E instanceof Boardable)
-				((Area)E).setDisplayText(CMLib.xml().getValFromPieces(V,"DISP"));
+				E.setDisplayText(CMLib.xml().getValFromPieces(V,"DISP"));
 			((Area)E).setAuthorID(CMLib.xml().getValFromPieces(V,"AUTHOR"));
 			((Area)E).setAtmosphere(CMLib.xml().getIntFromPieces(V,"AATMO",((Area)E).getAtmosphereCode()));
-			final List<XMLLibrary.XMLTag> VP=CMLib.xml().getContentsFromPieces(V,"PARENTS");
+			final List<XMLTag> VP=CMLib.xml().getContentsFromPieces(V,"PARENTS");
 			if(VP!=null)
 			{
 				for(int i=0;i<VP.size();i++)
@@ -2751,7 +2853,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					}
 				}
 			}
-			final List<XMLLibrary.XMLTag> VC=CMLib.xml().getContentsFromPieces(V,"CHILDREN");
+			final List<XMLTag> VC=CMLib.xml().getContentsFromPieces(V,"CHILDREN");
 			if(VC!=null)
 			{
 				for(int i=0;i<VC.size();i++)
@@ -2818,11 +2920,23 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if(!M.isGeneric())
 				M.setMiscText(CMLib.xml().getValFromPieces(V,"MTEXT"));
 		}
+		if(E instanceof PhysicalAgent)
+		{
+			final PhysicalAgent pA = (PhysicalAgent)E;
+			final XMLTag tag = CMLib.xml().getPieceFromPieces(V, "TAGS");
+			if(tag != null)
+			{
+				for (final Enumeration<String> e = pA.tags(); e.hasMoreElements();)
+					pA.delTag(e.nextElement());
+				for (final XMLTag tagTag : tag.contents())
+					pA.addTag(tagTag.value());
+			}
+		}
 	}
 
-	protected void setGenMobAbilities(final MOB M, final List<XMLLibrary.XMLTag> buf)
+	protected void setGenMobAbilities(final MOB M, final List<XMLTag> buf)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"ABLTYS");
+		final List<XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"ABLTYS");
 		if(V==null)
 		{
 			Log.errOut("CoffeeMaker","Error parsing 'ABLTYS' of "+identifier(M,null)+".  Load aborted");
@@ -2846,7 +2960,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					Log.errOut("CoffeeMaker","Unknown ability "+ablk.getValFromPieces("ACLASS")+" on "+identifier(M,null)+", skipping.");
 				continue;
 			}
-			final List<XMLLibrary.XMLTag> adat=ablk.getContentsFromPieces("ADATA");
+			final List<XMLTag> adat=ablk.getContentsFromPieces("ADATA");
 			if(adat==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'ABLTY DATA' of "+identifier(M,null)+".  Load aborted");
@@ -2876,7 +2990,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public void unpackGenScriptsXML(final PhysicalAgent E, final List<XMLTag> buf, final boolean restoreVars)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"SCRPTS");
+		final List<XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"SCRPTS");
 		if(V==null)
 			return;
 
@@ -2888,7 +3002,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				Log.errOut("CoffeeMaker","Error parsing 'SCRPT' of "+identifier(E,null)+".  Load aborted");
 				return;
 			}
-			final ScriptingEngine S=(ScriptingEngine)CMClass.getCommon("DefaultScriptingEngine");
+			String eng = sblk.getValFromPieces("ENG");
+			if((eng==null)||(eng.length()==0))
+				eng = "DefaultScriptingEngine";
+			final ScriptingEngine S=(ScriptingEngine)CMClass.getCommon(eng);
 			S.setSavable(true);
 			final String script=sblk.getValFromPieces("SCRIPT");
 			if(script==null)
@@ -2917,7 +3034,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected void setGenMobInventory(final MOB M, final List<XMLTag> buf)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"INVEN");
+		final List<XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"INVEN");
 		boolean variableEq=false;
 		if(V==null)
 		{
@@ -2942,7 +3059,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				Log.errOut("CoffeeMaker","Unknown item "+iblk.getValFromPieces("ICLASS")+" on "+identifier(M,null)+", skipping.");
 				continue;
 			}
-			final List<XMLLibrary.XMLTag> idat=iblk.getContentsFromPieces("IDATA");
+			final List<XMLTag> idat=iblk.getContentsFromPieces("IDATA");
 			if(idat==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'ITEM DATA' of "+identifier(M,null)+".  Load aborted");
@@ -3005,7 +3122,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		}
 		final CoffeeShop shop=(shopKeep instanceof Librarian)?((Librarian)shopKeep).getBaseLibrary():shopKeep.getShop();
 		shop.emptyAllShelves();
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"STORE");
+		final List<XMLTag> V=CMLib.xml().getContentsFromPieces(buf,"STORE");
 		if(V==null)
 		{
 			Log.errOut("CoffeeMaker","Error parsing 'STORE' of "+identifier(shopKeep,null)+".  Load aborted");
@@ -3030,7 +3147,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			if((prc!=null)&&(prc.length()>0))
 				stockPrice=CMath.s_int(prc);
 			Environmental newOne=null;
-			final List<XMLLibrary.XMLTag> idat=iblk.getContentsFromPieces("SIDATA");
+			final List<XMLTag> idat=iblk.getContentsFromPieces("SIDATA");
 			if(type!=null)
 				newOne=(Environmental)CMClass.getByType(itemi, type);
 			if((newOne==null)&&((iblk.value().indexOf("<ABLTY>")>=0)||(iblk.value().indexOf("&lt;ABLTY&gt;")>=0)))
@@ -3179,34 +3296,34 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
-	public boolean isAnyGenStat(final Physical P, String stat)
+	public boolean isAnyGenStat(final Modifiable M, String stat)
 	{
-		if(P.isStat(stat))
+		if(M.isStat(stat))
 			return true;
 		stat = getFinalStatName(stat);
-		if(P.basePhyStats().isStat(stat))
+		if((M instanceof Physical) && ((Physical)M).basePhyStats().isStat(stat))
 			return true;
-		if(P instanceof MOB)
+		if(M instanceof MOB)
 		{
-			if(((MOB)P).baseCharStats().isStat(stat))
+			if(((MOB)M).baseCharStats().isStat(stat))
 				return true;
-			if(((MOB)P).baseState().isStat(stat))
+			if(((MOB)M).baseState().isStat(stat))
 				return true;
-			if((((MOB)P).playerStats()!=null)
-			&&((MOB)P).playerStats().isStat(stat))
+			if((((MOB)M).playerStats()!=null)
+			&&((MOB)M).playerStats().isStat(stat))
 				return true;
-			if((((MOB)P).playerStats()!=null)
-			&&(((MOB)P).playerStats().getAccount()!=null)
-			&&(((MOB)P).playerStats().getAccount().isStat(stat)))
-				return true;
-			if(getGenMobCodeNum(stat)>=0)
+			if((((MOB)M).playerStats()!=null)
+			&&(((MOB)M).playerStats().getAccount()!=null)
+			&&(((MOB)M).playerStats().getAccount().isStat(stat)))
 				return true;
 			final GenMOBBonusFakeStats fakeStat = (GenMOBBonusFakeStats)CMath.s_valueOf(GenMOBBonusFakeStats.class, stat);
 			if(fakeStat != null)
 				return true;
+			if(getGenMobCodeNum(stat)>=0)
+				return true;
 		}
 		else
-		if(P instanceof Item)
+		if(M instanceof Item)
 		{
 			final GenItemBonusFakeStats fakeStat = (GenItemBonusFakeStats)CMath.s_valueOf(GenItemBonusFakeStats.class, stat);
 			if(fakeStat != null)
@@ -3215,7 +3332,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				return true;
 		}
 		else
-		if(P instanceof Area)
+		if(M instanceof Area)
 		{
 			final Area.Stats areaStat=(Area.Stats)CMath.s_valueOf(Area.Stats.class, stat);
 			if(areaStat != null)
@@ -3234,15 +3351,19 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
-	public String getAnyGenStat(final Physical P, String stat)
+	public String getAnyGenStat(final Modifiable M, String stat)
 	{
-		if(P.isStat(stat))
-			return P.getStat(stat);
+		if(M.isStat(stat))
+			return M.getStat(stat);
 		final boolean current=stat.startsWith("CURRENT ")||stat.startsWith("CURRENT_");
 		final boolean max=stat.startsWith("MAX ")||stat.startsWith("MAX_");
 		stat = getFinalStatName(stat);
-		if(P.basePhyStats().isStat(stat))
+		if((M instanceof Physical)
+		&& (((Physical)M).basePhyStats().isStat(stat)))
+		{
+			final Physical P = (Physical)M;
 			return (current)?P.phyStats().getStat(stat):P.basePhyStats().getStat(stat);
+		}
 		final GenPhysBonusFakeStats fakePhyStat = (GenPhysBonusFakeStats)CMath.s_valueOf(GenPhysBonusFakeStats.class, stat);
 		if(fakePhyStat!=null)
 		{
@@ -3250,11 +3371,11 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			switch(fakePhyStat)
 			{
 			case CURRENCY:
-				str.append(CMLib.beanCounter().getCurrency(P));
+				str.append(CMLib.beanCounter().getCurrency(M));
 				break;
 			case CURRENCY_NAME:
 			{
-				final String currency=CMLib.beanCounter().getCurrency(P);
+				final String currency=CMLib.beanCounter().getCurrency(M);
 				if((currency==null)||(currency.length()==0))
 					str.append(L("currency"));
 				else
@@ -3264,39 +3385,50 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			case OWNER:
 			{
 				final PrivateProperty pA;
-				if(P instanceof Area)
-					pA=CMLib.law().getPropertyRecord((Area)P);
+				if(M instanceof Area)
+					pA=CMLib.law().getPropertyRecord((Area)M);
 				else
-				if(P instanceof Item)
-					pA=CMLib.law().getPropertyRecord((Item)P);
+				if(M instanceof Item)
+					pA=CMLib.law().getPropertyRecord((Item)M);
 				else
-				if(P instanceof Room)
-					pA=CMLib.law().getPropertyRecord((Room)P);
+				if(M instanceof Room)
+					pA=CMLib.law().getPropertyRecord((Room)M);
 				else
 					pA=null;
 				if(pA!=null)
 					str.append(pA.getOwnerName());
 				break;
 			}
+			case UNSAVABLE:
+			{
+				if(M instanceof Contingent)
+					str.append(!((Contingent)M).isSavable());
+				break;
+			}
 			case DENOMINATION_NAME:
 			{
-				str.append(CMLib.beanCounter().getDenominationName(CMLib.beanCounter().getCurrency(P)));
+				str.append(CMLib.beanCounter().getDenominationName(CMLib.beanCounter().getCurrency(M)));
 				break;
 			}
 			case DISPOSITIONSTR:
 			{
-				final int disposition=(current)?P.phyStats().disposition():P.basePhyStats().disposition();
-				for(int i=0;i<PhyStats.IS_CODES.length;i++)
+				if(M instanceof Physical)
 				{
-					if(CMath.isSet(disposition,i))
-						str.append(PhyStats.IS_CODES[i]+" ");
+					final Physical P = (Physical)M;
+					final int disposition=(current)?P.phyStats().disposition():P.basePhyStats().disposition();
+					for(int i=0;i<PhyStats.IS_CODES.length;i++)
+					{
+						if(CMath.isSet(disposition,i))
+							str.append(PhyStats.IS_CODES[i]+" ");
+					}
 				}
 				break;
 			}
 			case SENSESSTR:
-				if(P instanceof MOB)
+				if(M instanceof MOB)
 				{
-					final int mask=(current)?P.phyStats().sensesMask():P.basePhyStats().sensesMask();
+					final MOB mobM = (MOB)M;
+					final int mask=(current)?mobM.phyStats().sensesMask():mobM.basePhyStats().sensesMask();
 					for(int i=0;i<PhyStats.CAN_SEE_CODES.length;i++)
 					{
 						if(CMath.isSet(mask,i))
@@ -3304,7 +3436,9 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					}
 				}
 				else
+				if(M instanceof Physical)
 				{
+					final Physical P = (Physical)M;
 					final int mask=(current)?P.phyStats().sensesMask():P.basePhyStats().sensesMask();
 					for(int i=0;i<PhyStats.SENSE_CODES.length;i++)
 					{
@@ -3319,95 +3453,121 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			return str.toString();
 		}
 
-		if(P instanceof MOB)
+		if(M instanceof MOB)
 		{
-			if(((MOB)P).baseCharStats().isStat(stat))
+			if(((MOB)M).baseCharStats().isStat(stat))
 			{
 				if(stat.equalsIgnoreCase("GENDER"))
-					return ""+(char)CMath.s_int(current?((MOB)P).charStats().getStat(stat):((MOB)P).baseCharStats().getStat(stat));
+					return ""+(char)CMath.s_int(current?((MOB)M).charStats().getStat(stat):((MOB)M).baseCharStats().getStat(stat));
 				else
-					return current?((MOB)P).charStats().getStat(stat):((MOB)P).baseCharStats().getStat(stat);
+					return current?((MOB)M).charStats().getStat(stat):((MOB)M).baseCharStats().getStat(stat);
 			}
-			if(((MOB)P).baseState().isStat(stat))
-				return current?((MOB)P).curState().getStat(stat):max?((MOB)P).maxState().getStat(stat):((MOB)P).baseState().getStat(stat);
-			if((((MOB)P).playerStats()!=null)
-			&&(((MOB)P).playerStats().isStat(stat)))
-				return ((MOB)P).playerStats().getStat(stat);
-			if((((MOB)P).playerStats()!=null)
-			&&(((MOB)P).playerStats().getAccount() != null)
-			&&(((MOB)P).playerStats().getAccount().isStat(stat)))
-				return ((MOB)P).playerStats().getAccount().getStat(stat);
-			if(getGenMobCodeNum(stat)>=0)
-				return getGenMobStat((MOB)P, stat);
+			if(((MOB)M).baseState().isStat(stat))
+				return current?((MOB)M).curState().getStat(stat):max?((MOB)M).maxState().getStat(stat):((MOB)M).baseState().getStat(stat);
+			if((((MOB)M).playerStats()!=null)
+			&&(((MOB)M).playerStats().isStat(stat)))
+				return ((MOB)M).playerStats().getStat(stat);
+			if((((MOB)M).playerStats()!=null)
+			&&(((MOB)M).playerStats().getAccount() != null)
+			&&(((MOB)M).playerStats().getAccount().isStat(stat)))
+				return ((MOB)M).playerStats().getAccount().getStat(stat);
 			final GenMOBBonusFakeStats fakeStat = (GenMOBBonusFakeStats)CMath.s_valueOf(GenMOBBonusFakeStats.class, stat);
-			if(fakeStat != null)
+			if(fakeStat == null)
+			{
+				if(getGenMobCodeNum(stat)>=0)
+					return getGenMobStat((MOB)M, stat);
+			}
+			else
 			{
 				switch(fakeStat)
 				{
+				case AGENAME:
+					return current?((MOB)M).charStats().ageName():((MOB)M).baseCharStats().ageName();
+				case GENDERNAME:
+					return current?((MOB)M).charStats().genderName():((MOB)M).baseCharStats().genderName();
+				case AGEMINS:
+					return ""+((MOB)M).getAgeMinutes();
+				case AGEYEARS:
+					return ""+CMLib.flags().getAgeYears((MOB)M);
+				case AGECAT:
+					return ""+((MOB)M).charStats().ageCategory();
 				case QUESTPOINTS:
-					return ""+((MOB)P).getQuestPoint();
+					return ""+((MOB)M).getQuestPoint();
 				case FOLLOWERS:
-					return ""+((MOB)P).numFollowers();
+					return ""+((MOB)M).numFollowers();
 				case TRAINS:
-					return ""+((MOB)P).getTrains();
+					return ""+((MOB)M).getTrains();
 				case PRACTICES:
-					return ""+((MOB)P).getPractices();
+					return ""+((MOB)M).getPractices();
 				case STINK:
-					if(((MOB)P).playerStats()!=null)
-						return CMath.toPct(((MOB)P).playerStats().getHygiene()/PlayerStats.HYGIENE_DELIMIT);
+					if(((MOB)M).playerStats()!=null)
+						return CMath.toPct(((MOB)M).playerStats().getHygiene()/PlayerStats.HYGIENE_DELIMIT);
 					break;
+				case IDLETICKS:
+				{
+					final Session sess = ((MOB)M).session();
+					return ""+((sess != null) ? sess.getIdleMillis()/CMProps.getTickMillis() : -1);
+				}
+				case PEACETICKS:
+				{
+					final MOB mob = (MOB)M;
+					return ""+(mob.getPeaceTime()/CMProps.getTickMillis());
+				}
 				case OBJATTRIB:
 					{
 						final StringBuilder attrib=new StringBuilder("");
-						final MOB M=(MOB)P;
-						if(M instanceof ShopKeeper)
+						final MOB mobM=(MOB)M;
+						if(mobM instanceof ShopKeeper)
 						{
-							if(M instanceof Banker)
+							if(mobM instanceof Banker)
 								attrib.append("\"SHOP\" \"BANK\" \"BANKER\" ");
 							else
-							if(M instanceof PostOffice)
+							if(mobM instanceof PostOffice)
 								attrib.append("\"SHOP\" \"POSTOFFICE\" ");
 							else
-							if(M instanceof Librarian)
+							if(mobM instanceof Librarian)
 								attrib.append("\"SHOP\" \"LIBRARIAN\" \"LIBRARY\" ");
 							else
 								attrib.append("\"SHOP\" \"STORE\" ");
 						}
 						else
-						if(CMLib.coffeeShops().getShopKeeper(M)!=null)
+						if(CMLib.coffeeShops().getShopKeeper(mobM)!=null)
 							attrib.append("\"SHOP\" \"STORE\" ");
-						if(CMLib.flags().isUndead(M))
+						if(CMLib.flags().isUndead(mobM))
 							attrib.append("\"UNDEAD\" ");
-						if(CMLib.flags().isAnimalIntelligence(M))
+						if(CMLib.flags().isAnAnimal(mobM))
 							attrib.append("\"ANIMAL\" ");
-						if(CMLib.flags().isAPlant(M))
+						else
+						if(CMLib.flags().isAnimalIntelligence(mobM))
+							attrib.append("\"CREATURE\" ");
+						if(CMLib.flags().isAPlant(mobM))
 							attrib.append("\"PLANT\" ");
-						if(CMLib.flags().isInsect(M))
+						if(CMLib.flags().isInsect(mobM))
 							attrib.append("\"INSECT\" ");
-						if(CMLib.flags().isOutsider(M))
+						if(CMLib.flags().isOutsider(mobM))
 							attrib.append("\"OUTSIDER\" ");
-						if(CMLib.flags().isVermin(M))
+						if(CMLib.flags().isVermin(mobM))
 							attrib.append("\"VERMIN\" ");
-						if(CMLib.flags().isFish(M))
+						if(CMLib.flags().isFish(mobM))
 							attrib.append("\"FISH\" ");
-						if(CMLib.flags().isGolem(M))
+						if(CMLib.flags().isGolem(mobM))
 							attrib.append("\"GOLEM\" ");
-						if(CMLib.flags().isMarine(M))
+						if(CMLib.flags().isMarine(mobM))
 							attrib.append("\"MARINE\" ");
-						if(CMLib.flags().isPossiblyAggressive(M))
+						if(CMLib.flags().isPossiblyAggressive(mobM))
 							attrib.append("\"AGGRESSIVE\" ");
 						return attrib.toString();
 					}
 				case CHARCLASS:
 					return ""+(current?
-							((MOB)P).charStats().getCurrentClass().name(((MOB)P).charStats().getCurrentClassLevel())
-							:((MOB)P).baseCharStats().getCurrentClass().name(((MOB)P).charStats().getCurrentClassLevel()));
+							((MOB)M).charStats().getCurrentClass().name(((MOB)M).charStats().getCurrentClassLevel())
+							:((MOB)M).baseCharStats().getCurrentClass().name(((MOB)M).charStats().getCurrentClassLevel()));
 				case ALIGNMENT:
 				{
 					final Faction F=CMLib.factions().getFaction(CMLib.factions().getAlignmentID());
 					if(F!=null)
 					{
-						final int faction = ((MOB)P).fetchFaction(F.factionID());
+						final int faction = ((MOB)M).fetchFaction(F.factionID());
 						if(faction == Integer.MAX_VALUE)
 							return "";
 						return ""+faction;
@@ -3415,19 +3575,19 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					break;
 				}
 				case BUDGETRESETDATE:
-					if(P instanceof ShopKeeper)
+					if(M instanceof ShopKeeper)
 					{
-						final ShopKeeper SK =(ShopKeeper)P;
+						final ShopKeeper SK =(ShopKeeper)M;
 						if(SK.isGeneric())
-							return P.getStat("BUDGETRESETDATE");
+							return M.getStat("BUDGETRESETDATE");
 					}
 					return "";
 				case INVENTORYRESETDATE:
-					if(P instanceof ShopKeeper)
+					if(M instanceof ShopKeeper)
 					{
-						final ShopKeeper SK =(ShopKeeper)P;
+						final ShopKeeper SK =(ShopKeeper)M;
 						if(SK.isGeneric())
-							return P.getStat("INVRESETDATE");
+							return M.getStat("INVRESETDATE");
 					}
 					return "";
 				case INCLINATION:
@@ -3435,7 +3595,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					final Faction F=CMLib.factions().getFaction(CMLib.factions().getInclinationID());
 					if(F!=null)
 					{
-						final int faction = ((MOB)P).fetchFaction(F.factionID());
+						final int faction = ((MOB)M).fetchFaction(F.factionID());
 						if(faction == Integer.MAX_VALUE)
 							return "";
 						return ""+faction;
@@ -3443,32 +3603,32 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					break;
 				}
 				case DEITY:
-					return ((MOB)P).baseCharStats().getWorshipCharID();
+					return ((MOB)M).baseCharStats().getWorshipCharID();
 				case MATTRIB:
 				{
 					String val="";
 					for(final MOB.Attrib A : MOB.Attrib.values())
 					{
-						if(((MOB)P).isAttributeSet(A))
+						if(((MOB)M).isAttributeSet(A))
 							val += " "+A.name();
 					}
 					return val.trim();
 				}
 				case CLAN:
 				{
-					Clan C = CMLib.clans().findRivalrousClan(((MOB)P));
+					Clan C = CMLib.clans().findRivalrousClan(((MOB)M));
 					if (C == null)
-						C = ((MOB)P).clans().iterator().hasNext() ? ((MOB)P).clans().iterator().next().first : null;
+						C = ((MOB)M).clans().iterator().hasNext() ? ((MOB)M).clans().iterator().next().first : null;
 					return (C != null) ? C.clanID() : "";
 				}
 				case CLANROLE:
 				{
-					Clan C = CMLib.clans().findRivalrousClan(((MOB)P));
+					Clan C = CMLib.clans().findRivalrousClan(((MOB)M));
 					if (C == null)
-						C = ((MOB)P).clans().iterator().hasNext() ? ((MOB)P).clans().iterator().next().first : null;
+						C = ((MOB)M).clans().iterator().hasNext() ? ((MOB)M).clans().iterator().next().first : null;
 					if (C != null)
 					{
-						final Pair<Clan, Integer> p = ((MOB)P).getClanRole(C.clanID());
+						final Pair<Clan, Integer> p = ((MOB)M).getClanRole(C.clanID());
 						return (p != null) ? p.second.toString() : "";
 					}
 					return "";
@@ -3477,16 +3637,16 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				{
 					final String alignID=CMLib.factions().getAlignmentID();
 					final String inclinID=CMLib.factions().getInclinationID();
-					for(final Enumeration<String> f= ((MOB)P).factions();f.hasMoreElements();)
+					for(final Enumeration<String> f= ((MOB)M).factions();f.hasMoreElements();)
 					{
 						final String factionID=f.nextElement();
 						if((!(factionID.equalsIgnoreCase(alignID)))
 						&&(!(factionID.equalsIgnoreCase(inclinID))))
 							return factionID;
 					}
-					if(((MOB)P).fetchFaction(alignID)!=Integer.MAX_VALUE)
+					if(((MOB)M).fetchFaction(alignID)!=Integer.MAX_VALUE)
 						return alignID;
-					if(((MOB)P).fetchFaction(inclinID)!=Integer.MAX_VALUE)
+					if(((MOB)M).fetchFaction(inclinID)!=Integer.MAX_VALUE)
 						return inclinID;
 					return "";
 				}
@@ -3494,24 +3654,92 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				{
 					final String alignID=CMLib.factions().getAlignmentID();
 					final String inclinID=CMLib.factions().getInclinationID();
-					for(final Enumeration<String> f= ((MOB)P).factions();f.hasMoreElements();)
+					for(final Enumeration<String> f= ((MOB)M).factions();f.hasMoreElements();)
 					{
 						final String factionID=f.nextElement();
 						if((!(factionID.equalsIgnoreCase(alignID)))
 						&&(!(factionID.equalsIgnoreCase(inclinID))))
-							return ""+((MOB)P).fetchFaction(factionID);
+							return ""+((MOB)M).fetchFaction(factionID);
 					}
-					if(((MOB)P).fetchFaction(alignID)!=Integer.MAX_VALUE)
-						return ""+((MOB)P).fetchFaction(alignID);
-					if(((MOB)P).fetchFaction(inclinID)!=Integer.MAX_VALUE)
-						return ""+((MOB)P).fetchFaction(inclinID);
+					if(((MOB)M).fetchFaction(alignID)!=Integer.MAX_VALUE)
+						return ""+((MOB)M).fetchFaction(alignID);
+					if(((MOB)M).fetchFaction(inclinID)!=Integer.MAX_VALUE)
+						return ""+((MOB)M).fetchFaction(inclinID);
 					return "";
 				}
+				case BIRTHDATE:
+				{
+					final MOB mob=(MOB)M;
+					if(mob.playerStats() != null)
+					{
+						final int bday=mob.playerStats().getBirthday()[PlayerStats.BIRTHDEX_DAY];
+						final int bmonth=mob.playerStats().getBirthday()[PlayerStats.BIRTHDEX_MONTH];
+						return bmonth+"-"+bday;
+					}
+					return "";
+				}
+
+				case MAXHUNGER:
+					return "" + ((MOB)M).maxState().maxHunger(((MOB)M).baseWeight());
+				case MAXTHIRST:
+					return "" + ((MOB)M).maxState().maxThirst(((MOB)M).baseWeight());
+				case SHOPGOODSLIST:
+				{
+					final StringBuilder str = new StringBuilder("");
+					if(M instanceof Environmental)
+					{
+						final ShopKeeper shop = CMLib.coffeeShops().getShopKeeper((MOB)M);
+						if(shop != null)
+						{
+							final ArrayList<String> names = new ArrayList<String>();
+							for(final Iterator<Environmental> e = shop.getShop().getStoreInventory();e.hasNext();)
+								names.add(e.next().name());
+							str.append(CMParms.toListString(names));
+						}
+					}
+					if(str.length()>0)
+						return str.toString();
+					else
+						return "nothing";
+				}
+				case ALIGNMENTDESC:
+				{
+					String ad = " ";
+					if(M instanceof MOB)
+					{
+						final MOB mob=((MOB)M);
+						if(CMLib.factions().isAlignmentLoaded(Faction.Align.CHAOTIC))
+						{
+							final int fact = mob.fetchFaction(CMLib.factions().getInclinationID());
+							if(fact < Integer.MAX_VALUE)
+							{
+								final Faction F = CMLib.factions().getFaction(CMLib.factions().getInclinationID());
+								if (F != null)
+									ad += F.fetchRangeName(fact)+" ";
+							}
+						}
+						if(CMLib.factions().isAlignmentLoaded(Faction.Align.EVIL))
+						{
+							final int fact = mob.fetchFaction(CMLib.factions().getAlignmentID());
+							if(fact < Integer.MAX_VALUE)
+							{
+								final Faction F = CMLib.factions().getFaction(CMLib.factions().getAlignmentID());
+								if (F != null)
+									ad += F.fetchRangeName(fact)+" ";
+							}
+						}
+					}
+					if(ad.trim().length()==0)
+						return "irrelevant";
+					return ad.trim();
+				}
+				case SPEED:
+					return ""+((MOB)M).phyStats().speed();
 				}
 			}
 		}
 		else
-		if(P instanceof Item)
+		if(M instanceof Item)
 		{
 			final GenItemBonusFakeStats fakeStat = (GenItemBonusFakeStats)CMath.s_valueOf(GenItemBonusFakeStats.class, stat);
 			if(fakeStat != null)
@@ -3519,24 +3747,24 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				switch(fakeStat)
 				{
 				case MATERIALNAME:
-					return RawMaterial.CODES.MAT_NAME(((Item)P).material());
+					return RawMaterial.CODES.MAT_NAME(((Item)M).material());
 				case RESOURCENAME:
-					return RawMaterial.CODES.NAME(((Item)P).material());
+					return RawMaterial.CODES.NAME(((Item)M).material());
 				case LIQUIDREMAINING:
-					if(P instanceof Drink)
-						return ""+((Drink)P).liquidRemaining();
+					if(M instanceof Drink)
+						return ""+((Drink)M).liquidRemaining();
 					break;
 				default:
 					break;
 				}
 			}
 			if(getGenItemCodeNum(stat)>=0)
-				return getGenItemStat((Item)P, stat);
+				return getGenItemStat((Item)M, stat);
 		}
 		else
-		if(P instanceof Area)
+		if(M instanceof Area)
 		{
-			final Area A=(Area)P;
+			final Area A=(Area)M;
 			final Area.Stats areaStat=(Area.Stats)CMath.s_valueOf(Area.Stats.class, stat);
 			if(areaStat != null)
 				return ""+A.getIStat(areaStat);
@@ -3568,20 +3796,20 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
-	public void setAnyGenStat(final Physical P, final String stat, final String value)
+	public void setAnyGenStat(final Modifiable M, final String stat, final String value)
 	{
-		setAnyGenStat(P,stat,value,false);
+		setAnyGenStat(M,stat,value,false);
 	}
 
 	@Override
-	public void setAnyGenStat(final Physical P, String stat, String value, final boolean supportPlusMinusPrefix)
+	public void setAnyGenStat(final Modifiable M, String stat, String value, final boolean supportPlusMinusPrefix)
 	{
 		if(supportPlusMinusPrefix
 		&&(value.trim().length()>0)
 		&&("+-".indexOf(value.trim().charAt(0))>=0))
 		{
 			final char plusMinus=value.trim().charAt(0);
-			final String oldVal=getAnyGenStat(P, stat);
+			final String oldVal=getAnyGenStat(M, stat);
 			if((oldVal!=null)
 			&&(CMath.isNumber(oldVal))
 			&&(CMath.isNumber(value.trim().substring(1).trim())))
@@ -3601,21 +3829,25 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					value=Double.toString(CMath.s_double(oldVal) - CMath.s_double(value));
 			}
 		}
-		if(P.isStat(stat))
+		if(M.isStat(stat))
 		{
-			P.setStat(stat, value);
+			M.setStat(stat, value);
 			return;
 		}
 		final boolean current=stat.startsWith("CURRENT ")||stat.startsWith("CURRENT_");
 		final boolean max=stat.startsWith("MAX ")||stat.startsWith("MAX_");
 		stat = getFinalStatName(stat);
-		if(P.basePhyStats().isStat(stat))
+		if(M instanceof Physical)
 		{
-			if(current)
-				P.phyStats().setStat(stat, value);
-			else
-				P.basePhyStats().setStat(stat, value);
-			return;
+			final Physical P = (Physical)M;
+			if(P.basePhyStats().isStat(stat))
+			{
+				if(current)
+					P.phyStats().setStat(stat, value);
+				else
+					P.basePhyStats().setStat(stat, value);
+				return;
+			}
 		}
 		final GenPhysBonusFakeStats fakePhyStat = (GenPhysBonusFakeStats)CMath.s_valueOf(GenPhysBonusFakeStats.class, stat);
 		if(fakePhyStat != null)
@@ -3626,6 +3858,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			case CURRENCY_NAME:
 			case DENOMINATION_NAME:
 				break;
+			case UNSAVABLE:
+			{
+				if(M instanceof Contingent)
+					((Contingent)M).setSavable(!CMath.s_bool(value));
+				break;
+			}
 			case DISPOSITIONSTR:
 				{
 					int newDisposition=0;
@@ -3633,25 +3871,28 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					{
 						final int x=CMParms.indexOf(PhyStats.IS_CODES, v);
 						if(x>=0)
-							newDisposition |= (2^x);
+							newDisposition |= (int)Math.round(Math.pow(2,x));
 					}
-					if(current)
-						P.phyStats().setDisposition(newDisposition);
-					else
-						P.basePhyStats().setDisposition(newDisposition);
+					if(M instanceof Physical)
+					{
+						if(current)
+							((Physical)M).phyStats().setDisposition(newDisposition);
+						else
+							((Physical)M).basePhyStats().setDisposition(newDisposition);
+					}
 					break;
 				}
 			case OWNER:
 			{
 				final PrivateProperty pA;
-				if(P instanceof Area)
-					pA=CMLib.law().getPropertyRecord((Area)P);
+				if(M instanceof Area)
+					pA=CMLib.law().getPropertyRecord((Area)M);
 				else
-				if(P instanceof Item)
-					pA=CMLib.law().getPropertyRecord((Item)P);
+				if(M instanceof Item)
+					pA=CMLib.law().getPropertyRecord((Item)M);
 				else
-				if(P instanceof Room)
-					pA=CMLib.law().getPropertyRecord((Room)P);
+				if(M instanceof Room)
+					pA=CMLib.law().getPropertyRecord((Room)M);
 				else
 					pA=null;
 				if(pA!=null)
@@ -3661,17 +3902,20 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			case SENSESSTR:
 				{
 					int newSensesMask=0;
-					final String[] set = (P instanceof MOB)?PhyStats.CAN_SEE_CODES:PhyStats.SENSE_CODES;
+					final String[] set = (M instanceof MOB)?PhyStats.CAN_SEE_CODES:PhyStats.SENSE_CODES;
 					for(final String v : value.toUpperCase().trim().split(" "))
 					{
 						final int x=CMParms.indexOf(set, v);
 						if(x>=0)
-							newSensesMask |= (2^x);
+							newSensesMask |= (int)Math.round(Math.pow(2,x));
 					}
-					if(current)
-						P.phyStats().setSensesMask(newSensesMask);
-					else
-						P.basePhyStats().setSensesMask(newSensesMask);
+					if(M instanceof Physical)
+					{
+						if(current)
+							((Physical)M).phyStats().setSensesMask(newSensesMask);
+						else
+							((Physical)M).basePhyStats().setSensesMask(newSensesMask);
+					}
 					break;
 				}
 			default:
@@ -3679,79 +3923,97 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			}
 			return;
 		}
-		if(P instanceof MOB)
+		if(M instanceof MOB)
 		{
-			if(((MOB)P).baseCharStats().isStat(stat))
+			if(((MOB)M).baseCharStats().isStat(stat))
 			{
 				if(current)
-					((MOB)P).charStats().setStat(stat, value);
+					((MOB)M).charStats().setStat(stat, value);
 				else
-					((MOB)P).baseCharStats().setStat(stat, value);
+					((MOB)M).baseCharStats().setStat(stat, value);
 				return;
 			}
-			if(((MOB)P).baseState().isStat(stat))
+			if(((MOB)M).baseState().isStat(stat))
 			{
 				if(current)
-					((MOB)P).curState().setStat(stat, value);
+					((MOB)M).curState().setStat(stat, value);
 				else
 				if(max)
-					((MOB)P).maxState().setStat(stat, value);
+					((MOB)M).maxState().setStat(stat, value);
 				else
-					((MOB)P).baseState().setStat(stat, value);
+					((MOB)M).baseState().setStat(stat, value);
 				return;
 			}
-			if((((MOB)P).playerStats()!=null)
-			&&(((MOB)P).playerStats().isStat(stat)))
+			if((((MOB)M).playerStats()!=null)
+			&&(((MOB)M).playerStats().isStat(stat)))
 			{
-				((MOB)P).playerStats().setStat(stat, value);
+				((MOB)M).playerStats().setStat(stat, value);
 				return;
 			}
-			if((((MOB)P).playerStats()!=null)
-			&&(((MOB)P).playerStats().getAccount() != null)
-			&&(((MOB)P).playerStats().getAccount().isStat(stat)))
+			if((((MOB)M).playerStats()!=null)
+			&&(((MOB)M).playerStats().getAccount() != null)
+			&&(((MOB)M).playerStats().getAccount().isStat(stat)))
 			{
-				((MOB)P).playerStats().getAccount().setStat(stat, value);
-				return;
-			}
-			if(getGenMobCodeNum(stat)>=0)
-			{
-				setGenMobStat((MOB)P, stat, value);
+				((MOB)M).playerStats().getAccount().setStat(stat, value);
 				return;
 			}
 			final GenMOBBonusFakeStats fakeStat = (GenMOBBonusFakeStats)CMath.s_valueOf(GenMOBBonusFakeStats.class, stat);
-			if(fakeStat != null)
+			if(fakeStat == null)
+			{
+				if(getGenMobCodeNum(stat)>=0)
+				{
+					setGenMobStat((MOB)M, stat, value);
+					return;
+				}
+			}
+			else
 			{
 				switch(fakeStat)
 				{
+				case AGENAME:
+					return;
+				case GENDERNAME:
+					return;
+				case AGEMINS:
+					((MOB)M).setAgeMinutes(CMath.parseLongExpression(value));
+					return;
 				case QUESTPOINTS:
-					((MOB)P).setQuestPoint(CMath.parseIntExpression(value));
+					((MOB)M).setQuestPoint(CMath.parseIntExpression(value));
+					return;
+				case AGEYEARS:
+					return;
+				case AGECAT:
 					return;
 				case FOLLOWERS:
 					return;
 				case TRAINS:
-					((MOB)P).setTrains(CMath.parseIntExpression(value));
+					((MOB)M).setTrains(CMath.parseIntExpression(value));
 					return;
 				case PRACTICES:
-					((MOB)P).setPractices(CMath.parseIntExpression(value));
+					((MOB)M).setPractices(CMath.parseIntExpression(value));
 					return;
 				case STINK:
-					((MOB)P).playerStats().setHygiene(Math.round(CMath.s_pct(value)*PlayerStats.HYGIENE_DELIMIT));
+					((MOB)M).playerStats().setHygiene(Math.round(CMath.s_pct(value)*PlayerStats.HYGIENE_DELIMIT));
+					return;
+				case IDLETICKS:
+					return;
+				case PEACETICKS:
 					return;
 				case CHARCLASS:
 				{
 					final CharClass C=CMClass.findCharClass(value);
 					if(current)
-						((MOB)P).charStats().setCurrentClass(C);
+						((MOB)M).charStats().setCurrentClass(C);
 					else
-						((MOB)P).baseCharStats().setCurrentClass(C);
+						((MOB)M).baseCharStats().setCurrentClass(C);
 					return;
 				}
 				case ALIGNMENT:
-					((MOB)P).addFaction(CMLib.factions().getAlignmentID(), CMath.parseIntExpression(value));
+					((MOB)M).addFaction(CMLib.factions().getAlignmentID(), CMath.parseIntExpression(value));
 					break;
 				case CLAN:
 				{
-					Pair<Clan, Integer> p = ((MOB)P).getClanRole(value);
+					Pair<Clan, Integer> p = ((MOB)M).getClanRole(value);
 					if (p == null)
 					{
 						final Clan C = CMLib.clans().getClan(value);
@@ -3759,34 +4021,50 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 							p = new Pair<Clan, Integer>(C, Integer.valueOf(C.getGovernment().getAcceptPos()));
 					}
 					if (p != null)
-						((MOB)P).setClan(p.first.clanID(), p.second.intValue());
+						((MOB)M).setClan(p.first.clanID(), p.second.intValue());
 					break;
 				}
 				case CLANROLE:
 				{
-					Clan C = CMLib.clans().findRivalrousClan((MOB)P);
+					Clan C = CMLib.clans().findRivalrousClan((MOB)M);
 					if (C == null)
-						C = ((MOB)P).clans().iterator().hasNext() ? ((MOB)P).clans().iterator().next().first : null;
+						C = ((MOB)M).clans().iterator().hasNext() ? ((MOB)M).clans().iterator().next().first : null;
 					if (C != null)
-						((MOB)P).setClan(C.clanID(), CMath.s_int(value));
+						((MOB)M).setClan(C.clanID(), CMath.s_int(value));
 					break;
 				}
 				case DEITY:
-					((MOB)P).baseCharStats().setWorshipCharID(value);
-					((MOB)P).recoverCharStats();
+					((MOB)M).baseCharStats().setWorshipCharID(value);
+					((MOB)M).recoverCharStats();
 					break;
 				case FACTIONAMT:
 					break;
+				case BIRTHDATE:
+				{
+					final MOB mob=(MOB)M;
+					if(mob.playerStats()!=null)
+					{
+						final String[] pts = value.trim().split("-");
+						if((pts.length==2)
+						&&(CMath.s_int(pts[0])>0)
+						&&(CMath.s_int(pts[1])>0))
+						{
+							mob.playerStats().getBirthday()[PlayerStats.BIRTHDEX_MONTH] = CMath.s_int(pts[0]);
+							mob.playerStats().getBirthday()[PlayerStats.BIRTHDEX_DAY] = CMath.s_int(pts[1]);
+						}
+					}
+					break;
+				}
 				case FACTIONID:
 					break;
 				case INCLINATION:
-					((MOB)P).addFaction(CMLib.factions().getInclinationID(), CMath.parseIntExpression(value));
+					((MOB)M).addFaction(CMLib.factions().getInclinationID(), CMath.parseIntExpression(value));
 					break;
 				case MATTRIB:
 				{
 					final MOB.Attrib attrib=(MOB.Attrib)CMath.s_valueOf(MOB.Attrib.class, value.toUpperCase().trim());
 					if(attrib != null)
-						((MOB)P).setAttribute(attrib, !((MOB)P).isAttributeSet(attrib));
+						((MOB)M).setAttribute(attrib, !((MOB)M).isAttributeSet(attrib));
 					break;
 				}
 				case BUDGETRESETDATE:
@@ -3800,7 +4078,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			return;
 		}
 		else
-		if(P instanceof Item)
+		if(M instanceof Item)
 		{
 			final GenItemBonusFakeStats fakeStat = (GenItemBonusFakeStats)CMath.s_valueOf(GenItemBonusFakeStats.class, stat);
 			if(fakeStat != null)
@@ -3811,20 +4089,20 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				{
 					final RawMaterial.Material matCode = RawMaterial.Material.findIgnoreCase(value);
 					if(matCode != null)
-						((Item)P).setMaterial(RawMaterial.CODES.MOST_FREQUENT(matCode.mask()));
+						((Item)M).setMaterial(RawMaterial.CODES.MOST_FREQUENT(matCode.mask()));
 					return;
 				}
 				case RESOURCENAME:
 				{
 					final int resourceCode = RawMaterial.CODES.FIND_IgnoreCase(value);
 					if(resourceCode > 0)
-						((Item)P).setMaterial(resourceCode);
+						((Item)M).setMaterial(resourceCode);
 					return;
 				}
 				case LIQUIDREMAINING:
 				{
-					if(P instanceof Drink)
-						((Drink)P).setLiquidRemaining(CMath.s_parseIntExpression(value));
+					if(M instanceof Drink)
+						((Drink)M).setLiquidRemaining(CMath.s_parseIntExpression(value));
 					return;
 				}
 				default:
@@ -3833,11 +4111,11 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			}
 			if(getGenItemCodeNum(stat)>=0)
 			{
-				setGenItemStat((Item)P, stat, value);
+				setGenItemStat((Item)M, stat, value);
 				return;
 			}
 		}
-		P.setStat(stat, value);
+		M.setStat(stat, value);
 	}
 
 	protected void setGenPropertiesFromXML(final Environmental E, final List<XMLTag> buf)
@@ -3976,7 +4254,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				((SpaceShip)item).setOMLCoeff(xml.getDoubleFromPieces(buf,"SSOML"));
 				final double[] facing=CMParms.toDoubleArray(CMParms.parseCommas(xml.getValFromPieces(buf,"SSFACE"),true));
 				if((facing!=null)&&(facing.length==2))
-					((SpaceShip)item).setFacing(facing);
+					((SpaceShip)item).setFacing(new Dir3D(facing));
 			}
 		}
 
@@ -4014,7 +4292,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		{
 			((Software)E).setSettings(xml.restoreAngleBrackets(xml.getValFromPieces(buf, "SOFTSETT")));
 			((Software)E).setParentMenu(xml.getValFromPieces(buf, "PMENU"));
-			final XMLLibrary.XMLTag piece = xml.getPieceFromPieces(buf, "MNAME");
+			final XMLTag piece = xml.getPieceFromPieces(buf, "MNAME");
 			if(piece!=null)
 				((Software)E).setInternalName(piece.value());
 		}
@@ -4032,10 +4310,9 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		}
 		if(E instanceof ShipEngine)
 		{
-			((ShipEngine)E).setMaxThrust(xml.getIntFromPieces(buf,"SSTHRUST"));
-			((ShipEngine)E).setSpecificImpulse(xml.getIntFromPieces(buf,"SSIMPL"));
-			((ShipEngine)E).setFuelEfficiency(xml.getDoubleFromPieces(buf,"SSFEFF"));
-			((ShipEngine)E).setMinThrust(xml.getIntFromPieces(buf,"SSNTHRUST"));
+			((ShipEngine)E).setMaxThrust(xml.getDoubleFromPieces(buf,"SSTHRUST"));
+			((ShipEngine)E).setSpecificImpulse(xml.getDoubleFromPieces(buf,"SSFEFF"));
+			((ShipEngine)E).setMinThrust(xml.getDoubleFromPieces(buf,"SSNTHRUST"));
 			((ShipEngine)E).setReactionEngine(xml.getBoolFromPieces(buf,"SSCONST",true));
 			final String portsStr = xml.getValFromPieces(buf, "SSAPORTS", "");
 			if(portsStr.length()==0)
@@ -4207,11 +4484,11 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 						}
 
 					}
-					final List<XMLLibrary.XMLTag> dblk=xml.getContentsFromPieces(buf,"KLTOOL");
+					final List<XMLTag> dblk=xml.getContentsFromPieces(buf,"KLTOOL");
 					if((dblk!=null)&&(dblk.size()>0))
 					{
 						final String itemi=xml.getValFromPieces(dblk,"KLCLASS");
-						final List<XMLLibrary.XMLTag> idat=xml.getContentsFromPieces(dblk,"KLDATA");
+						final List<XMLTag> idat=xml.getContentsFromPieces(dblk,"KLDATA");
 						final Environmental newOne=CMClass.getUnknown(itemi);
 						if(newOne==null)
 							Log.errOut("CoffeeMaker","Unknown tool "+itemi+" of "+identifier(E,null)+".  Skipping.");
@@ -4293,6 +4570,14 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				((Auctioneer)E).setMinTimedAuctionDays(xml.getIntFromPieces(buf,"MINADAYS"));
 			}
 
+			if(E instanceof CraftBroker)
+			{
+				((CraftBroker)E).setBrokerChain(xml.getValFromPieces(buf,"BROCHAIN"));
+				((CraftBroker)E).setMaxTimedListingDays(xml.getIntFromPieces(buf,"MAXCDAYS"));
+				((CraftBroker)E).setMaxListings(xml.getIntFromPieces(buf,"MAXLISTINGS"));
+				((CraftBroker)E).setCommissionPct(xml.getDoubleFromPieces(buf,"COMMPCT"));
+			}
+
 			if(E instanceof Deity)
 			{
 				final Deity godmob=(Deity)E;
@@ -4305,7 +4590,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				godmob.setClericPowerup(xml.getValFromPieces(buf,"CLERPOW"));
 				godmob.setServiceRitual(xml.getValFromPieces(buf,"SVCRIT"));
 
-				List<XMLLibrary.XMLTag> V=xml.getContentsFromPieces(buf,"BLESSINGS");
+				List<XMLTag> V=xml.getContentsFromPieces(buf,"BLESSINGS");
 				if(V==null)
 				{
 					Log.errOut("CoffeeMaker","Error parsing 'BLESSINGS' of "+identifier(E,null)+".  Load aborted");
@@ -4326,7 +4611,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 						continue;
 					}
 					final boolean clericsOnly=ablk.getBoolFromPieces("BLONLY");
-					final List<XMLLibrary.XMLTag> adat=ablk.getContentsFromPieces("BLDATA");
+					final List<XMLTag> adat=ablk.getContentsFromPieces("BLDATA");
 					if(adat==null)
 					{
 						Log.errOut("CoffeeMaker","Error parsing 'BLESS DATA' of "+identifier(E,null)+".  Load aborted");
@@ -4353,7 +4638,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 							continue;
 						}
 						final boolean clericsOnly=ablk.getBoolFromPieces("CUONLY");
-						final List<XMLLibrary.XMLTag> adat=ablk.getContentsFromPieces("CUDATA");
+						final List<XMLTag> adat=ablk.getContentsFromPieces("CUDATA");
 						if(adat==null)
 						{
 							Log.errOut("CoffeeMaker","Error parsing 'CURSE DATA' of "+identifier(E,null)+".  Load aborted");
@@ -4380,7 +4665,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 							Log.errOut("CoffeeMaker","Unknown power "+ablk.getValFromPieces("POCLASS")+" on "+identifier(E,null)+", skipping.");
 							continue;
 						}
-						final List<XMLLibrary.XMLTag> adat=ablk.getContentsFromPieces("PODATA");
+						final List<XMLTag> adat=ablk.getContentsFromPieces("PODATA");
 						if(adat==null)
 						{
 							Log.errOut("CoffeeMaker","Error parsing 'POWER DATA' of "+identifier(E,null)+".  Load aborted");
@@ -4427,9 +4712,273 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		xml.append("</PLAYERS>");
 		return xml.toString();
 	}
+	
+	@Override
+	public String getExtraCustomXML(final Set<CMObject> custom, final Set<String> files)
+	{
+		final StringBuilder xml = new StringBuilder();
+		if((custom!=null) && (custom.size()>0))
+		{
+			xml.append("<CUSTOM>");
+			for (final Object o : custom)
+			{
+				if(o instanceof Race)
+					xml.append(((Race)o).racialParms());
+				else
+				if(o instanceof CharClass)
+					xml.append(((CharClass)o).classParms());
+				else
+				if(o instanceof Ability)
+					xml.append(CMLib.coffeeMaker().getGenAbilityXML((Ability)o));
+				else
+				if(o instanceof Manufacturer)
+					xml.append("<MANUFACTURER>").append(((Manufacturer)o).getXML()).append("</MANUFACTURER>");
+			}
+			xml.append("</CUSTOM>");
+		}
+		if((files != null) && (files.size()>0))
+		{
+			xml.append("<FILES>");
+			for (final Object O : files)
+			{
+				final String filename=(String)O;
+				final StringBuffer buf=new CMFile(Resources.makeFileResourceName(filename),null,CMFile.FLAG_LOGERRORS).text();
+				if((buf!=null)&&(buf.length()>0))
+				{
+					xml.append("<FILE NAME=\""+filename+"\">");
+					xml.append(buf);
+					xml.append("</FILE>");
+				}
+			}
+			xml.append("</FILES>");
+		}
+		return xml.toString();
+	}
 
 	@Override
+	public void importCustomFiles(final Session promptS, final MOB fileOwnerM, final Map<String,String> files, final Set<String> customBother, final boolean noDelete)
+		throws IOException
+	{
+		if(files.size()==0)
+			return;
+		for(final Iterator<String> e=files.keySet().iterator();e.hasNext();)
+		{
+			String filename=e.next();
+			final String data=files.get(filename);
+			if(customBother.contains(filename))
+				continue;
+
+			if((!filename.startsWith("//"))&&(!filename.startsWith("::")))
+			{
+				if(!filename.startsWith("/"))
+					filename="/"+filename;
+				filename="::"+filename;
+			}
+
+			if(new CMFile(filename,fileOwnerM).exists())
+			{
+				if(noDelete)
+					continue;
+				else
+				if(promptS != null)
+				{
+					if(!promptS.confirm(L("\n\rExternal resource '@x1' found, import (Y/n)?",filename),"Y"))
+						continue;
+				}
+			}
+			Resources.saveFileResource(filename,fileOwnerM,new StringBuffer(data));
+		}
+	}
+
+	@Override
+	public void importCustomObjects(final Session promptS, final List<CMObject> custom, final Set<String> customBother, final boolean noDelete)
+		throws IOException
+	{
+		if(custom.size()==0)
+			return;
+		for(int c=0;c<custom.size();c++)
+		{
+			if(custom.get(c) instanceof Race)
+			{
+				final Race R=(Race)custom.get(c);
+				if(customBother.contains(R.ID()))
+					continue;
+
+				final Race R2=CMClass.getRace(R.ID());
+				if(R2==null)
+				{
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Race '@x1' found, import (Y/n)?",R.ID()),"Y"))
+							continue;
+					}
+					CMClass.addRace(R);
+					CMLib.database().DBCreateRace(R.ID(),R.racialParms());
+				}
+				else
+				if(!R2.isGeneric())
+				{
+					if(noDelete)
+						continue;
+					else
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Race '@x1' found which would override your standard race.  Import this custom race anyway (Y/n)?",R.ID()),"Y"))
+							continue;
+					}
+					CMClass.addRace(R);
+					CMLib.database().DBCreateRace(R.ID(),R.racialParms());
+				}
+			}
+			else
+			if(custom.get(c) instanceof CharClass)
+			{
+				final CharClass C=(CharClass)custom.get(c);
+				if(customBother.contains(C.ID()))
+					continue;
+
+				final CharClass C2=CMClass.getCharClass(C.ID());
+				if(C2==null)
+				{
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Char Class '@x1' found, import (Y/n)?",C.ID()),"Y"))
+							continue;
+					}
+					CMClass.addCharClass(C);
+					CMLib.database().DBCreateClass(C.ID(),C.classParms());
+				}
+				else
+				if(!C2.isGeneric())
+				{
+					if(noDelete)
+						continue;
+					else
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Char Class '@x1' found which would override your standard class.  Import this custom class anyway (Y/n)?",C.ID()),"Y"))
+							continue;
+					}
+					CMClass.addCharClass(C);
+					CMLib.database().DBCreateClass(C.ID(),C.classParms());
+				}
+			}
+			else
+			if(custom.get(c) instanceof Ability)
+			{
+				final Ability A=(Ability)custom.get(c);
+				if(customBother.contains(A.ID()))
+					continue;
+
+				final Ability A2=CMClass.getAbility(A.ID());
+				if(A2==null)
+				{
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Ability '@x1' found, import (Y/n)?",A.ID()),"Y"))
+							continue;
+					}
+					CMClass.addClass(CMObjectType.ABILITY, A);
+					CMLib.database().DBCreateAbility(A.ID(),CMClass.getSimpleClassName(A),A.getStat("ALLXML"));
+				}
+				else
+				if(!A2.isGeneric())
+				{
+					if(noDelete)
+						continue;
+					else
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Ability '@x1' found which would override your standard Ability.  Import custom ability anyway (Y/n)?",A.ID()),"Y"))
+							continue;
+					}
+					CMClass.delClass(CMObjectType.ABILITY, A2);
+					CMClass.addClass(CMObjectType.ABILITY, A);
+					CMLib.database().DBCreateAbility(A.ID(),CMClass.getSimpleClassName(A),A.getStat("ALLXML"));
+				}
+			}
+			else
+			if(custom.get(c) instanceof Manufacturer)
+			{
+				final Manufacturer M=(Manufacturer)custom.get(c);
+				if(customBother.contains(M.name()))
+					continue;
+
+				final Manufacturer eM=CMLib.tech().getManufacturer(M.name());
+				if(eM==null)
+				{
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Manufacturer '@x1' found, import (Y/n)?",M.name()),"Y"))
+							continue;
+					}
+					CMLib.tech().addManufacturer(eM);
+				}
+				else
+				{
+					if(noDelete)
+						continue;
+					else
+					if(promptS != null)
+					{
+						if(!promptS.confirm(L("Custom Manufacturer '@x1' found which would override your existing one.  Import custom manufacturer anyway (Y/n)?",M.name()),"Y"))
+							continue;
+					}
+					eM.setXML(M.getXML());
+				}
+			}
+		}
+	}
+
+	protected String transferID(final Environmental E)
+	{
+		if(E instanceof DBIdentifiable)
+		{
+			final String dbid = ((DBIdentifiable)E).databaseID();
+			if((dbid != null) && (dbid.length() > 0))
+				return dbid;
+		}
+		return "" + E;
+	}
+
+	@Override
+	public String getPlayerTransferXML(final MOB mob)
+	{
+		if(mob == null)
+			return "";
+		final Set<CMObject> custom = new HashSet<CMObject>();
+		final Set<String> files = new HashSet<String>();
+		final StringBuilder rawXml = new StringBuilder("<PLAYERS>");
+		rawXml.append("<PLAYER>");
+		rawXml.append(getPlayerXML(mob, true, true, custom, files));
+		if(mob.amFollowing() != null)
+			rawXml.append(CMLib.xml().createXMLAttribValue("FOLLOWING", mob.amFollowing().Name(),"ID",transferID(mob.amFollowing())));
+		if(mob.riding() != null)
+			rawXml.append(CMLib.xml().createXMLAttribValue("RIDING", mob.riding().Name(),"ID",transferID(mob.riding())));
+		if(mob instanceof Rideable)
+		{
+			final Rideable rideBasis = (Rideable)mob;
+			for(int r=0;r<rideBasis.numRiders();r++)
+			{
+				final Rider rider = rideBasis.fetchRider(r);
+				if(rider != null)
+					rawXml.append(CMLib.xml().createXMLAttribValue("RIDER", rider.Name(),"ID",transferID(rider)));
+			}
+		}
+		rawXml.append("</PLAYER>");
+		rawXml.append("</PLAYERS>");
+		rawXml.append(getExtraCustomXML(custom, files));
+		return rawXml.toString().replaceAll("(?s)<PASS>.*?</PASS>", "<PASS></PASS>"); 
+	}
+	
+	@Override
 	public String getPlayerXML(final MOB mob, final Set<CMObject> custom, final Set<String> files)
+	{
+		return getPlayerXML(mob,true,true,custom,files);
+	}
+
+	protected String getPlayerXML(final MOB mob, final boolean inclFollowers, final boolean inclExtItems, 
+								  final Set<CMObject> custom, final Set<String> files)
 	{
 		if(mob==null)
 			return "";
@@ -4468,13 +5017,14 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		str.append(CMLib.xml().convertXMLtoTag("CLASSID",mob.ID()));
 		str.append(CMLib.xml().convertXMLtoTag("NAME",mob.Name()));
 		str.append(CMLib.xml().convertXMLtoTag("PASS",pstats.getPasswordStr()));
-		str.append(CMLib.xml().convertXMLtoTag("CLASS",mob.baseCharStats().getMyClassesStr()));
+		final Pair<String, String> classInfo = mob.baseCharStats().getAllClassInfo();
+		str.append(CMLib.xml().convertXMLtoTag("CLASS",classInfo.first));
 		str.append(CMLib.xml().convertXMLtoTag("RACE",mob.baseCharStats().getMyRace().ID()));
 		str.append(CMLib.xml().convertXMLtoTag("GEND",""+((char)mob.baseCharStats().getStat(CharStats.STAT_GENDER))));
 		for(final int i : CharStats.CODES.BASECODES())
 			str.append(CMLib.xml().convertXMLtoTag(CMStrings.limit(CharStats.CODES.NAME(i),3),mob.baseCharStats().getStat(i)));
 		str.append(CMLib.xml().convertXMLtoTag("HIT",mob.baseState().getHitPoints()));
-		str.append(CMLib.xml().convertXMLtoTag("LVL",mob.baseCharStats().getMyLevelsStr()));
+		str.append(CMLib.xml().convertXMLtoTag("LVL",classInfo.second));
 		str.append(CMLib.xml().convertXMLtoTag("MANA",mob.baseState().getMana()));
 		str.append(CMLib.xml().convertXMLtoTag("MOVE",mob.baseState().getMovement()));
 		str.append(CMLib.xml().convertXMLtoTag("EXP",mob.getExperience()));
@@ -4516,26 +5066,30 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 		str.append(getGenMobInventoryXML(mob));
 
-		str.append(getPlayerExtraInventory(mob));
+		if(inclExtItems)
+			str.append(getPlayerExtraInventory(mob));
 
 		str.append(getFactionXML(mob, null));
 
-		final StringBuilder fols=new StringBuilder("");
-		for(int f=0;f<mob.numFollowers();f++)
+		if(inclFollowers)
 		{
-			final MOB thisMOB=mob.fetchFollower(f);
-			possibleAddElectronicsManufacturers(thisMOB, custom);
-			if((thisMOB!=null)&&(thisMOB.isMonster())&&(!thisMOB.isPossessing()))
+			final StringBuilder fols=new StringBuilder("");
+			for(int f=0;f<mob.numFollowers();f++)
 			{
-				fols.append("<FOLLOWER>");
-				fols.append(CMLib.xml().convertXMLtoTag("FCLAS",CMClass.classID(thisMOB)));
-				fols.append(CMLib.xml().convertXMLtoTag("FTEXT",thisMOB.text()));
-				fols.append(CMLib.xml().convertXMLtoTag("FLEVL",thisMOB.basePhyStats().level()));
-				fols.append(CMLib.xml().convertXMLtoTag("FABLE",thisMOB.basePhyStats().ability()));
-				fols.append("</FOLLOWER>");
+				final MOB thisMOB=mob.fetchFollower(f);
+				possibleAddElectronicsManufacturers(thisMOB, custom);
+				if((thisMOB!=null)&&(thisMOB.isMonster())&&(!thisMOB.isPossessing()))
+				{
+					fols.append("<FOLLOWER>");
+					fols.append(CMLib.xml().convertXMLtoTag("FCLAS",CMClass.classID(thisMOB)));
+					fols.append(CMLib.xml().convertXMLtoTag("FTEXT",thisMOB.text()));
+					fols.append(CMLib.xml().convertXMLtoTag("FLEVL",thisMOB.basePhyStats().level()));
+					fols.append(CMLib.xml().convertXMLtoTag("FABLE",thisMOB.basePhyStats().ability()));
+					fols.append("</FOLLOWER>");
+				}
 			}
+			str.append(CMLib.xml().convertXMLtoTag("FOLLOWERS",fols.toString()));
 		}
-		str.append(CMLib.xml().convertXMLtoTag("FOLLOWERS",fols.toString()));
 
 		possiblyAddCustomRace(mob, custom);
 		possiblyAddCustomClass(mob, custom);
@@ -4546,7 +5100,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		return str.toString();
 	}
 
-	protected String addPlayersOnlyFromXML(final List<XMLLibrary.XMLTag> mV, final List<MOB> addMobs, final Session S)
+	protected String addPlayersOnlyFromXML(final List<XMLTag> mV, final List<MOB> addMobs, final Session S)
 	{
 		for(int m=0;m<mV.size();m++)
 		{
@@ -4560,8 +5114,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			mob.setPlayerStats((PlayerStats)CMClass.getCommon("DefaultPlayerStats"));
 			mob.setName(mblk.getValFromPieces("NAME"));
 			mob.playerStats().setPassword(mblk.getValFromPieces("PASS"));
-			mob.baseCharStats().setMyClasses(mblk.getValFromPieces("CLASS"));
-			mob.baseCharStats().setMyLevels(mblk.getValFromPieces("LVL"));
+			mob.baseCharStats().setAllClassInfo(mblk.getValFromPieces("CLASS"), mblk.getValFromPieces("LVL"));
 			int level=0;
 			for(int i=0;i<mob.baseCharStats().numClasses();i++)
 				level+=mob.baseCharStats().getClassLevel(mob.baseCharStats().getMyClass(i));
@@ -4645,26 +5198,29 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 			unpackFactionFromXML(mob,mblk.contents());
 
-			final List<XMLLibrary.XMLTag> iV=mblk.getContentsFromPieces("FOLLOWERS");
-			if(iV==null)
-				return unpackErr("PFols","null 'iV'",mblk);
-			for(int i=0;i<iV.size();i++)
+			final List<XMLTag> iV=mblk.getContentsFromPieces("FOLLOWERS");
+			if(iV!=null)
 			{
-				final XMLTag fblk=iV.get(i);
-				if((!fblk.tag().equalsIgnoreCase("FOLLOWER"))||(fblk.contents()==null))
-					return unpackErr("PFols","??"+fblk.tag());
-				final String mobClass=fblk.getValFromPieces("FCLAS");
-				final MOB newFollower=CMClass.getMOB(mobClass);
-				if(newFollower==null)
-					return unpackErr("PFols","null 'iClass': "+mobClass);
-				newFollower.basePhyStats().setLevel(fblk.getIntFromPieces("FLEVL"));
-				newFollower.basePhyStats().setAbility(fblk.getIntFromPieces("FABLE"));
-				newFollower.setMiscText(fblk.getValFromPieces("FTEXT"));
-				newFollower.recoverCharStats();
-				newFollower.recoverPhyStats();
-				newFollower.recoverMaxState();
-				newFollower.resetToMaxState();
-				mob.addFollower(newFollower,-1);
+				for(int i=0;i<iV.size();i++)
+				{
+					final XMLTag fblk=iV.get(i);
+					if((!fblk.tag().equalsIgnoreCase("FOLLOWER"))||(fblk.contents()==null))
+						return unpackErr("PFols","??"+fblk.tag());
+					final String mobClass=fblk.getValFromPieces("FCLAS");
+					if(mobClass.length()==0)
+						continue;
+					final MOB newFollower=CMClass.getMOB(mobClass);
+					if(newFollower==null)
+						return unpackErr("PFols","null 'iClass': "+mobClass);
+					newFollower.basePhyStats().setLevel(fblk.getIntFromPieces("FLEVL"));
+					newFollower.basePhyStats().setAbility(fblk.getIntFromPieces("FABLE"));
+					newFollower.setMiscText(fblk.getValFromPieces("FTEXT"));
+					newFollower.recoverCharStats();
+					newFollower.recoverPhyStats();
+					newFollower.recoverMaxState();
+					newFollower.resetToMaxState();
+					mob.addFollower(newFollower,-1);
+				}
 			}
 
 			mob.recoverCharStats();
@@ -4679,10 +5235,10 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public String addPlayersAndAccountsFromXML(final String xmlBuffer, final List<PlayerAccount> addAccounts, final List<MOB> addMobs, final Session S)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		if(xml==null)
 			return unpackErr("PLAYERs","null 'xml'");
-		List<XMLLibrary.XMLTag> mV=CMLib.xml().getContentsFromPieces(xml,"PLAYERS");
+		List<XMLTag> mV=CMLib.xml().getContentsFromPieces(xml,"PLAYERS");
 		if(mV!=null)
 			return addPlayersOnlyFromXML(mV,addMobs,S);
 		else
@@ -4796,7 +5352,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		return text.toString();
 	}
 
-	public void fillFileSet(final List<String> V, final Set<String> H)
+	protected void fillFileSet(final List<String> V, final Set<String> H)
 	{
 		if(H==null)
 			return;
@@ -4812,7 +5368,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public void fillFileSet(final Environmental E, final Set<String> H)
 	{
-		if(E==null)
+		if((E==null)||(H==null))
 			return;
 		if(E instanceof PhysicalAgent)
 		{
@@ -4828,6 +5384,13 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				final ScriptingEngine SE=e.nextElement();
 				if(SE!=null)
 					fillFileSet(SE.externalFiles(),H);
+			}
+			if(E instanceof Item)
+			{
+				final String filename = getItemFilename((Item)E);
+				if((filename != null)
+				&& (!H.contains(filename)))
+					H.add(filename);
 			}
 		}
 		if(E instanceof Physical)
@@ -4860,10 +5423,26 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			{
 				final CMFile file = new CMFile(Resources.makeFileResourceName(CMLib.factions().makeFactionFilename(F.factionID())),null);
 				if(file.exists()
+				&&(!file.isDirectory())
 				&& (!H.contains(file.getAbsolutePath())))
 					H.add(file.getAbsolutePath());
 			}
 		}
+	}
+
+	protected String getItemFilename(final Item I)
+	{
+		if(I.isReadable()
+		&&(I.readableText()!=null)
+		&&(I.readableText().startsWith(Readable.FILE_PREFIX)))
+		{
+			final String subFilename = I.readableText().substring(5);
+			final CMFile file = new CMFile(Resources.makeFileResourceName(subFilename),null);
+			if(file.exists()
+			&&(!file.isDirectory()))
+				return file.getAbsolutePath();
+		}
+		return null;
 	}
 
 	protected void fillFileMap(final Environmental E, final List<String> V, final Map<String,Set<Environmental>> H)
@@ -4890,7 +5469,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	@Override
 	public void fillFileMap(final Environmental E, final Map<String,Set<Environmental>> H)
 	{
-		if(E==null)
+		if((E==null)||(H==null))
 			return;
 		if(E instanceof PhysicalAgent)
 		{
@@ -4906,6 +5485,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				final ScriptingEngine SE=e.nextElement();
 				if(SE!=null)
 					fillFileMap(E, SE.externalFiles(),H);
+			}
+			if(E instanceof Item)
+			{
+				final String filename = getItemFilename((Item)E);
+				if(filename != null)
+					fillFileMap(E, new XVector<String>(filename),H);
 			}
 		}
 		if(E instanceof Physical)
@@ -4985,7 +5570,20 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			text.append(CMLib.xml().convertXMLtoTag("PROP",getPhyStatsStr(((Physical)E).basePhyStats())));
 		text.append(getExtraEnvironmentalXML(E));
 		if(E instanceof PhysicalAgent)
-			text.append(getGenScriptsXML((PhysicalAgent)E,false));
+		{
+			final PhysicalAgent pA = (PhysicalAgent)E;
+			text.append(getGenScriptsXML(pA,false));
+			if(pA.tags().hasMoreElements())
+			{
+				text.append("<TAGS>");
+				for(final Enumeration<String> e=pA.tags(); e.hasMoreElements();)
+				{
+					final String tag = e.nextElement();
+					text.append(CMLib.xml().convertXMLtoTag("TAG", tag));
+				}
+				text.append("</TAGS>");
+			}
+		}
 		return text.toString();
 	}
 
@@ -5064,14 +5662,26 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 
 	protected void setEnvProperties(final Environmental E, final List<XMLTag> buf)
 	{
-		E.setName(CMLib.xml().getValFromPieces(buf,"NAME"));
-		E.setDescription(CMLib.xml().getValFromPieces(buf,"DESC"));
-		E.setDisplayText(CMLib.xml().getValFromPieces(buf,"DISP"));
+		final XMLLibrary xmlLib = CMLib.xml();
+		E.setName(xmlLib.getValFromPieces(buf,"NAME"));
+		E.setDescription(xmlLib.getValFromPieces(buf,"DESC"));
+		E.setDisplayText(xmlLib.getValFromPieces(buf,"DISP"));
 		if(E instanceof Physical)
-			setPhyStats(((Physical)E).basePhyStats(),CMLib.xml().getValFromPieces(buf,"PROP"));
+			setPhyStats(((Physical)E).basePhyStats(),xmlLib.getValFromPieces(buf,"PROP"));
 		unpackExtraEnvironmentalXML(E,buf);
 		if(E instanceof PhysicalAgent)
-			unpackGenScriptsXML((PhysicalAgent)E,buf,false);
+		{
+			final PhysicalAgent pA = (PhysicalAgent)E;
+			unpackGenScriptsXML(pA,buf,false);
+			final XMLTag tag = xmlLib.getPieceFromPieces(buf, "TAGS");
+			if(tag != null)
+			{
+				for (final Enumeration<String> e = pA.tags(); e.hasMoreElements();)
+					pA.delTag(e.nextElement());
+				for (final XMLTag tagTag : tag.contents())
+					pA.addTag(tagTag.value());
+			}
+		}
 	}
 
 	protected String identifier(final Environmental E, Environmental parent)
@@ -5082,7 +5692,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		if((E instanceof Item)&&(parent==null))
 			parent=((Item)E).owner();
 		if(E instanceof Area)
-			return ((Area)E).Name()+" ("+((Area)E).ID()+")";
+			return E.Name()+" ("+E.ID()+")";
 		if(E instanceof Room)
 			str.append(((Room)E).roomID()+" ("+E.ID()+")");
 		else
@@ -5106,7 +5716,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			((Economics)E).setDevalueRate(xmlLib.getValFromPieces(buf,"DEVALR"));
 			((Economics)E).setInvResetRate(xmlLib.getIntFromPieces(buf,"INVRER"));
 			((Economics)E).setCurrency(xmlLib.getValFromPieces(buf,"CURRENCY"));
-			final List<XMLLibrary.XMLTag> iV=xmlLib.getContentsFromPieces(buf,"IPRICS");
+			final List<XMLTag> iV=xmlLib.getContentsFromPieces(buf,"IPRICS");
 			if(iV!=null)
 			{
 				final String[] ipric=new String[iV.size()];
@@ -5125,7 +5735,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		}
 		if(E instanceof PhysicalAgent)
 		{
-			final List<XMLLibrary.XMLTag> V=xmlLib.getContentsFromPieces(buf,"BEHAVES");
+			final List<XMLTag> V=xmlLib.getContentsFromPieces(buf,"BEHAVES");
 			if(V==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'BEHAVES' of "+identifier(E,null)+".  Load aborted");
@@ -5150,12 +5760,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				((PhysicalAgent)E).addBehavior(newOne);
 			}
 		}
-		if((E instanceof Area)&&(((Area)E).isSavable()))
+		if((E instanceof Area)&&(E.isSavable()))
 			addAutoPropsToAreaIfNecessary((Area)E);
 
 		if(E instanceof Physical)
 		{
-			final List<XMLLibrary.XMLTag> V=xmlLib.getContentsFromPieces(buf,"AFFECS");
+			final List<XMLTag> V=xmlLib.getContentsFromPieces(buf,"AFFECS");
 			if(V==null)
 			{
 				Log.errOut("CoffeeMaker","Error parsing 'AFFECS' of "+identifier(E,null)+".  Load aborted");
@@ -5306,6 +5916,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			return I.readableText(); // readabletext
 		case IMG:
 			return I.rawImage(); // img
+		case TAGS:
+			return CMParms.toListString(I.tags()); // tags
 		// case 23:
 		//	return getGenScripts(I,false);
 		}
@@ -5438,6 +6050,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		case IMG:
 			I.setImage(val);
 			break; // img
+		case TAGS:
+			for (final Enumeration<String> e = I.tags(); e.hasMoreElements();)
+				I.delTag(e.nextElement());
+			for (final String tag : CMParms.parseCommas(val, true))
+				I.addTag(tag);
+			break; // tags
 		/*
 		case 23:
 		{
@@ -5561,6 +6179,8 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 			return M.getFactionListing(); // factions
 		case VARMONEY:
 			return "" + M.getMoneyVariation(); // varmoney
+		case TAGS:
+			return CMParms.toListString(M.tags()); // tags
 		// case 23:
 		//	return getGenScripts(M,false);
 		}
@@ -5705,6 +6325,12 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		case IMG:
 			M.setImage(val);
 			break; // img
+		case TAGS:
+			for (final Enumeration<String> e = M.tags(); e.hasMoreElements();)
+				M.delTag(e.nextElement());
+			for (final String tag : CMParms.parseCommas(val, true))
+				M.addTag(tag);
+			break; // tags
 		case FACTIONS:
 		{
 			final List<String> V10 = CMParms.parseSemicolons(val, true); // factions
@@ -5871,6 +6497,170 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 	}
 
 	@Override
+	public List<Ability> getCodedEffects(final String spells, final Character delimiter)
+	{
+		final Vector<Ability> spellsV=new Vector<Ability>();
+		List<String> parts;
+		if(delimiter != null)
+			parts = CMParms.parseAny(spells, delimiter.charValue(), true, true);
+		else
+			parts = new XArrayList<String>(spells);
+		for(final String part : parts)
+		{
+			final StringBuilder parms=new StringBuilder("");
+			final StringBuilder settings=new StringBuilder("");
+			String abilityID="";
+			int state=0;
+			final StringBuilder s=new StringBuilder(part);
+			int depth=0;
+			for(int i=0;i<s.length();i++)
+			{
+				final char c=s.charAt(i);
+				switch(state)
+				{
+				case 0:
+					if(c =='\\')
+						s.deleteCharAt(i);
+					else
+					if(c == '(')
+					{
+						state=1;
+						depth=0;
+						abilityID=s.substring(0,i);
+					}
+					else
+					if(c == '[')
+					{
+						state=2;
+						depth=0;
+						abilityID=s.substring(0,i);
+					}
+					break;
+				case 1:
+					if((c=='\\')
+					&&(i<s.length()-1)
+					&&(s.charAt(i+1)=='('))
+						s.deleteCharAt(i);
+					else
+					if((c==')')&&(depth==0))
+						state=3;
+					else
+					{
+						parms.append(c);
+						if(c=='(')
+							depth++;
+						else
+						if(c==')')
+							depth--;
+					}
+					break;
+				case 2:
+					if((c=='\\')
+					&&(i<s.length()-1)
+					&&(s.charAt(i+1)=='['))
+						s.deleteCharAt(i);
+					else
+					if((c==']')&&(depth==0))
+						state=3;
+					else
+					{
+						settings.append(c);
+						if(c=='[')
+							depth++;
+						else
+						if(c==']')
+							depth--;
+					}
+					break;
+				case 3:
+					depth=0;
+					if(c == '(')
+						state=1;
+					else
+					if(c == '[')
+						state=2;
+					break;
+				}
+			}
+			if((state==0)&&(abilityID.length()==0))
+				abilityID=s.toString();
+			if(abilityID.length()>0)
+			{
+				final Ability A=CMClass.getAbility(abilityID);
+				if(A==null)
+					continue;
+				if(settings.length()>0)
+				{
+					final Map<String,String> map=CMParms.parseEQParms(settings.toString());
+					for(final String key : map.keySet())
+						A.setStat(key, map.get(key));
+				}
+				if(parms.length()>0)
+					A.setMiscText(parms.toString());
+				spellsV.add(A);
+			}
+		}
+		return spellsV;
+	}
+
+	@Override
+	public String packCodedSpellsOrBehaviors(final List<? extends CMObject> spells) throws CMException
+	{
+		final StringBuffer newVal = new StringBuffer("");
+		if(spells.size()==1)
+		{
+			newVal.append("*" + spells.get(0).ID() + ";");
+			if(spells.get(0) instanceof Ability)
+				newVal.append(((Ability)spells.get(0)).text());
+			else
+			if(spells.get(0) instanceof Behavior)
+				newVal.append(((Behavior)spells.get(0)).getParms());
+		}
+		else
+		{
+			if(spells.size()>1)
+			{
+				for(int s=0;s<spells.size();s++)
+				{
+					String txt;
+					if(spells.get(s) instanceof Ability)
+						txt=((Ability)spells.get(s)).text();
+					else
+					if(spells.get(s) instanceof Behavior)
+						txt=((Behavior)spells.get(s)).getParms();
+					else
+						txt="";
+					if(txt.length()>0)
+					{
+						final StringBuilder cleaned = new StringBuilder("");
+						for(int i=0;i<txt.length();i++)
+							if((txt.charAt(i)=='\\')&&(i<txt.length()))
+							{
+								cleaned.append("\\"+txt.charAt(i+1));
+								i++;
+							}
+							else
+							if(txt.charAt(i)==';')
+								cleaned.append("\\;");
+							else
+								cleaned.append(txt.charAt(i));
+						txt = cleaned.toString();
+						if((CMClass.getAbility(txt.trim())!=null)
+						||(CMClass.getBehavior(txt.trim())!=null))
+							throw new CMException("You may not have more than one spell when one of the spells parameters is a spell id or a ; character.");
+					}
+					newVal.append(spells.get(s).ID());
+					if(txt.length()>0)
+						newVal.append(";" + txt);
+					if(s<(spells.size()-1))
+						newVal.append(";");
+				}
+			}
+		}
+		return newVal.toString();
+	}
+
+	@Override
 	public List<CMObject> getCodedSpellsOrBehaviors(String spellsOrBehavsList)
 	{
 		final Vector<CMObject> spellsV=new Vector<CMObject>();
@@ -5899,7 +6689,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 				return spellsV;
 			}
 		}
-		final List<String> V=CMParms.parseSemicolons(spellsOrBehavsList,true);
+		final List<String> V=CMParms.parseAny(spellsOrBehavsList,';',false,true);
 		CMObject lastThing=null;
 		for(int v=0;v<V.size();v++)
 		{
@@ -5935,7 +6725,7 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 		final List<Pair<String, Integer>> V = new XVector<Pair<String, Integer>>();
 		if(xml!=null)
 		{
-			final List<XMLLibrary.XMLTag> mV = CMLib.xml().getContentsFromPieces(xml,"FACTIONS");
+			final List<XMLTag> mV = CMLib.xml().getContentsFromPieces(xml,"FACTIONS");
 			if (mV!=null)
 			{
 				for (int m=0;m<mV.size();m++)
@@ -5943,9 +6733,22 @@ public class CoffeeMaker extends StdLibrary implements GenericBuilder
 					final XMLTag mblk=mV.get(m);
 					final Integer amt = Integer.valueOf(mblk.value());
 					final String ID = mblk.getParmValue("ID");
-					if(mob != null)
-						mob.addFaction(ID,amt.intValue());
-					V.add(new Pair<String,Integer>(ID,amt));
+					if((ID != null)&&(ID.length()>0))
+					{
+						final Faction F = CMLib.factions().getFaction(ID);
+						if(F==null)
+						{
+							if(mob != null)
+								mob.addFaction(ID,amt.intValue());
+							V.add(new Pair<String,Integer>(ID,amt));
+						}
+						else
+						{
+							if(mob != null)
+								mob.addFaction(F.factionID(),amt.intValue());
+							V.add(new Pair<String,Integer>(F.factionID(),amt));
+						}
+					}
 				}
 			}
 		}

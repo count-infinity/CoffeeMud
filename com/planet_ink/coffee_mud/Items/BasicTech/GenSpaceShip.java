@@ -29,7 +29,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -53,12 +53,12 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 
 	protected Manufacturer	cachedManufact  = null;
 	protected String	 	manufacturer	= "RANDOM";
-	public long[]   		coordinates 	= new long[3];
-	public double[] 		direction   	= new double[2];
+	public Coord3D   		coordinates 	= new Coord3D();
+	public Dir3D	 		direction   	= new Dir3D();
 	public double			roll			= 0.0;
 	public double 			speed			= 0;
 	protected SpaceObject	spaceTarget 	= null;
-	protected double[]		facing			= new double[2];
+	protected Dir3D			facing			= new Dir3D();
 	protected Set<ShipFlag>	shipFlags		= new SHashSet<ShipFlag>();
 
 	protected volatile double				speedTick	= 0;
@@ -157,7 +157,7 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 		if((CMSecurity.isDebugging(DbgFlag.SPACESHIP))&&(getIsDocked()==null))
 			Log.debugOut("SpaceShip "+name()+" is docking at '"+R.displayText()+"' ("+R.roomID()+")");
 		if(R instanceof LocationRoom)
-			setCoords(CMLib.space().moveSpaceObject(((LocationRoom)R).coordinates(), ((LocationRoom)R).getDirectionFromCore(), radius()));
+			setCoords(((LocationRoom)R).coordinates());
 		CMLib.space().delObjectInSpace(getShipSpaceObject());
 		setSpeed(0);
 		super.dockHere(R);
@@ -172,18 +172,28 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 		final Room exitRoom = super.unDock(moveToOutside);
 		if(R instanceof LocationRoom)
 		{
-			setDirection(Arrays.copyOf(((LocationRoom)R).getDirectionFromCore(),2));
+			setDirection(((LocationRoom)R).getDirectionFromCore().copyOf());
 			CMLib.space().changeDirection(direction, CMLib.dice().plusOrMinus(Math.PI/10.0), CMath.abs(CMLib.dice().plusOrMinus(Math.PI/10.0)));
-			setFacing(Arrays.copyOf(direction(),2));
+			setFacing(direction().copyOf());
 		}
 		if(moveToOutside)
 		{
 			final SpaceObject o = getShipSpaceObject();
 			final SpaceObject planetO = CMLib.space().getSpaceObject(R, true);
-			final long[] newCoordinates = CMLib.space().moveSpaceObject(((LocationRoom)R).coordinates(), direction(), radius()+radius());
+			final Coord3D newCoordinates;
+			if(R instanceof LocationRoom)
+				newCoordinates = CMLib.space().moveSpaceObject(((LocationRoom)R).coordinates(), direction(), radius()+radius());
+			else
+			{
+				final SpaceObject op = CMLib.space().getSpaceObject(R, false);
+				if(op != null)
+					newCoordinates = CMLib.space().moveSpaceObject(op.coordinates(), direction(), radius()+radius());
+				else
+					newCoordinates = o.coordinates();
+			}
 			if((o != null)&&(R instanceof LocationRoom))
 			{
-				CMLib.space().addObjectToSpace(o,newCoordinates);
+				CMLib.space().addObjectToSpace(o, newCoordinates);
 				final double gravity = CMLib.space().getGravityForce(o, planetO);
 				setShipFlag(SpaceShip.ShipFlag.IN_THE_AIR,(gravity > 0.0));
 			}
@@ -302,9 +312,10 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 						{
 							if(command==Technical.TechCommand.ACCELERATION)
 							{
+								final boolean simulation = msg.targetMajor(CMMsg.MASK_INTERMSG);
 								final ShipDirectional.ShipDir dir=(ShipDirectional.ShipDir)parms[0];
 								final double amount=((Double)parms[1]).doubleValue();
-								final boolean isConst = ((Boolean)parms[2]).booleanValue();
+								final boolean isReaction = ((Boolean)parms[2]).booleanValue();
 								double finalAcceleration = 0;
 								double effectiveAcceleration = 0;
 								final double prevSpeed = speed();
@@ -316,54 +327,69 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 									case STARBOARD:
 										if(dockR==null)
 										{
-											finalAcceleration = -CMath.mul(amount,0.017);
+											finalAcceleration = -Math.toRadians(amount);
 											effectiveAcceleration = finalAcceleration;
-											CMLib.space().changeDirection(facing, finalAcceleration, 0.0);
-											if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-												Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing[0]);
+											if(!simulation)
+											{
+												CMLib.space().changeDirection(facing, finalAcceleration, 0.0);
+												//if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+												//	Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing.xyd());
+											}
 										}
 										break;
 									case PORT:
 										if(dockR==null)
 										{
-											finalAcceleration = CMath.mul(amount,0.017);
+											finalAcceleration = Math.toRadians(amount);
 											effectiveAcceleration = finalAcceleration;
-											CMLib.space().changeDirection(facing, finalAcceleration, 0.0);
-											if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-												Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing[0]);
+											if(!simulation)
+											{
+												CMLib.space().changeDirection(facing, finalAcceleration, 0.0);
+												//if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+												//	Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing.xyd());
+											}
 										}
 										break;
 									case DORSEL:
 										if(dockR==null)
 										{
-											finalAcceleration = -CMath.mul(amount,0.017);
+											finalAcceleration = -Math.toRadians(amount);
 											effectiveAcceleration = finalAcceleration;
-											CMLib.space().changeDirection(facing, 0.0, finalAcceleration);
-											if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-												Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing[1]);
+											if(!simulation)
+											{
+												CMLib.space().changeDirection(facing, 0.0, finalAcceleration);
+												//if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+												//	Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing.zd());
+											}
 										}
 										break;
 									case VENTRAL:
 										if(dockR==null)
 										{
-											finalAcceleration = CMath.mul(amount,0.017);
+											finalAcceleration = Math.toRadians(amount);
 											effectiveAcceleration = finalAcceleration;
-											CMLib.space().changeDirection(facing, 0.0, finalAcceleration);
-											if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-												Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing[1]);
+											if(!simulation)
+											{
+												CMLib.space().changeDirection(facing, 0.0, finalAcceleration);
+												//if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+												//	Log.debugOut("SpaceShip "+name()+" turns "+dir.toString()+" "+Math.toDegrees(finalAcceleration)+" to "+facing.zd());
+											}
 										}
 										break;
 									case FORWARD:
 									case AFT: // breaking thrusters
 									{
-										if(dockR!=null)
+										if(!simulation)
 										{
-											if(dir == ShipDir.FORWARD)
+											if(dockR!=null)
 											{
-												if(amount > SpaceObject.ACCELERATION_G)
+												if(dir == ShipDir.FORWARD)
 												{
-													unDock(true);
-													dockR=null;
+													if(amount > SpaceObject.ACCELERATION_G)
+													{
+														unDock(true);
+														dockR=null;
+													}
 												}
 											}
 										}
@@ -371,23 +397,25 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 										final double inAirFactor=(shipFlags.contains(ShipFlag.IN_THE_AIR))?(1.0-getOMLCoeff()):1.0;
 										//TODO: calculate inertia gforce damage here, and send the message
 										//^^ this should be LIKE acceleration, except it can be modified by antigrav stuff
-										if(!isConst)
+										if(!isReaction)
 										{
 											// a non-constant thruster means the ship attains speed in one burst,
 											// and slows in one burst as well.  It is therefore right and good
 											// to eliminate all speed, do a complicated gforce calc, and re-speed
-											this.setSpeed(0);
+											if(!simulation)
+												this.setSpeed(0);
 										}
 										//force/mass is the Gs felt by the occupants.. not force-mass
 										finalAcceleration = amount*inAirFactor;
 										effectiveAcceleration = finalAcceleration-this.speedTick;
-										if((dockR==null) && (effectiveAcceleration > 0))
+										if(((dockR==null) && (effectiveAcceleration > 0))
+										&&(!simulation))
 										{
-											final double[] moveDir = (dir == ShipDir.FORWARD) ? facing() : CMLib.space().getOppositeDir(facing());
+											final Dir3D moveDir = (dir == ShipDir.FORWARD) ? facing() : CMLib.space().getOppositeDir(facing());
 											CMLib.space().accelSpaceObject(this,moveDir,effectiveAcceleration); // have to do this to know new speed
 											if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
 												Log.debugOut("SpaceShip "+name()+" accelerates "+dir.toString()+" " +effectiveAcceleration);
-											this.speedTick += effectiveAcceleration;
+												this.speedTick += effectiveAcceleration;
 											if((speed() < prevSpeed) && (this.speed() < 0.5)) // enough slowing down!
 												setSpeed(0.0);
 										}
@@ -399,7 +427,8 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 									final MOB mob=CMClass.getFactoryMOB();
 									try
 									{
-										final CMMsg msg2=CMClass.getMsg(mob, this, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
+										final int msgType = CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG;// | (simulation?CMMsg.MASK_INTERMSG:0);
+										final CMMsg msg2=CMClass.getMsg(mob, this, this, CMMsg.NO_EFFECT, null, msgType, code, CMMsg.NO_EFFECT,null);
 										this.sendComputerMessage(mob, msg2);
 									}
 									finally
@@ -739,7 +768,7 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 				{
 					if(E.owner() instanceof Room)
 					{
-						if(((Room)E.owner()).okMessage(mob, msg))
+						if(E.owner().okMessage(mob, msg))
 							((Room)E.owner()).send(mob, msg);
 					}
 					else
@@ -840,13 +869,13 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 	}
 
 	@Override
-	public long[] coordinates()
+	public Coord3D coordinates()
 	{
 		return coordinates;
 	}
 
 	@Override
-	public double[] direction()
+	public Dir3D direction()
 	{
 		return direction;
 	}
@@ -864,13 +893,13 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 	}
 
 	@Override
-	public double[] facing()
+	public Dir3D facing()
 	{
 		return facing;
 	}
 
 	@Override
-	public void setFacing(final double[] dir)
+	public void setFacing(final Dir3D dir)
 	{
 		if(dir!=null)
 			this.facing=dir;
@@ -889,14 +918,14 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 	}
 
 	@Override
-	public void setCoords(final long[] coords)
+	public void setCoords(final Coord3D coords)
 	{
-		if((coords!=null)&&(coords.length==3))
+		if((coords!=null)&&(coords.length()==3))
 			CMLib.space().moveSpaceObject(this,coords);
 	}
 
 	@Override
-	public void setDirection(final double[] dir)
+	public void setDirection(final Dir3D dir)
 	{
 		if(dir!=null)
 			direction=dir;
@@ -939,7 +968,7 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 	}
 
 	@Override
-	public long[] center()
+	public Coord3D center()
 	{
 		return coordinates();
 	}
@@ -1045,17 +1074,17 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 		case 3:
 			return getManufacturerName();
 		case 4:
-			return CMParms.toListString(coordinates());
+			return CMParms.toListString(coordinates().toLongs());
 		case 5:
 			return "" + radius();
 		case 6:
 			return "" + roll();
 		case 7:
-			return CMParms.toListString(direction());
+			return CMParms.toListString(direction().toDoubles());
 		case 8:
 			return "" + speed();
 		case 9:
-			return CMParms.toListString(facing());
+			return CMParms.toListString(facing().toDoubles());
 		case 10:
 			return "" + techLevel();
 		default:
@@ -1081,10 +1110,10 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 			setManufacturerName(val);
 			break;
 		case 4:
-			setCoords(CMParms.toLongArray(CMParms.parseCommas(val, true)));
-			coordinates[0] = coordinates[0] % SpaceObject.Distance.GalaxyRadius.dm;
-			coordinates[1] = coordinates[1] % SpaceObject.Distance.GalaxyRadius.dm;
-			coordinates[2] = coordinates[2] % SpaceObject.Distance.GalaxyRadius.dm;
+			setCoords(new Coord3D(CMParms.toLongArray(CMParms.parseCommas(val, true))));
+			coordinates.x(coordinates.x().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
+			coordinates.y(coordinates.y().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
+			coordinates.z(coordinates.z().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
 			break;
 		case 5:
 			setRadius(CMath.s_long(val));
@@ -1093,13 +1122,13 @@ public class GenSpaceShip extends GenBoardable implements Electronics, SpaceShip
 			setRoll(CMath.s_double(val));
 			break;
 		case 7:
-			setDirection(CMParms.toDoubleArray(CMParms.parseCommas(val, true)));
+			setDirection(new Dir3D(CMParms.toDoubleArray(CMParms.parseCommas(val, true))));
 			break;
 		case 8:
 			setSpeed(CMath.s_double(val));
 			break;
 		case 9:
-			setFacing(CMParms.toDoubleArray(CMParms.parseCommas(val, true)));
+			setFacing(new Dir3D(CMParms.toDoubleArray(CMParms.parseCommas(val, true))));
 			break;
 		case 10:
 			setTechLevel(CMath.s_parseIntExpression(val));

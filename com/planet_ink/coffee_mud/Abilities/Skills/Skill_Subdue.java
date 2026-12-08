@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -56,9 +56,9 @@ public class Skill_Subdue extends StdSkill
 			return L("(Subdueing)");
 		else
 		if(affected instanceof MOB)
-			return L("(Subdueing "+whom.name((MOB)affected)+")");
+			return L("(Subdueing @x1)",whom.name((MOB)affected));
 		else
-			return L("(Subdueing "+whom.name()+")");
+			return L("(Subdueing @x1)",whom.name());
 	}
 
 	@Override

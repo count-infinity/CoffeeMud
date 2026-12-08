@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -123,6 +123,10 @@ public class Spell_Youth extends Spell
 					}
 					else
 						target.baseCharStats().setStat(CharStats.STAT_AGE,age);
+					final Room R = target.location();
+					final CMMsg msg2 = CMClass.getMsg(target, null, null, CMMsg.MASK_ALWAYS|CMMsg.TYP_AGE, CMMsg.NO_EFFECT, CMMsg.NO_EFFECT, null);
+					if((R!=null)&&R.okMessage(target, msg2))
+						R.send(target, msg2);
 					target.recoverCharStats();
 					target.recoverPhyStats();
 				}

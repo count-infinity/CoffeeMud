@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -302,8 +302,8 @@ public class MasterPaintingSkill extends PaintingSkill
 		{
 			final List<String> recipe=recipes.get(i);
 			final Item I=CMClass.getBasicItem("GenItem");
-			I.setName("a most awesome item");
-			I.setDisplayText("the most awesome item sits here.");
+			I.setName(L("a most awesome item"));
+			I.setDisplayText(L("the most awesome item sits here."));
 			I.text();
 			final int numColors=this.requiredColorsInRecipe(recipe.get(RCP_MASK));
 			this.found=I;

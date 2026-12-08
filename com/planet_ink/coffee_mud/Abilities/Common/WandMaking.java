@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -143,7 +143,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 							commonEmote(mob,L("<S-NAME> mess(es) up refitting @x1.",buildingI.name()));
 						else
 						{
-							commonEmote(mob,L("<S-NAME> mess(es) up "+this.getActivePresentTenseVerb()+" @x1.",buildingI.name()));
+							commonEmote(mob,L("<S-NAME> mess(es) up @x2 @x1.",buildingI.name(),getActivePresentTenseVerb()));
 							dropALoser(mob,buildingI);
 						}
 					}
@@ -210,7 +210,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 		||(!mayICraft((Item)E)))
 		{
 			if(!quiet)
-				commonTelL(mob,"That's not a "+name().toLowerCase()+" item.");
+				commonTelL(mob,"That's not a @x1 item.",name().toLowerCase());
 			return false;
 		}
 		return true;
@@ -245,12 +245,12 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 
 	protected String getActivePresentTenseVerb()
 	{
-		return "making";
+		return L("making");
 	}
 
 	protected String getActiveVerb()
 	{
-		return "make";
+		return L("make");
 	}
 
 	protected String getTriggerKeyword()
@@ -288,8 +288,9 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 		final String keyWord = getTriggerKeyword();
 		if(commands.size()==0)
 		{
-			commonTelL(mob,CMStrings.capitalizeAndLower(keyWord)+" what? Enter \""+keyWord+" list\" for a list, \""+keyWord+" info <item>\","
-							+ " \""+keyWord+" learn <item>\", \""+keyWord+" scan\", \""+keyWord+" mend <item>\", or \""+keyWord+" stop\" to cancel.");
+			final String cword = CMStrings.capitalizeFirstLetter(keyWord);
+			commonTelL(mob,"@x1 what? Enter \"@x2 list\" for a list, \"@x2 info <item>\","
+							+ " \"@x2 learn <item>\", \"@x2 scan\", \"@x2 mend <item>\", or \"@x2 stop\" to cancel.",cword,keyWord);
 			return false;
 		}
 		if((!auto)
@@ -322,7 +323,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 				allFlag=true;
 				mask="";
 			}
-			final StringBuffer buf=new StringBuffer(L("Item <S-NAME> <S-IS-ARE> skilled at "+getActivePresentTenseVerb()+":\n\r"));
+			final StringBuffer buf=new StringBuffer(L("Item <S-NAME> <S-IS-ARE> skilled at @x1:\n\r",getActivePresentTenseVerb()));
 			buf.append("^H"+
 						CMStrings.padRight(L("Item"),cols[0])+" "+
 						CMStrings.padRight(L("Lvl"),cols[1])+" "+
@@ -418,7 +419,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 		else
 		{
 			Item fire=null;
-			if(fireRequired)
+			if(isFireRequired())
 			{
 				fire=getRequiredFire(mob,autoGenerate);
 				if(fire==null)
@@ -455,7 +456,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to "+getActiveVerb()+" a '@x1'.  Try \""+keyWord+" list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to @x1 a '@x1'.  Try \"@x3 list\" for a list.",getActiveVerb(),recipeName,keyWord);
 				return false;
 			}
 
@@ -499,7 +500,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 					}
 					if((fire==null)||(!mob.location().isContent(fire)))
 					{
-						commonTelL(mob,"You'll need to build a fire first.");
+						commonFaiL(mob,commands,"You'll need to build a fire first.");
 						return false;
 					}
 				}
@@ -522,7 +523,7 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);
@@ -533,10 +534,10 @@ public class WandMaking extends EnhancedCraftingSkill implements ItemCraftor
 			else
 				itemName=CMLib.english().startWithAorAn(itemName);
 			buildingI.setName(itemName);
-			startStr=L("<S-NAME> start(s) "+getActivePresentTenseVerb()+" @x1.",buildingI.name());
-			displayText=L("You are "+getActivePresentTenseVerb()+" @x1",buildingI.name());
+			startStr=L("<S-NAME> start(s) @x2 @x1.",buildingI.name(),getActivePresentTenseVerb());
+			displayText=L("You are @x2 @x1",buildingI.name(),getActivePresentTenseVerb());
 			playSound=getSoundFile();
-			verb=L(""+getActivePresentTenseVerb()+" @x1",buildingI.name());
+			verb=getActivePresentTenseVerb()+" "+buildingI.name();
 			buildingI.setDisplayText(L("@x1 lies here",itemName));
 			buildingI.setDescription(determineDescription(itemName, buildingI.material(), deadMats, deadComps));
 			buildingI.basePhyStats().setWeight(getStandardWeight(woodRequired+compData[CF_AMOUNT],data[1][FOUND_CODE], bundling));

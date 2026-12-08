@@ -6,7 +6,7 @@ import com.planet_ink.coffee_mud.core.CMProps;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -359,8 +359,8 @@ public class Dice extends StdLibrary implements DiceLibrary
 			plus=plus*-1;
 			mul=-1;
 		}
-		if(plus>32768)
-			plus=32768;
+		if(plus>32767)
+			plus=32767;
 		return 	(plus+(dice<<15)+(roll<<(23)))*mul;
 	}
 

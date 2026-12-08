@@ -28,7 +28,7 @@ import java.util.Random;
 import java.util.Vector;
 
 /*
- * Copyright 2000-2024 Bo Zimmerman Licensed under the Apache License, Version
+ * Copyright 2005-2026 Bo Zimmerman Licensed under the Apache License, Version
  * 2.0 (the "License"); you may not use this file except in compliance with the
  * License. You may obtain a copy of the License at
  * http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law
@@ -1009,8 +1009,8 @@ public interface Faction extends CMCommon, MsgListener, Contingent
 		/**
 		 * A derivative of the event id, this will return a value of 0 or above
 		 * if the event id was of a particular Ability ACODE_.  Returns -1 if
-		 * this value does not apply, or an index into ACODE_DESCS.
-		 * @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#ACODE_DESCS
+		 * this value does not apply, or an index into ACODE DESCS.
+		 *
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#miscEvent()
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#eventID()
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#IDdomainFilter()
@@ -1035,8 +1035,8 @@ public interface Faction extends CMCommon, MsgListener, Contingent
 		/**
 		 * A derivative of the event id, this will return a value of 0 or above
 		 * if the event id was of a particular Ability DOMAIN_.  Returns -1 if
-		 * this value does not apply, or an index into DOMAIN.DESCS.
-		 * @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#DOMAIN.DESCS
+		 * this value does not apply, or an index into DOMAIN DESCS.
+		 * @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability.DOMAIN#DESCS
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#eventID()
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#miscEvent()
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FactionChangeEvent#IDclassFilter()
@@ -1600,7 +1600,7 @@ public interface Faction extends CMCommon, MsgListener, Contingent
 		/**
 		 * An ability code that an ability must be in order for this usage to apply, or -1
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FAbilityUsage#abilityFlags()
-		 * @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#ACODE_DESCS
+		 *
 		 * @return an ability code that an ability must be in order for this usage to apply, or -1
 		 */
 		public int type();
@@ -1608,7 +1608,7 @@ public interface Faction extends CMCommon, MsgListener, Contingent
 		/**
 		 * An ability domain that an ability must be in order for this usage to apply, or -1
 		 * @see com.planet_ink.coffee_mud.Common.interfaces.Faction.FAbilityUsage#abilityFlags()
-		 * @see com.planet_ink.coffee_mud.Abilities.interfaces.Ability#DOMAIN.DESCS
+		 *
 		 * @return an ability domain that an ability must be in order for this usage to apply, or -1
 		 */
 		public int domain();

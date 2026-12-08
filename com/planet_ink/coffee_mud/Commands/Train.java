@@ -8,19 +8,20 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,8 +40,6 @@ public class Train extends StdCommand
 	public Train()
 	{
 	}
-
-	protected Pair<String,Map<Trainable,Pair<Integer,Cost>>> trainCosts = null;
 
 	private final String[] access=I(new String[]{"TRAIN","TR","TRA"});
 	@Override
@@ -66,15 +65,18 @@ public class Train extends StdCommand
 		}
 	}
 
-	public Pair<Integer,Cost> getTrainCost(final Trainable t)
+	protected Pair<Integer,Cost> getTrainCost(final Trainable t)
 	{
 		final Map<Trainable,Pair<Integer,Cost>> cost = getTrainCosts();
 		return cost.get(t);
 	}
 
-	public synchronized Map<Trainable,Pair<Integer,Cost>> getTrainCosts()
+	@SuppressWarnings("unchecked")
+	protected synchronized Map<Trainable,Pair<Integer,Cost>> getTrainCosts()
 	{
 		final String trainCostStr = CMProps.getVar(CMProps.Str.TRAINCOSTS);
+		Pair<String,Map<Trainable,Pair<Integer,Cost>>> trainCosts = (Pair<String,Map<Trainable,Pair<Integer,Cost>>>)
+				Resources.getResource("SYSTEM_TRAIN_COSTS");
 		if((trainCosts == null)||(!trainCostStr.equals(trainCosts.first)))
 		{
 			final Map<Trainable,Pair<Integer,Cost>> costs = new Hashtable<Trainable,Pair<Integer,Cost>>();
@@ -110,11 +112,12 @@ public class Train extends StdCommand
 				}
 			}
 			trainCosts = new Pair<String,Map<Trainable,Pair<Integer,Cost>>>(trainCostStr,costs);
+			Resources.submitResource("SYSTEM_TRAIN_COSTS", trainCosts);
 		}
 		return trainCosts.second;
 	}
 
-	public List<String> getAllPossibleThingsToTrainFor()
+	protected List<String> getAllPossibleThingsToTrainFor()
 	{
 		final List<String> V=new Vector<String>();
 		for(final Trainable t : getTrainCosts().keySet())
@@ -133,7 +136,7 @@ public class Train extends StdCommand
 		return V;
 	}
 
-	public Map<CharClass,Integer> getAvailableCharClasses(final MOB mob)
+	protected Map<CharClass,Integer> getAvailableCharClasses(final MOB mob)
 	{
 		final Map<CharClass,Integer> classes = new HashMap<CharClass,Integer>();
 		final Area A = CMLib.map().areaLocation(mob);
@@ -160,17 +163,18 @@ public class Train extends StdCommand
 		return classes;
 	}
 
-	public String filter(final MOB mob, final String s)
+	protected String filter(final MOB mob, final String s)
 	{
 		return CMLib.coffeeFilter().fullOutFilter(null, mob, mob, mob, mob, s, false);
 	}
 
-	public String plural(final int amt, final String wd)
+	protected String plural(final int amt, final String wd)
 	{
 		if(amt == 1)
 			return wd;
 		return CMLib.english().makePlural(wd);
 	}
+
 	@Override
 	public boolean execute(final MOB mob, final List<String> commands, final int metaFlags)
 		throws java.io.IOException
@@ -184,7 +188,7 @@ public class Train extends StdCommand
 				final Cost costAmount=CMLib.login().getTrainingCost(mob, i, true);
 				if(costAmount != null)
 				{
-					final CostManager man = CMLib.utensils().createCostManager(costAmount);
+					final CostManager man = CMLib.utensils().createCostManager(costAmount.type(), costAmount.priceD(), costAmount.currency());
 					cols.add("^H"+CMStrings.padRight(CMStrings.capitalizeAndLower(CharStats.CODES.DESC(i)),14)+"^N"
 							+CMStrings.limit(man.requirements(mob).toUpperCase(),10));
 				}
@@ -192,7 +196,7 @@ public class Train extends StdCommand
 			for(final Trainable t : getTrainCosts().keySet())
 			{
 				final Pair<Integer,Cost> cost = getTrainCosts().get(t);
-				final CostManager man = CMLib.utensils().createCostManager(cost.second);
+				final CostManager man = CMLib.utensils().createCostManager(cost.second.type(), cost.second.priceD(), cost.second.currency());
 				final int num = cost.first.intValue();
 				cols.add("^H"+CMStrings.padRight(num+" "+CMStrings.capitalizeAndLower(t.word),14)+"^N"
 						+CMStrings.limit(man.requirements(mob).toUpperCase(),10));
@@ -210,7 +214,18 @@ public class Train extends StdCommand
 			return false;
 		}
 		commands.remove(0);
+		boolean noprompt=false;
 		String teacherName=null;
+		if((commands.size()>1)&&("noprompt".equalsIgnoreCase(commands.get(commands.size()-1))))
+		{
+			commands.remove(commands.size()-1);
+			noprompt=true;
+		}
+		if((commands.size()>1)&&("noprompt".equalsIgnoreCase(commands.get(0))))
+		{
+			commands.remove(0);
+			noprompt=true;
+		}
 		if(commands.size()>1)
 		{
 			teacherName=commands.get(commands.size()-1);
@@ -270,7 +285,7 @@ public class Train extends StdCommand
 						theClass=C;
 						if(trainCost<0)
 							return false;
-						cost = new CostDef.Cost(trainCost, CostType.TRAIN, null);
+						cost = CMLib.utensils().createCost(CostType.TRAIN, trainCost, null);
 					}
 					break;
 				}
@@ -304,7 +319,12 @@ public class Train extends StdCommand
 				return false;
 			}
 		}
-		final CostManager finalCost = CMLib.utensils().createCostManager(cost);
+		if(cost == null)
+		{
+			CMLib.commands().postCommandFail(mob,origCmds,L("Something is wrong with that train attempt."));
+			return false;
+		}
+		final CostManager finalCost = CMLib.utensils().createCostManager(cost.type(),cost.priceD(),cost.currency());
 		if(!finalCost.doesMeetCostRequirements(mob))
 		{
 			final String ofWhat=finalCost.costType(mob);
@@ -389,9 +409,10 @@ public class Train extends StdCommand
 		if(trainType==Trainable.CCLASS)
 		{
 			boolean canTeach=false;
+			final CharClass currentC = mob.charStats().getCurrentClass();
 			for(int c=0;c<teacher.charStats().numClasses();c++)
 			{
-				if(teacher.charStats().getMyClass(c).baseClass().equals(mob.charStats().getCurrentClass().baseClass()))
+				if(teacher.charStats().getMyClass(c).baseClass().equals(currentC.baseClass()))
 					canTeach=true;
 			}
 			if((!canTeach)
@@ -427,102 +448,234 @@ public class Train extends StdCommand
 			curStat=mob.baseCharStats().getStat(abilityCode);
 		}
 
-		final CMMsg msg=CMClass.getMsg(teacher,mob,null,CMMsg.MSG_NOISYMOVEMENT,L("<S-NAME> train(s) with <T-NAMESELF>."));
+		final Environmental details = (Environmental)CMClass.getCommon("DefaultEnvironmental");
+		details.setStat("COST", cost.value());
+		switch(trainType)
+		{
+		case ATTRIBUTE:
+			details.setStat("TYPE", CharStats.CODES.NAME(abilityCode));
+			break;
+		case CCLASS:
+			details.setStat("TYPE", CMClass.classID(theClass));
+			break;
+		default:
+			details.setStat("TYPE",trainType.name());
+			break;
+		}
+		final CMMsg msg=CMClass.getMsg(teacher,mob,details,CMMsg.MSG_TRAIN,L("<S-NAME> train(s) with <T-NAMESELF>."));
+		msg.setValue(gainAmount);
 		if(!mob.location().okMessage(mob,msg))
 		{
 			CMLib.commands().postCommandRejection(teacher,mob, null,origCmds);
 			return false;
 		}
-		mob.location().send(mob,msg);
-		finalCost.doSpend(mob);
+		gainAmount = msg.value();
+		final Cost C = cost;
+		final CostManager CM = finalCost;
+		final MOB M = mob;
+		final Trainable T = trainType;
+		final int GA = gainAmount;
+		final int CS = curStat;
+		final CharClass CC = theClass;
+		final CMMsg SM = msg;
+		final String trainForDesc;
 		switch(trainType)
 		{
 		case MANA:
-			mob.tell(L("You feel more powerful!"));
-			mob.baseState().setMana(mob.baseState().getMana()+gainAmount);
-			mob.maxState().setMana(mob.maxState().getMana()+gainAmount);
-			mob.curState().setMana(mob.curState().getMana()+gainAmount);
+			trainForDesc = CMLib.lang().L("@x1 mana", ""+gainAmount);
 			break;
 		case MOVES:
-			mob.tell(L("You feel more rested!"));
-			mob.baseState().setMovement(mob.baseState().getMovement()+gainAmount);
-			mob.maxState().setMovement(mob.maxState().getMovement()+gainAmount);
-			mob.curState().setMovement(mob.curState().getMovement()+gainAmount);
+			trainForDesc = CMLib.lang().L("@x1 movement", ""+gainAmount);
 			break;
 		case GAIN:
-			mob.tell(L("You feel more trainable!"));
-			mob.setTrains(mob.getTrains()+gainAmount);
+			trainForDesc = CMLib.lang().L("@x1 training point(s)", ""+gainAmount);
 			break;
 		case PRACTICES:
-			mob.tell(L("You feel more educatable!"));
-			mob.setPractices(mob.getPractices()+gainAmount);
+			trainForDesc = CMLib.lang().L("@x1 practice point(s)", ""+gainAmount);
 			break;
 		case ATTRIBUTE:
 		default:
 			switch(abilityCode)
 			{
 			case CharStats.STAT_STRENGTH:
-				mob.tell(L("You feel stronger!"));
-				mob.baseCharStats().setStat(CharStats.STAT_STRENGTH,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 strength", ""+gainAmount);
 				break;
 			case CharStats.STAT_INTELLIGENCE:
-				mob.tell(L("You feel smarter!"));
-				mob.baseCharStats().setStat(CharStats.STAT_INTELLIGENCE,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 intelligence", ""+gainAmount);
 				break;
 			case CharStats.STAT_DEXTERITY:
-				mob.tell(L("You feel more dextrous!"));
-				mob.baseCharStats().setStat(CharStats.STAT_DEXTERITY,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 dexterity", ""+gainAmount);
 				break;
 			case CharStats.STAT_CONSTITUTION:
-				mob.tell(L("You feel healthier!"));
-				mob.baseCharStats().setStat(CharStats.STAT_CONSTITUTION,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 constitution", ""+gainAmount);
 				break;
 			case CharStats.STAT_CHARISMA:
-				mob.tell(L("You feel more charismatic!"));
-				mob.baseCharStats().setStat(CharStats.STAT_CHARISMA,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 charisma", ""+gainAmount);
 				break;
 			case CharStats.STAT_WISDOM:
-				mob.tell(L("You feel wiser!"));
-				mob.baseCharStats().setStat(CharStats.STAT_WISDOM,curStat+gainAmount);
-				mob.recoverCharStats();
+				trainForDesc = CMLib.lang().L("@x1 wisdom", ""+gainAmount);
 				break;
 			default:
 				if(CMParms.contains(CharStats.CODES.BASECODES(), abilityCode))
-				{
-					mob.tell(L("You feel more @x1!",CharStats.CODES.NAME(abilityCode)));
-					mob.baseCharStats().setStat(abilityCode,curStat+gainAmount);
-					mob.recoverCharStats();
-				}
+					trainForDesc = CMLib.lang().L("@x1 "+CharStats.CODES.NAME(abilityCode).toLowerCase(), ""+gainAmount);
+				else
+					trainForDesc = "nothing";
 				break;
 			}
 			break;
 		case HITPOINTS:
-			mob.tell(L("You feel even healthier!"));
-			mob.baseState().setHitPoints(mob.baseState().getHitPoints()+gainAmount);
-			mob.maxState().setHitPoints(mob.maxState().getHitPoints()+gainAmount);
-			mob.curState().setHitPoints(mob.curState().getHitPoints()+gainAmount);
+			trainForDesc = CMLib.lang().L("@x1 hit point(s)", ""+gainAmount);
 			break;
 		case CCLASS:
 			if(theClass!=null)
-			{
-				int classLevel=mob.charStats().getClassLevel(theClass);
-				if(classLevel<0)
-					classLevel=0;
-				mob.tell(L("You have undergone @x1 training!",theClass.name(classLevel)));
-				mob.baseCharStats().getCurrentClass().endCharacter(mob);
-				mob.baseCharStats().setCurrentClass(theClass);
-				if((!mob.isMonster())&&(mob.soulMate()==null))
-					CMLib.coffeeTables().bump(mob,CoffeeTableRow.STAT_CLASSCHANGE);
-				mob.recoverCharStats();
-				mob.charStats().getCurrentClass().startCharacter(mob,false,true);
-			}
+				trainForDesc = CMLib.lang().L("@x1 training", ""+theClass.name());
+			else
+				trainForDesc = "nothing";
 			break;
 		}
+
+		final Cost costMaker = CMLib.utensils().createCost(null, 0.0, null);
+		final Runnable trainR = new Runnable()
+		{
+			final CMMsg msg = SM;
+			MOB mob=M;
+			Cost cost =C;
+			CostManager finalCost = CM;
+			Trainable trainType = T;
+			int gainAmount=GA;
+			int curStat = CS;
+			CharClass theClass = CC;
+			@Override
+			public void run()
+			{
+				mob.location().send(mob,msg);
+				final String costStr = msg.tool().isStat("COST")?msg.tool().getStat("COST"):cost.value();
+				if(!costStr.equals(cost.value()))
+				{
+					cost = costMaker.valueOf(costStr);
+					if(cost != null)
+						finalCost=CMLib.utensils().createCostManager(cost.type(), cost.priceD(), cost.currency());
+				}
+				finalCost.doSpend(mob);
+				switch(trainType)
+				{
+				case MANA:
+					mob.tell(L("You feel more powerful!"));
+					mob.baseState().setMana(mob.baseState().getMana()+gainAmount);
+					mob.maxState().setMana(mob.maxState().getMana()+gainAmount);
+					mob.curState().setMana(mob.curState().getMana()+gainAmount);
+					break;
+				case MOVES:
+					mob.tell(L("You feel more rested!"));
+					mob.baseState().setMovement(mob.baseState().getMovement()+gainAmount);
+					mob.maxState().setMovement(mob.maxState().getMovement()+gainAmount);
+					mob.curState().setMovement(mob.curState().getMovement()+gainAmount);
+					break;
+				case GAIN:
+					mob.tell(L("You feel more trainable!"));
+					mob.setTrains(mob.getTrains()+gainAmount);
+					break;
+				case PRACTICES:
+					mob.tell(L("You feel more educatable!"));
+					mob.setPractices(mob.getPractices()+gainAmount);
+					break;
+				case ATTRIBUTE:
+				default:
+					switch(abilityCode)
+					{
+					case CharStats.STAT_STRENGTH:
+						mob.tell(L("You feel stronger!"));
+						mob.baseCharStats().setStat(CharStats.STAT_STRENGTH,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					case CharStats.STAT_INTELLIGENCE:
+						mob.tell(L("You feel smarter!"));
+						mob.baseCharStats().setStat(CharStats.STAT_INTELLIGENCE,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					case CharStats.STAT_DEXTERITY:
+						mob.tell(L("You feel more dextrous!"));
+						mob.baseCharStats().setStat(CharStats.STAT_DEXTERITY,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					case CharStats.STAT_CONSTITUTION:
+						mob.tell(L("You feel healthier!"));
+						mob.baseCharStats().setStat(CharStats.STAT_CONSTITUTION,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					case CharStats.STAT_CHARISMA:
+						mob.tell(L("You feel more charismatic!"));
+						mob.baseCharStats().setStat(CharStats.STAT_CHARISMA,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					case CharStats.STAT_WISDOM:
+						mob.tell(L("You feel wiser!"));
+						mob.baseCharStats().setStat(CharStats.STAT_WISDOM,curStat+gainAmount);
+						mob.recoverCharStats();
+						break;
+					default:
+						if(CMParms.contains(CharStats.CODES.BASECODES(), abilityCode))
+						{
+							mob.tell(L("You feel more @x1!",CharStats.CODES.NAME(abilityCode)));
+							mob.baseCharStats().setStat(abilityCode,curStat+gainAmount);
+							mob.recoverCharStats();
+						}
+						break;
+					}
+					break;
+				case HITPOINTS:
+					mob.tell(L("You feel even healthier!"));
+					mob.baseState().setHitPoints(mob.baseState().getHitPoints()+gainAmount);
+					mob.maxState().setHitPoints(mob.maxState().getHitPoints()+gainAmount);
+					mob.curState().setHitPoints(mob.curState().getHitPoints()+gainAmount);
+					break;
+				case CCLASS:
+					if(theClass!=null)
+					{
+						int classLevel=mob.charStats().getClassLevel(theClass);
+						if(classLevel<0)
+							classLevel=0;
+						mob.tell(L("You have undergone @x1 training!",theClass.name(classLevel)));
+						mob.baseCharStats().getCurrentClass().endCharacter(mob);
+						mob.baseCharStats().setCurrentClass(theClass);
+						if((!mob.isMonster())&&(mob.soulMate()==null))
+							CMLib.coffeeTables().bump(mob,CoffeeTableRow.STAT_CLASSCHANGE);
+						mob.recoverCharStats();
+						mob.charStats().getCurrentClass().startCharacter(mob,false,true);
+					}
+					break;
+				}
+			}
+		};
+		final Session session = mob.session();
+		if(session==null || session.isStopped() || noprompt)
+			trainR.run();
+		else
+			session.prompt(new InputCallback(InputCallback.Type.CONFIRM,"N")
+			{
+				final Runnable run = trainR;
+				final String costStr = CMLib.beanCounter().getCostDescription(C);
+				final String trainFor = trainForDesc;
+				@Override
+				public void showPrompt()
+				{
+					session.promptPrint(L("Spend @x1 for @x2? (y/N)?", costStr, trainFor));
+				}
+
+				@Override
+				public void timedOut()
+				{
+				}
+
+				@Override
+				public void callBack()
+				{
+					if(this.confirmed)
+					{
+						run.run();
+					}
+				}
+			});
 		return false;
 	}
 

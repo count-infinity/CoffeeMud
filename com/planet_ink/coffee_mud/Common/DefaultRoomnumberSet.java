@@ -18,10 +18,10 @@ import java.util.*;
 import java.util.Map.Entry;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -97,6 +97,14 @@ public class DefaultRoomnumberSet implements RoomnumberSet
 	}
 
 	@Override
+	public void clear()
+	{
+		this.root.clear();
+		this.lastChangedTime = System.currentTimeMillis();
+	}
+
+
+	@Override
 	public void setSingleAreaFlag(final boolean tf)
 	{
 		this.singleAreaFlag = tf;
@@ -157,7 +165,9 @@ public class DefaultRoomnumberSet implements RoomnumberSet
 			if(CI==null)
 				return;
 			x=theRest.indexOf("#(");
-			if((x>=0)&&(theRest.endsWith(")"))&&(CMath.isInteger(theRest.substring(0,x))))
+			if((x>=0)
+			&&(theRest.endsWith(")"))
+			&&(CMath.isInteger(theRest.substring(0,x))))
 			{
 				final int comma=theRest.indexOf(",",x);
 				if(comma>0)
@@ -380,10 +390,10 @@ public class DefaultRoomnumberSet implements RoomnumberSet
 	@Override
 	public void parseXML(final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if((V==null)||(V.size()==0))
 			return;
-		final List<XMLLibrary.XMLTag> xV=CMLib.xml().getContentsFromPieces(V,"AREAS");
+		final List<XMLTag> xV=CMLib.xml().getContentsFromPieces(V,"AREAS");
 		root.clear();
 		String ID=null;
 		String NUMS=null;
@@ -422,7 +432,9 @@ public class DefaultRoomnumberSet implements RoomnumberSet
 			theRest=areaName.substring(x+1).trim();
 			areaName=areaName.substring(0,x);
 			x=theRest.indexOf("#(");
-			if((x>=0)&&(theRest.endsWith(")"))&&(CMath.isInteger(theRest.substring(0,x))))
+			if((x>=0)
+			&&(theRest.endsWith(")"))
+			&&(CMath.isInteger(theRest.substring(0,x))))
 			{
 				final int comma=theRest.indexOf(",",x);
 				if(comma>0)
@@ -436,7 +448,7 @@ public class DefaultRoomnumberSet implements RoomnumberSet
 			}
 			else
 			if(CMath.isInteger(theRest))
-				roomNum=Integer.parseInt(theRest.substring(x+1).trim());
+				roomNum=Integer.parseInt(theRest);
 		}
 		else
 		if(!str.equals("START"))

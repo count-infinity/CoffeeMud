@@ -21,7 +21,7 @@ import java.util.*;
 import java.util.Map.Entry;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -79,6 +79,12 @@ public class Fighter_PlanarVeteran extends FighterSkill
 	public int classificationCode()
 	{
 		return Ability.ACODE_SKILL|Ability.DOMAIN_NATURELORE;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([PLANE_NAME(prompt=Plane name/colh=Plane)]=[NUMBER(prompt=Expiration epoch ms/colh=Expires)])..,)(,)";
 	}
 
 	@Override

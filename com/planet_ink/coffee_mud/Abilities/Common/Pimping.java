@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -104,7 +104,7 @@ public class Pimping extends CommonSkill
 		}
 		else
 		{
-			commonTelL(mob,"Pimp whom to whom?");
+			commonFaiL(mob,commands,"Pimp whom to whom?");
 			return false;
 		}
 		if(commands.size()==0)
@@ -118,7 +118,7 @@ public class Pimping extends CommonSkill
 			return false;
 		if(!CMLib.flags().isASlave(slaveM, mob))
 		{
-			commonTelL(mob,slaveM,null,"<T-NAME> do(es)n't seem to be your slave.");
+			commonFaiL(mob,commands,slaveM,null,"<T-NAME> do(es)n't seem to be your slave.");
 			return false;
 		}
 
@@ -139,8 +139,11 @@ public class Pimping extends CommonSkill
 					{
 						final long expires = System.currentTimeMillis()
 								+ ((CMProps.getTicksPerMudHour()-super.getXLEVELLevel(mob)) * CMProps.getTickMillis());
-						P.setStat("PIMP", johnM.Name());
-						P.setStat("PIMPEXPIRE", ""+expires);
+						if(P instanceof Modifiable)
+						{
+							((Modifiable)P).setStat("PIMP", johnM.Name());
+							((Modifiable)P).setStat("PIMPEXPIRE", ""+expires);
+						}
 						if(slaveM.amFollowing()!=null)
 							CMLib.commands().postFollow(slaveM, null, true);
 						CMLib.commands().postFollow(slaveM, johnM , false);

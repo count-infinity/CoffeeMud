@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -137,6 +137,19 @@ public class Prop_LangTranslator extends Property implements Language
 					logError("Bad parm: '"+s+"'");
 			}
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			   + "((\")[NUMBER(prompt=Chance Pct/colh=Pct)](%)(\"))/"
+			   + "((\")`[STRINGORNULL(prompt=Word/colh=Word)](\"))/"
+			   + "((\")'[STRINGORNULL(prompt=Word/colh=Word)](\"))/"
+			   + "((\")#[STRINGORNULL(prompt=Trusted/colh=Trusted)](\"))/"
+			   + "((\")[CHECK(name=notranslate/prompt=No Translate/colh=NoTrans)](\"))/"
+			   + "((\")([ABILITY_ID(prompt=Skill ID/colh=Skill)])(\"))"
+			   + ")...)";
 	}
 
 	@Override

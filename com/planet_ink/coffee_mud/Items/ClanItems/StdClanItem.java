@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -89,6 +89,8 @@ public class StdClanItem extends StdItem implements ClanItem
 			return L("a paper");
 		case SAILORSCAP:
 			return L("a cap");
+		case SIGNPOST:
+			return L("a signpost");
 		case SPECIALAPRON:
 			return L("an apron");
 		case SPECIALOTHER:
@@ -306,8 +308,13 @@ public class StdClanItem extends StdItem implements ClanItem
 		List<List<String>> V = (List<List<String>>) Resources.getResource("PARSED: clancraft.txt");
 		if (V == null)
 		{
-			final StringBuffer str = new CMFile(Resources.buildResourcePath("skills") + "clancraft.txt", null, CMFile.FLAG_LOGERRORS).text();
-			V = loadList(str);
+			V = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+"clancraft.txt",null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				V.addAll(loadList(str));
+			}
+			V=new ReadOnlyList<List<String>>(V);
 			if (V.size() == 0)
 				Log.errOut("StdClanItem", "Recipes not found!");
 			Resources.submitResource("PARSED: clancrtaft.txt", V);

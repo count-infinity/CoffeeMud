@@ -12,7 +12,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,17 @@ public class Nanny extends StdBehavior
 	public String ID()
 	{
 		return "Nanny";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+			+ "(RATE=[DECIMAL(prompt=Hourly rate per item/colh=Rate)])/"
+			+ "(NAME=(\")[STRING(prompt=Place name/colh=Name)...](\"))/"
+			+ "(WATCHES=(\")[STRING(prompt=Watch list/colh=Watches)..\"](\"))"
+			+ ")...)"
+			+ "(|~|[XML(prompt=Drop-off data/colh=DropOff).. ])";
 	}
 
 	@Override
@@ -228,7 +239,7 @@ public class Nanny extends StdBehavior
 		for(int v=0;v<V.size();v++)
 		{
 			final PhysicalAgent E=V.get(v);
-			if(CMLib.flags().isBaby(E)||CMLib.flags().isChild(E))
+			if(CMLib.flags().isBaby(E)||CMLib.flags().isAgedChild(E))
 				babies++;
 			else
 			if(isMount(E))
@@ -469,11 +480,11 @@ public class Nanny extends StdBehavior
 			return false;
 		if((watchesBabies)&&(CMLib.flags().isBaby(E)))
 			return true;
-		if((watchesChildren)&&(CMLib.flags().isChild(E))&&(!CMLib.flags().isBaby(E)))
+		if((watchesChildren)&&(CMLib.flags().isAgedChild(E))&&(!CMLib.flags().isBaby(E)))
 			return true;
 		if((watchesMounts)&&(isMount(E)))
 			return true;
-		if((watchesMOBFollowers)&&(E instanceof MOB)&&(!isMount(E))&&(!CMLib.flags().isChild(E))&&(!CMLib.flags().isBaby(E)))
+		if((watchesMOBFollowers)&&(E instanceof MOB)&&(!isMount(E))&&(!CMLib.flags().isAgedChild(E))&&(!CMLib.flags().isBaby(E)))
 			return true;
 		if((this.watchesWagons)
 		&&(E instanceof Rideable)
@@ -497,28 +508,18 @@ public class Nanny extends StdBehavior
 		return false;
 	}
 
-	public MOB ultimateFollowing(final Environmental E)
-	{
-		MOB ultimateFollowing=null;
-		if(E instanceof MOB)
-			ultimateFollowing=((MOB)E).amUltimatelyFollowing();
-		return ultimateFollowing;
-	}
-
 	public MOB getMommyOf(final Physical P)
 	{
 		if((P instanceof Item)
 		&&(((Item)P).owner() instanceof MOB)
 		&&(!((MOB)((Item)P).owner()).isMonster()))
 			return (MOB)((Item)P).owner();
+
 		if((P instanceof MOB)
 		&&(((MOB)P).amFollowing()!=null)
-		&&(!((MOB)P).amFollowing().isMonster()))
+		&&(((MOB)P).amFollowing().isPlayer()||(!((MOB)P).amFollowing().isMonster())))
 			return ((MOB)P).amFollowing();
-		if((P instanceof MOB)
-		&&(ultimateFollowing(P)!=null)
-		&&(!ultimateFollowing(P).isMonster()))
-			return ultimateFollowing(P);
+
 		if(P instanceof Rideable)
 		{
 			final Rideable R=(Rideable)P;
@@ -681,7 +682,8 @@ public class Nanny extends StdBehavior
 				if((change>0.0)&&(C!=null))
 				{
 					// this message will actually end up triggering the hand-over.
-					final CMMsg newMsg=CMClass.getMsg((MOB)host,source,C,CMMsg.MSG_SPEAK,L("^T<S-NAME> say(s) 'Heres your change.' to <T-NAMESELF>.^?"));
+					final CMMsg newMsg=CMClass.getMsg((MOB)host,source,C,CMMsg.MSG_SPEAK,
+							L("^T<S-NAME> say(s) 'Heres your change.' to <T-NAMESELF>.^?"));
 					C.setOwner((MOB)host);
 					final long num=C.getNumberOfCoins();
 					final String curr=C.getCurrency();
@@ -861,7 +863,7 @@ public class Nanny extends StdBehavior
 	{
 		if(!super.tick(ticking,tickID))
 			return false;
-		if((!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((!CMProps.isState(CMProps.HostState.RUNNING))
 		||((!(ticking instanceof Environmental))))
 			return true;
 		if(dropOffs==null)
@@ -874,7 +876,7 @@ public class Nanny extends StdBehavior
 				parms=parms.substring(0,3);
 				if(codes.trim().length()>0)
 				{
-					final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(codes);
+					final List<XMLTag> V=CMLib.xml().parseAllXML(codes);
 					XMLTag P=null;
 					long time=0;
 					String eName=null;
@@ -1051,7 +1053,7 @@ public class Nanny extends StdBehavior
 
 			}
 			else
-			if(CMLib.flags().isChild(PA))
+			if(CMLib.flags().isAgedChild(PA))
 			{
 				if(CMLib.dice().rollPercentage()>20)
 					R.show(mob, PA, CMMsg.MSG_NOISYMOVEMENT,L("<S-NAME> play(s) with <T-NAME>."));

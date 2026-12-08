@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -100,12 +100,22 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	protected int						hardBumpLevel	= 0;
 	protected CompiledFormula			levelFormula	= null;
 	protected final Map<String,long[]>	recentVisits	= new TreeMap<String,long[]>();
+	protected String					overrideCastMsg	= null;
+	protected String					overrideFotMsg	= null;
+	protected String					overrideFinMsg	= null;
 
 	protected final static long			hardBumpTimeout	= (60L * 60L * 1000L);
 
 	protected PairList<Pair<Integer,Integer>,PairList<String,String>> enableList=null;
 
 	protected static final AtomicInteger planeIDNum = new AtomicInteger(0);
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because never copied to affects
+	}
 
 	/**
 	 * @return the oldRoom
@@ -195,6 +205,12 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	public void setPlanarName(final String planeName)
 	{
 		setMiscText(planeName);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([PLANE_NAME(prompt=Plane Name/colh=Plane).. ])";
 	}
 
 	/**
@@ -352,17 +368,10 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 				return "ERROR: Unknown planar var: "+key;
 		}
 		planeParms.put(PlanarVar.ID.toString(), planeName);
+		final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/planesofexistence.txt"), null, CMFile.FLAG_FORCEALLOW);
 		if(!map.containsKey(planeName.trim().toUpperCase()))
 		{
-			String previ="";
-			for(String i="";!i.equals(".9");i=("."+(Math.round(CMath.s_double(i)*10)+1)))
-			{
-				final CMFile F=new CMFile(Resources.makeFileResourceName("skills/planesofexistence.txt"+i), null);
-				if(!F.exists())
-					break;
-				previ=i;
-			}
-			final CMFile F=new CMFile(Resources.makeFileResourceName("skills/planesofexistence.txt"+previ), null);
+			final CMFile F=fileList[fileList.length-1]; // last one is always correct!
 			final StringBuffer old=F.text();
 			if((!old.toString().endsWith("\n"))
 			&&(!old.toString().endsWith("\r")))
@@ -398,9 +407,9 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 			}
 			if(changes.length()==0)
 				return "";
-			for(String i="";!i.equals(".9");i=("."+(Math.round(CMath.s_double(i)*10)+1)))
+			for(final CMFile F : fileList)
 			{
-				if(alterPlaneLine(planeName, Resources.makeFileResourceName("skills/planesofexistence.txt"+i), rule))
+				if(alterPlaneLine(planeName, F.getAbsolutePath(), rule))
 				{
 					map.put(planeName.toUpperCase().trim(), planeParms);
 					return changes.toString();
@@ -451,9 +460,9 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 		final Map<String,Map<String,String>> map = getAllPlanesMap();
 		if(!map.containsKey(planeName.trim().toUpperCase()))
 			return false;
-		for(String i="";!i.equals(".9");i=("."+(Math.round(CMath.s_double(i)*10)+1)))
+		for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/planesofexistence.txt"), null, CMFile.FLAG_FORCEALLOW))
 		{
-			if(alterPlaneLine(planeName, Resources.makeFileResourceName("skills/planesofexistence.txt"+i), null))
+			if(alterPlaneLine(planeName, F.getAbsolutePath(), null))
 			{
 				map.remove(planeName.trim().toUpperCase());
 				return true;
@@ -463,12 +472,18 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	}
 
 	@Override
-	public void setMiscText(final String newText)
+	public void setMiscText(String newText)
 	{
 		super.setMiscText(newText);
 		clearVars();
 		if(newText.length()>0)
 		{
+			if(newText.equalsIgnoreCase("any"))
+			{
+				final List<String> allPlaneKeys = getAllPlaneKeys();
+				newText = allPlaneKeys.get(CMLib.dice().roll(1, allPlaneKeys.size(), -1));
+				super.setMiscText(newText);
+			}
 			this.planarName=newText;
 			this.planeVars=getPlanarVars(newText);
 			if(this.planeVars==null)
@@ -689,7 +704,8 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 			final String absorb = planeVars.get(PlanarVar.ABSORB.toString());
 			if(absorb != null)
 				reEffect(planeArea,"Prop_AbsorbDamage",absorb);
-			final TimeClock C=(TimeClock)CMLib.time().globalClock().copyOf();
+			final TimeClock myC = CMLib.time().homeClock(affected);
+			final TimeClock C=(TimeClock)myC.copyOf();
 			C.setDayOfMonth(1);
 			C.setYear(1);
 			C.setMonth(1);
@@ -697,7 +713,7 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 			final String hours = planeVars.get(PlanarVar.HOURS.toString());
 			if((hours != null)&&(CMath.isInteger(hours)))
 			{
-				final double mul=CMath.div(CMath.s_int(hours),CMLib.time().globalClock().getHoursInDay());
+				final double mul=CMath.div(CMath.s_int(hours),myC.getHoursInDay());
 				if(mul != 1.0)
 				{
 					final int newHours = (int)Math.round(CMath.mul(C.getHoursInDay(),mul));
@@ -942,7 +958,7 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	{
 		try
 		{
-			room.toggleMobility(false);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMSYNC);
 			CMLib.threads().suspendResumeRecurse(room, false, true);
 			for(int i=0;i<Directions.NUM_DIRECTIONS();i++)
 			{
@@ -1321,7 +1337,7 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 		{
 			room.recoverRoomStats();
 			CMLib.threads().suspendResumeRecurse(room, false, false);
-			room.toggleMobility(true);
+			room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()&~PhyStats.SENSE_ROOMSYNC);
 			room.recoverRoomStats();
 		}
 	}
@@ -1330,6 +1346,11 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	public void affectCharStats(final MOB affected, final CharStats affectableStats)
 	{
 		super.affectCharStats(affected, affectableStats);
+		if(affected instanceof Exit)
+		{
+
+		}
+		else
 		if(this.specFlags!=null)
 		{
 			if(this.specFlags.contains(PlanarSpecFlag.ALLBREATHE))
@@ -1391,7 +1412,7 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 						{
 							final MOB M=m.nextElement();
 							for(int i=0;i<this.recoverRate;i++)
-								CMLib.combat().recoverTick(M);
+								CMLib.combat().recoverTick(M, M.curState());
 							if(this.fatigueRate>100)
 							{
 								M.curState().setHunger(M.maxState().maxHunger(M.baseWeight()));
@@ -1428,6 +1449,11 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	@Override
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
+		if(affected instanceof Exit)
+		{
+
+		}
+		else
 		if(msg.targetMinor()==CMMsg.TYP_NEWROOM)
 		{
 			if((msg.target() instanceof Room)
@@ -1446,6 +1472,24 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 	{
 		if(!super.okMessage(myHost, msg))
 			return false;
+		if(affected instanceof Exit)
+		{
+			if(((msg.targetMinor()==CMMsg.TYP_ENTER)
+				&&((msg.tool()==affected)||(msg.target()==affected)))
+			||((msg.targetMinor()==CMMsg.TYP_SIT)&&(msg.target()==affected)))
+			{
+				final StdPlanarAbility spellA = (StdPlanarAbility)CMClass.getAbility("Spell_Planeshift");
+				final List<String> cmds = new XVector<String>(planarName);
+				if(spellA != null)
+				{
+					spellA.overrideCastMsg="";
+					spellA.overrideFotMsg=L("<S-NAME> disappear(s) into @x1.",affected.name(msg.source()));
+					spellA.invoke(msg.source(), cmds, msg.source(), true, msg.source().phyStats().level());
+					return false;
+				}
+			}
+		}
+		else
 		switch(msg.targetMinor())
 		{
 		case CMMsg.TYP_WEAPONATTACK:
@@ -1531,14 +1575,10 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 		if(map == null)
 		{
 			map = new TreeMap<String,Map<String,String>>();
+			final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/planesofexistence.txt"), null, CMFile.FLAG_FORCEALLOW);
 			final List<String> lines = new ArrayList<String>();
-			for(String i="";!i.equals(".9");i=("."+(Math.round(CMath.s_double(i)*10)+1)))
-			{
-				final CMFile F=new CMFile(Resources.makeFileResourceName("skills/planesofexistence.txt"+i), null);
-				if(!F.exists())
-					break;
+			for(final CMFile F : fileList)
 				lines.addAll(Resources.getFileLineVector(F.text()));
-			}
 			for(String line : lines)
 			{
 				line=line.trim();
@@ -1812,7 +1852,7 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 
 	protected String castingMessage(final MOB mob, final boolean auto)
 	{
-		return auto?L(""):L("^S<S-NAME> conjur(s) a powerful planar connection!^?");
+		return auto?"":L("^S<S-NAME> conjur(s) a powerful planar connection!^?");
 	}
 
 	protected String failMessage(final MOB mob, final boolean auto)
@@ -1906,7 +1946,8 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 			final boolean success=proficiencyCheck(mob,0,auto);
 			if(success)
 			{
-				final CMMsg msg=CMClass.getMsg(travelM,null,this,CMMsg.MASK_MOVE|verbalCastCode(travelM,null,auto),castingMessage(travelM, auto));
+				final String msgStr = (overrideCastMsg!=null)?overrideCastMsg:castingMessage(travelM, auto);
+				final CMMsg msg=CMClass.getMsg(travelM,null,this,CMMsg.MASK_MOVE|verbalCastCode(travelM,null,auto),msgStr);
 				if(travelM.location().okMessage(travelM,msg))
 				{
 					travelM.location().send(travelM,msg);
@@ -2168,10 +2209,11 @@ public class StdPlanarAbility extends StdAbility implements PlanarAbility
 			for (final MOB follower : h)
 			{
 				final boolean invisible = !CMLib.flags().isSeeable(follower);
+				final String foutMsgStr = this.overrideFotMsg != null ? this.overrideFotMsg : (invisible?"":L("<S-NAME> fade(s) away."));
+				final String finMsgStr = this.overrideFinMsg != null ? this.overrideFinMsg : (invisible?"":L("<S-NAME> fade(s) into view."));
 				final CMMsg enterMsg=CMClass.getMsg(follower,target,this,CMMsg.MSG_ENTER,null,CMMsg.MSG_ENTER,null,CMMsg.MSG_ENTER,
-						invisible?"":("<S-NAME> fade(s) into view.")+CMLib.protocol().msp("appear.wav",10));
-				final CMMsg leaveMsg=CMClass.getMsg(follower,thisRoom,this,CMMsg.MSG_LEAVE|CMMsg.MASK_MAGIC,
-						invisible?"":L("<S-NAME> fade(s) away."));
+						finMsgStr+CMLib.protocol().msp("appear.wav",10));
+				final CMMsg leaveMsg=CMClass.getMsg(follower,thisRoom,this,CMMsg.MSG_LEAVE|CMMsg.MASK_MAGIC, foutMsgStr);
 				if(thisRoom.okMessage(follower,leaveMsg)
 				&&(follower.okMessage(follower, enterMsg))
 				&&target.okMessage(follower,enterMsg))

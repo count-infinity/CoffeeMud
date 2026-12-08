@@ -24,7 +24,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,6 +45,11 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 	{
 		return "MUDLaw";
 	}
+
+	private String	INDOORSTR	= null;
+	private String	OUTDOORSTR	= null;
+	private String	SALESTR		= null;
+	private String	RENTSTR		= null;
 
 	@Override
 	public Law getTheLaw(final Room R)
@@ -121,7 +126,9 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 		if((A==null)
 		||(A.getIStat(Area.Stats.COUNTABLE_ROOMS)==0))
 			return false;
-		return CMath.div(A.getIStat(Area.Stats.CITY_ROOMS),A.getIStat(Area.Stats.COUNTABLE_ROOMS)) > .60;
+		return CMath.div(A.getIStat(Area.Stats.CITY_ROOMS),A.getIStat(Area.Stats.COUNTABLE_ROOMS)) > .60
+				&&CMath.div(A.getIStat(Area.Stats.SHOPKEEPER_MOBS),A.getIStat(Area.Stats.INTELLIGENT_MOBS)) > .05
+				&&(A.getIStat(Area.Stats.SHOPKEEPER_MOBS)>0);
 	}
 
 	protected List<Room> getAllMetroTitledRooms(final Area A)
@@ -238,6 +245,21 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 			if((A instanceof LandTitle))
 				return (LandTitle)A;
 		}
+		return null;
+	}
+
+	protected PrivateProperty getPropertyRecord(final Environmental E)
+	{
+		if(E instanceof LandTitle)
+			return (LandTitle)E;
+		if(E instanceof Area)
+			return getPropertyRecord((Area)E);
+		if(E instanceof Room)
+			return getPropertyRecord((Room)E);
+		if(E instanceof Item)
+			return getPropertyRecord((Item)E);
+		if(E instanceof MOB)
+			return getPropertyRecord((MOB)E);
 		return null;
 	}
 
@@ -609,7 +631,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 	@Override
 	public boolean doesOwnThisProperty(final MOB mob, final PrivateProperty record)
 	{
-		if(record.getOwnerName()==null)
+		if((record==null)||(record.getOwnerName()==null))
 			return false;
 		if(record.getOwnerName().length()==0)
 			return false;
@@ -628,7 +650,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 	@Override
 	public MOB getPropertyOwner(final PrivateProperty record)
 	{
-		if(record.getOwnerName()==null)
+		if((record==null)||(record.getOwnerName()==null))
 			return null;
 		if(record.getOwnerName().length()==0)
 			return null;
@@ -646,7 +668,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 	@Override
 	public boolean canAttackThisProperty(final MOB mob, final PrivateProperty record)
 	{
-		if(record.getOwnerName()==null)
+		if((record==null)||(record.getOwnerName()==null))
 			return true;
 		if(record.getOwnerName().length()==0)
 			return true;
@@ -761,14 +783,28 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 		return isLegalOfficerHere(mob) || isLegalJudgeHere(mob);
 	}
 
+
+	@Override
+	public void initializeClass()
+	{
+		if(INDOORSTR == null)
+		{
+			final String[] markers = CMProps.getListFileStringList(CMProps.ListFile.REALESTATE_MARKERS);
+			INDOORSTR=" "+((markers.length>0)?markers[0].trim():"");
+			OUTDOORSTR=" "+((markers.length>1)?markers[1].trim():"");
+			SALESTR=" "+((markers.length>2)?markers[2].trim():"");
+			RENTSTR=" "+((markers.length>3)?markers[3].trim():"");
+		}
+	}
+
 	@Override
 	public void colorRoomForSale(Room R, final LandTitle title, final boolean reset)
 	{
 		synchronized(CMClass.getSync("SYNC"+R.roomID()))
 		{
 			R=CMLib.map().getRoom(R);
-			final String theStr=CMLib.lang().L(title.rentalProperty()?RENTSTR:SALESTR);
-			final String otherStr=CMLib.lang().L(title.rentalProperty()?SALESTR:RENTSTR);
+			final String theStr=title.rentalProperty()?RENTSTR:SALESTR;
+			final String otherStr=title.rentalProperty()?SALESTR:RENTSTR;
 			int x=R.description().indexOf(otherStr);
 			while(x>=0)
 			{
@@ -778,7 +814,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 			}
 			final String oldDescription=R.description();
 			x=R.description().indexOf(theStr.trim());
-			final String displayStr =  CMLib.lang().L(CMath.bset(R.domainType(), Room.INDOORS)?INDOORSTR:OUTDOORSTR);
+			final String displayStr =  CMath.bset(R.domainType(), Room.INDOORS)?INDOORSTR:OUTDOORSTR;
 			if((x<0)||(reset&&(!R.displayText().equals(displayStr))))
 			{
 				if(reset)
@@ -801,16 +837,19 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 				if(!R.description().equals(oldDescription))
 					CMLib.database().DBUpdateRoom(R);
 			}
+			final String titleName = title.landPropertyID();
 			Item I=R.findItem(null,"$id$");
-			if((I==null)||(!I.ID().equals("GenWallpaper")))
+			if((I==null)||(!I.ID().equals("GenWallpaper"))||(I.description().indexOf(titleName)<0))
 			{
+				if(I!=null)
+					I.destroy();
 				I=CMClass.getItem("GenWallpaper");
 				CMLib.flags().setReadable(I,true);
 				I.setName(("id"));
 				final StringBuilder txt = new StringBuilder("");
 				//not super important whether this size is correct, as it won't be later anyway.
 				final int size = title.getNumTitledRooms();
-				txt.append(CMLib.lang().L("This room is @x1.  ",CMLib.map().getExtendedRoomID(R)));
+				txt.append(CMLib.lang().L("This room is part of lot @x1.  ", titleName));
 				if(size > 1)
 					txt.append(CMLib.lang().L("There are @x1 rooms in this lot.  ",""+size));
 				if(!title.allowsExpansionConstruction())
@@ -852,8 +891,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 		||(msg.targetMinor()==CMMsg.TYP_PULL))
 		{
 			if((msg.source().isMonster())
-			&&((msg.source().amUltimatelyFollowing()==null)
-				||(msg.source().amUltimatelyFollowing().isMonster())))
+			||(msg.source().getGroupLeader().isMonster()))
 				return true;
 			final Room R=msg.source().location();
 			if((msg.target() instanceof Item)
@@ -877,7 +915,7 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 				// now do a quick crafter check
 				if((I.expirationDate()>0)
 				&&(I.databaseID().length()==0)
-				&&(I.rawSecretIdentity().indexOf(L(ItemCraftor.CRAFTING_BRAND_STR_PREFIX) + msg.source().Name())>=0))
+				&&(CMLib.ableParms().getCraftingBrand(I).equalsIgnoreCase(msg.source().Name())))
 					return true;
 				// see if stealing is allowed because PK
 				if((!canAttackThisProperty(msg.source(), record))
@@ -950,9 +988,9 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 	}
 
 	@Override
-	public boolean mayOwnThisItem(final MOB mob, final Item item)
+	public boolean mayOwnThisItem(final MOB mob, final Environmental E)
 	{
-		final PrivateProperty record = getPropertyRecord(item);
+		final PrivateProperty record = getPropertyRecord(E);
 		if(record != null)
 		{
 			if(doesHaveWeakPrivilegesWith(mob,record))
@@ -967,17 +1005,19 @@ public class MUDLaw extends StdLibrary implements LegalLibrary
 					return true;
 				following=following.amFollowing();
 			}
-			if(item.owner() instanceof Room)
+			if((E instanceof Item)
+			&&(((Item)E).owner() instanceof Room))
 			{
-				final Room R=(Room)item.owner();
+				final Room R=(Room)((Item)E).owner();
 				if(doesHavePriviledgesHere(mob,R))
 					return true;
 			}
 			return false;
 		}
-		if(item.owner() instanceof Room)
+		if((E instanceof Item)
+		&&(((Item)E).owner() instanceof Room))
 		{
-			final Room R=(Room)item.owner();
+			final Room R=(Room)((Item)E).owner();
 			final PrivateProperty roomRecord = getPropertyRecord(R);
 			if(roomRecord != null)
 			{

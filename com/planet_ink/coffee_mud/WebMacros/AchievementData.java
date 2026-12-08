@@ -25,7 +25,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -73,7 +73,7 @@ public class AchievementData extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 		final java.util.Map<String,String> parms=parseParms(parm);
 		final String last=httpReq.getUrlParameter("ACHIEVEMENT");
@@ -91,7 +91,7 @@ public class AchievementData extends StdWebMacro
 
 		if(parms.containsKey("EDIT"))
 		{
-			final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(M==null)
 				return "[authentication error]";
 			if(!CMSecurity.isAllowed(M,M.location(),CMSecurity.SecFlag.ACHIEVEMENTS))
@@ -118,15 +118,15 @@ public class AchievementData extends StdWebMacro
 			final String newDisplay=httpReq.getUrlParameter("DISPLAY");
 			if(newDisplay==null)
 				return "[missing DISPLAY error]";
-			row+="DISPLAY=\""+CMStrings.escape(newDisplay)+"\" ";
+			row+="DISPLAY=\""+CMStrings.escapeDQuotes(newDisplay)+"\" ";
 
 			final String newTitle=httpReq.getUrlParameter("TITLE");
 			if((newTitle != null)&&(newTitle.length()>0))
-				row+="TITLE=\""+CMStrings.escape(newTitle)+"\" ";
+				row+="TITLE=\""+CMStrings.escapeDQuotes(newTitle)+"\" ";
 
 			final String newRewards=httpReq.getUrlParameter("REWARDS");
 			if((newRewards != null)&&(newRewards.length()>0))
-				row+="REWARDS=\""+CMStrings.escape(newRewards)+"\" ";
+				row+="REWARDS=\""+CMStrings.escapeDQuotes(newRewards)+"\" ";
 
 			final String newDuration=httpReq.getUrlParameter("DURATION");
 			if((newDuration != null)&&(newDuration.length()>0)&&(CMath.s_int(newDuration)>0))
@@ -134,11 +134,11 @@ public class AchievementData extends StdWebMacro
 
 			final String newVisiMask=httpReq.getUrlParameter("VISIBLEMASK");
 			if((newVisiMask != null)&&(newVisiMask.length()>0))
-				row+="VISIBLEMASK=\""+CMStrings.escape(newVisiMask)+"\" ";
+				row+="VISIBLEMASK=\""+CMStrings.escapeDQuotes(newVisiMask)+"\" ";
 
 			final String newPlayMask=httpReq.getUrlParameter("PLAYERMASK");
 			if((newPlayMask != null)&&(newPlayMask.length()>0))
-				row+="PLAYERMASK=\""+CMStrings.escape(newPlayMask)+"\" ";
+				row+="PLAYERMASK=\""+CMStrings.escapeDQuotes(newPlayMask)+"\" ";
 
 			if(httpReq.isUrlParameter("FLAGS"))
 			{
@@ -158,7 +158,7 @@ public class AchievementData extends StdWebMacro
 					final String newValue=httpReq.getUrlParameter(s);
 					if((newValue != null)&&(newValue.length()>0))
 					{
-						row+=s+"=\""+CMStrings.escape(newValue)+"\" ";
+						row+=s+"=\""+CMStrings.escapeDQuotes(newValue)+"\" ";
 					}
 				}
 			}
@@ -200,7 +200,7 @@ public class AchievementData extends StdWebMacro
 		else
 		if(parms.containsKey("DELETE"))
 		{
-			final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(M==null)
 				return "[authentication error]";
 			if(!CMSecurity.isAllowed(M,M.location(),CMSecurity.SecFlag.ACHIEVEMENTS))

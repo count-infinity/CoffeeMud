@@ -19,7 +19,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,22 +46,80 @@ import java.util.*;
  */
 public interface AbilityParameters extends CMLibrary
 {
+
 	/**
 	 * The column or single parameter types
 	 * @author Bo Zimmerman
 	 *
 	 */
+
+
+	/**
+	 * The one operation a parms editor page can ask for, since adding and
+	 * removing cannot both be true.
+	 */
+	public enum ParmOp
+	{
+		NONE,
+		ADD,
+		REMOVE
+	}
+
+	/**
+	 * What a parms editor page posted back: one operation and its argument,
+	 * plus every field the page sent.
+	 */
+	public static class ParmEdit
+	{
+		/** NONE when the user only typed; ADD or REMOVE when a button was pressed. */
+		public final ParmOp op;
+		/** The part the operation names; only meaningful when op is not NONE. */
+		public final String opPath;
+		/** Every field the page posted, by name. */
+		public final Map<String, String> fields;
+
+		/**
+		 * Builds a page edit.
+		 *
+		 * @param op the operation the page asked for
+		 * @param opPath the part the operation names
+		 * @param fields the fields the page posted, by name
+		 */
+		public ParmEdit(final ParmOp op, final String opPath, final Map<String, String> fields)
+		{
+			this.op = (op == null) ? ParmOp.NONE : op;
+			this.opPath = opPath;
+			this.fields = (fields == null) ? new HashMap<String, String>() : fields;
+		}
+
+		/**
+		 * The value of one posted field.
+		 *
+		 * @param name the field name
+		 * @return the posted value, or null if the page did not send it
+		 */
+		public String field(final String name)
+		{
+			if(name == null)
+				return null;
+			final String held = this.fields.get(name);
+			return (held != null) ? held : this.fields.get(name.toUpperCase(java.util.Locale.ROOT));
+		}
+	}
 	public enum ParmType
 	{
 		CHOICES,
 		STRING,
 		NUMBER,
+		DECIMAL,
 		STRINGORNULL,
 		ONEWORD,
 		MULTICHOICES,
 		SPECIAL,
 		NUMBER_PAIR,
-		NUMBERORNULL
+		NUMBERORNULL,
+		CONFIRM,
+		CHECK
 	}
 
 	/**
@@ -124,7 +182,6 @@ public interface AbilityParameters extends CMLibrary
 		 * @return key/display pairs
 		 */
 		public PairList<String,String> choices();
-
 		/**
 		 * Returns how much this editor applies as the appropriate editor to the
 		 * given object.  A number less than 0 means it definitely doesn't apply.
@@ -136,10 +193,12 @@ public interface AbilityParameters extends CMLibrary
 
 		/**
 		 * Returns whether the given value constitutes a valid value for this editor.
+		 *
 		 * @param oldVal the data to check
+		 * @param args the placeholder arguments, may be null
 		 * @return true if the value is acceptable, false otherwise
 		 */
-		public boolean confirmValue(String oldVal);
+		public boolean confirmValue(String oldVal, Map<String, String> args);
 
 		/**
 		 * Presents fake user input for testing.  The String array is the pre-parsed
@@ -182,6 +241,24 @@ public interface AbilityParameters extends CMLibrary
 		 * @return display prompt used for command line editors.
 		 */
 		public String prompt();
+
+		/**
+		 * Returns a copy of this editor, retaining its concrete editor type.
+		 * @return a per-use copy of this editor
+		 */
+		public AbilityParmEditor copyOf();
+
+		/**
+		 * Sets the prompt on this editor instance.
+		 * @param prompt the new prompt
+		 */
+		public void setPrompt(String prompt);
+
+		/**
+		 * Sets the column header on this editor instance.
+		 * @param colHeader the new column header
+		 */
+		public void setColHeader(String colHeader);
 
 		/**
 		 * The default value to use when no previous value is available.
@@ -381,13 +458,74 @@ public interface AbilityParameters extends CMLibrary
 	}
 
 	/**
+	 * Looks to see if the item was original crafted by someone, and if
+	 * so, returns who it is.  Any copyrights supercede.
+	 * Returns empty string otherwise.
+	 *
+	 * @param buildingI the item to search for a brand
+	 * @return "" or a brand name
+	 */
+	public String getCraftingBrand(final Item buildingI);
+
+	/**
+	 * Creates a new crafted item brand string for the given mob.
+	 *
+	 * @param mob who crafted the item.
+	 * @return the brand string
+	 */
+	public String createCraftingBrand(final MOB mob);
+
+	/**
+	 * Given a grammar from {@link Ability#miscTextFormat()}, this will
+	 * test whether the given proposition is formatted in a conforming way.
+	 * @param format the misc text format
+	 * @param proposition the potential misc text
+	 * @return null if they are a match, or guidance explaining the first mismatch
+	 */
+	public String testParmsFormat(final String format, final String proposition);
+
+	/**
+	 * Renders the parms of an ability or behavior as editor markup, one piece per
+	 * thing the format asks for.
+	 *
+	 * @param httpReq the request, for editors that draw their own controls
+	 * @param edit what the page posted back, if anything
+	 * @param format the misc text format
+	 * @param parms the parms the box holds now
+	 * @return the html for the fields, or empty if the format declares nothing
+	 * @throws CMException a malformed format error, if the format does not parse
+	 */
+	public String parmsEditorHtml(final HTTPRequest httpReq, final ParmEdit edit, final String format, final String parms) throws CMException;
+
+	/**
+	 * Writes out the parms that the page's fields, as they were posted,
+	 * spell out.
+	 *
+	 * @param edit what the page posted back, if anything
+	 * @param format the misc text format
+	 * @param parms the parms the box holds now
+	 * @return the parms the editor's fields spell out
+	 * @throws CMException a malformed format error, if the format does not parse
+	 */
+	public String parmsEditorText(final ParmEdit edit, final String format, final String parms) throws CMException;
+
+	/**
+	 * Prompts the given user, using the mud's standard menu interface, to edit
+	 * the parameters of an ability or behavior using its format.  A line is one
+	 * rep of the parms, and a letter names one part of a line.
+	 *
+	 * @param mob the player doing the editing
+	 * @param title the name of what is being edited
+	 * @param format the format the parms must follow
+	 * @param parms the parms as they stand
+	 * @return the parms as the user left them
+	 * @throws java.io.IOException any i/o errors that occur
+	 */
+	public String parmsEditor(final MOB mob, final String title, final String format, final String parms) throws java.io.IOException;
+
+	/**
 	 * An AbilityParameters interface for passing around a completely decoded CraftorAbility
 	 * (Common Skill) recipe list, ready for manipulation by users.
-	 *
-	 * DEV NOTES: Data rows are a DVector (editor ID, data).  However, it starts off as
-	 * (List of possible editor IDs, data), until the correct ID is determined.
-	 * For data rows, the offender is blankRow() below, which returns the confused set.
-	 * The columns are always either a string, or a list of strings, for multi-use columns.
 	 * @author Bo Zimmerman
 	 *
 	 */

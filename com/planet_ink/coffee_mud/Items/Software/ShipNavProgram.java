@@ -15,6 +15,7 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.ShipDirectional.ShipDir;
 import com.planet_ink.coffee_mud.Items.interfaces.Software.SWServices;
+import com.planet_ink.coffee_mud.Items.interfaces.SpaceShip.ShipFlag;
 import com.planet_ink.coffee_mud.Items.interfaces.Technical.TechCommand;
 import com.planet_ink.coffee_mud.Items.interfaces.Technical.TechType;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
@@ -26,11 +27,12 @@ import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.math.BigDecimal;
 import java.net.Socket;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,27 +54,35 @@ public class ShipNavProgram extends ShipSensorProgram
 		return "ShipNavProgram";
 	}
 
-	protected final List<long[]>	course				= new LinkedList<long[]>();
-	protected volatile long[]		courseTargetCoords	= null;
-	protected volatile long			courseTargetRadius	= 0;
+	protected static final double 	MIN_THRUST_INJECT	= 0.001;
+
 	protected volatile Double		savedAcceleration	= null;
 	protected volatile Double		savedSpeedDelta		= null;
 	protected volatile Double		savedAngle			= null;
 	protected volatile Double		lastInject			= null;
-	protected volatile Double		targetAcceleration	= Double.valueOf(SpaceObject.ACCELERATION_TYPICALSPACEROCKET);
-	protected volatile ShipNavTrack	navTrack			= null;
 
-	protected final Map<ShipEngine, Double[]>	injects	= new Hashtable<ShipEngine, Double[]>();
+	/**
+	 * A map of the last injection level for each engine.  Used only to 'remember' last programmed injections
+	 */
+	protected Map<ShipEngine, Double> injectMap			= new Hashtable<ShipEngine, Double>();
+
+	protected volatile ShipNavTrack	navTrack			= null;
+	protected final List<SpaceObject>course				= new LinkedList<SpaceObject>();
+	protected volatile boolean		courseSet			= false;
+	protected volatile SpaceObject	courseTarget		= null;
+
 
 	protected final static double MAX_DIR_DIFF = 0.08;
 
 	protected static class ShipNavTrack
 	{
-		protected ShipNavProcess proc;
-		protected ShipNavState state;
-		protected Object[] args;
-		protected Class<?>[] types;
-		protected Map<Class<?>, Integer> classMap;
+		protected long						speedLimit 			= Long.MAX_VALUE;
+		protected ShipNavProcess			proc;
+		protected ShipNavState				state;
+		protected Object[]					args;
+		protected Class<?>[]				types;
+		protected Map<Class<?>, Integer>	classMap;
+		protected ShipNavTrack				nextTrack;
 
 		protected ShipNavTrack(final ShipNavProcess proc, final Object... args)
 		{
@@ -94,6 +104,12 @@ public class ShipNavProgram extends ShipSensorProgram
 				}
 			}
 		}
+
+		protected void setNextTrack(final ShipNavTrack nextTrack)
+		{
+			this.nextTrack = nextTrack;
+		}
+
 		protected <T> T getArg(final Class<T> argT)
 		{
 			final Integer dexI = classMap.get(argT);
@@ -129,11 +145,10 @@ public class ShipNavProgram extends ShipSensorProgram
 	{
 		LAUNCHING,
 		STOP,
-		PRE_LANDING_STOP,
+		PRE_STOP,
 		LANDING_APPROACH,
 		LANDING,
 		ORBITSEARCH,
-		ORBITCHECK,
 		ORBITCRUISE,
 		APPROACH,
 		DEPROACH
@@ -144,8 +159,8 @@ public class ShipNavProgram extends ShipSensorProgram
 	{
 		STOP(ShipNavState.STOP, List.class),
 		LAUNCH(ShipNavState.LAUNCHING, SpaceObject.class, List.class),
-		LAND(ShipNavState.PRE_LANDING_STOP, SpaceObject.class, List.class),
-		ORBIT(ShipNavState.ORBITSEARCH, SpaceObject.class, List.class),
+		LAND(ShipNavState.PRE_STOP, SpaceObject.class, List.class, LocationRoom.class),
+		ORBIT(ShipNavState.ORBITSEARCH, SpaceObject.class, List.class, Map.class),
 		APPROACH(ShipNavState.APPROACH, SpaceObject.class, List.class, LinkedList.class)
 		;
 
@@ -161,124 +176,161 @@ public class ShipNavProgram extends ShipSensorProgram
 			for(int i=0;i<argTypes.length;i++)
 				argMap.put(argTypes[i], Integer.valueOf(i));
 		}
+
+		public String description()
+		{
+			switch(this)
+			{
+			case APPROACH:
+				return CMLib.lang().L("approach");
+			case LAND:
+				return CMLib.lang().L("land");
+			case LAUNCH:
+				return CMLib.lang().L("launch");
+			case ORBIT:
+				return CMLib.lang().L("orbit");
+			case STOP:
+				return CMLib.lang().L("stop");
+			default:
+				return CMLib.lang().L("unknown");
+
+			}
+		}
 	}
+
+	/**
+	 * Returns whether this ship has sufficient inertial dampeners, and if so, whether
+	 * they are active and in good repair.
+	 * @return true if dampeners are active and in good repair
+	 */
+	private boolean hasDampeners()
+	{
+		for (final TechComponent T : getDampeners())
+		{
+			if (T.activated()
+			&& ((!T.subjectToWearAndTear()) || (T.usesRemaining() > 30))) //TODO: less than 30 is arbitrary
+				return true;
+		}
+		return false;
+	}
+
+	protected class EngProfile
+	{
+		public final ShipEngine engine;
+		public boolean canAccelerate;
+		private final double[] accelChart;
+		// stickyThrust is whether this engine is a reaction engine, and thus will maintain thrust until told otherwise
+		public final boolean stickyThrust;
+		// canTurn is whether this engine has all 4 directional thrusters
+		public final boolean canTurn;
+		public EngProfile(final ShipEngine engine, final double[] accelChart)
+		{
+			this.engine = engine;
+			// indexed from 0 to 10 (11 entries)
+			// 0 value is actually just 'close to zero';
+			this.accelChart = accelChart;
+			this.canAccelerate = CMParms.contains(engine.getAvailPorts(), ShipDir.AFT);
+			this.stickyThrust = engine.isReactionEngine();
+			this.canTurn = (CMParms.contains(engine.getAvailPorts(), ShipDir.DORSEL)
+					&& CMParms.contains(engine.getAvailPorts(), ShipDir.STARBOARD)
+					&& CMParms.contains(engine.getAvailPorts(), ShipDir.VENTRAL)
+					&& CMParms.contains(engine.getAvailPorts(), ShipDir.PORT));
+			if (accelChart[0] > 0 && accelChart[1] > 0)
+			{
+				final double sLow = accelChart[0] / MIN_THRUST_INJECT;
+				final double sHigh = accelChart[1] / 0.1;
+				final double ratio = sLow / sHigh;
+				final boolean canDoSubMin = (ratio >= 0.9) && (ratio <= 1.1);
+				if (canDoSubMin)
+					accelChart[0] = 0;
+			}
+		}
+		/**
+		 * Returns whether this engine is capable of speed-agnostic turning
+		 * @return true if it will probably turn faster than typical space rockets
+		 */
+		public boolean fasterTurns()
+		{
+			if(!canTurn)
+				return false;
+			for(final TechComponent T : getInertials())
+			{
+				if(T.activated()
+				&&((!T.subjectToWearAndTear()))||(T.usesRemaining()>30))
+					return true;
+			}
+			return true;
+		}
+
+		/**
+		 * Calculates the expected acceleration at a given thrust injection level.
+		 * A return value of 0 means either no aft thrust is possible, or none
+		 * at that injection level.
+		 * @param inject 0 to 1.0, 0 with 0 being minimal thrust, 1.0 being max
+		 * @return the expected SAFE acceleration at that thrust injection level
+		 */
+		public double acceleration(double inject)
+		{
+			if(inject > 1.0)
+				inject = 1.0;
+			if (inject < 0.0)
+				inject = 0.0;
+			final int index = (int)Math.round(inject * 10.0);
+			if((accelChart[index] > SpaceObject.ACCELERATION_TYPICALSPACEROCKET)
+			&& !hasDampeners())
+				return SpaceObject.ACCELERATION_TYPICALSPACEROCKET;
+			return accelChart[index];
+		}
+
+		/**
+		 * Calculates the injection level needed to achieve the desired acceleration.
+		 *
+		 * @param desiredAccel the desired acceleration
+		 * @return desired injection level, close as possible
+		 */
+		public double injection(double desiredAccel)
+		{
+			if((desiredAccel > SpaceObject.ACCELERATION_TYPICALSPACEROCKET)
+			&& !hasDampeners())
+				desiredAccel = SpaceObject.ACCELERATION_TYPICALSPACEROCKET;
+			if (desiredAccel < accelChart[10])
+			{
+				if (desiredAccel < accelChart[0])
+					return MIN_THRUST_INJECT * (desiredAccel / accelChart[0]);
+				for (int i = 0; i < 10; i++)
+				{
+					if ((accelChart[i] <= desiredAccel)
+					&& (desiredAccel < accelChart[i+1]))
+						return (i/10.0)+(0.1 * (desiredAccel-accelChart[i])/(accelChart[i+1]-accelChart[i]));
+				}
+			}
+			return 1.0;
+		}
+	}
+
 
 	@Override
 	protected void decache()
 	{
 		super.decache();
-		cancelNavigation();
-		injects.clear();
+		cancelNavigation(false);
 	}
 
-	protected void cancelNavigation()
+	protected boolean cancelNavigation(final boolean isComplete)
 	{
-		lastInject = null;
+		final boolean didSomething = navTrack != null || courseSet;
 		navTrack=null;
+		course.clear();
+		courseTarget = null;
+		courseSet = false;
+		return didSomething;
 	}
 
-	/**
-	 * Generate a new engine injection amount from a previous and desired acceleration.
-	 *
-	 * @param lastInject the last injection amount
-	 * @param lastAcceleration the previous acceleration in dm/s
-	 * @param targetAcceleration the target acceleration in dm/s
-	 * @return the new injection amount
-	 */
-	protected Double fixInjection(final Double lastInject, final Double lastAcceleration, final double targetAcceleration)
+	protected void programThrust(final ShipEngine engineE, final Double thrustInject)
 	{
-		final Double newInject;
-		if(lastAcceleration.doubleValue() < targetAcceleration)
-		{
-			if(lastAcceleration.doubleValue() < (targetAcceleration * .00001))
-				newInject = Double.valueOf(lastInject.doubleValue()*200.0);
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * .001))
-				newInject = Double.valueOf(lastInject.doubleValue()*20.0);
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * .1))
-				newInject = Double.valueOf(lastInject.doubleValue()*2.0);
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * .5))
-				newInject = Double.valueOf(lastInject.doubleValue()*1.25);
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * 0.9))
-				newInject = Double.valueOf(1.07 * lastInject.doubleValue());
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * 0.95))
-				newInject = Double.valueOf(1.02 * lastInject.doubleValue());
-			else
-			if(lastAcceleration.doubleValue() < (targetAcceleration * 0.99))
-				newInject = Double.valueOf(1.01 * lastInject.doubleValue());
-			else
-				newInject = Double.valueOf(1.001 * lastInject.doubleValue());
-		}
-		else
-		if(lastAcceleration.doubleValue() > targetAcceleration)
-		{
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 1000000))
-				newInject = Double.valueOf(lastInject.doubleValue()/200.0);
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 10000))
-				newInject = Double.valueOf(lastInject.doubleValue()/20.0);
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 100))
-				newInject = Double.valueOf(lastInject.doubleValue()/2.0);
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 2))
-				newInject = Double.valueOf(lastInject.doubleValue()/1.25);
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 1.1))
-				newInject = Double.valueOf(0.93 * lastInject.doubleValue());
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 1.05))
-				newInject = Double.valueOf(0.98 * lastInject.doubleValue());
-			else
-			if(lastAcceleration.doubleValue() > (targetAcceleration * 1.01))
-				newInject = Double.valueOf(0.99 * lastInject.doubleValue());
-			else
-				newInject = Double.valueOf(0.999 * lastInject.doubleValue());
-		}
-		else
-			newInject=lastInject;
-		return newInject;
+		this.setThrust(engineE, thrustInject, true);
 	}
-
-	/**
-	 * Generate a new engine injection amount from a previous and desired acceleration.
-	 *
-	 * @param newInject the last injection amount
-	 * @param targetAcceleration the target acceleration in dm/s
-	 * @return the new injection amount
-	 */
-	protected Double calculateMarginalTargetInjection(Double newInject, final double targetAcceleration)
-	{
-		//force/mass is the Gs felt by the occupants.. not force-mass
-		//so go ahead and push it up to 3 * g forces on ship
-		if((this.savedAcceleration !=null)
-		&&(newInject != null)
-		&& (targetAcceleration != 0.0))
-			newInject=fixInjection(newInject,this.savedAcceleration,targetAcceleration);
-		return newInject;
-	}
-
-	protected Double forceAccelerationAllProgramEngines(final Collection<ShipEngine> programEngines, final double targetAcceleration)
-	{
-		Double newInject = this.calculateMarginalTargetInjection(this.lastInject, targetAcceleration);
-		int tries=100;
-		do
-		{
-			for(final ShipEngine engineE : programEngines)
-				performSimpleThrust(engineE,newInject, true);
-			if((CMath.abs(targetAcceleration)-this.savedAcceleration.doubleValue())<.01)
-				break;
-			newInject = this.calculateMarginalTargetInjection(this.lastInject, targetAcceleration);
-		}
-		while((--tries)>0);
-		return newInject;
-	}
-
-	protected void performSimpleThrust(final ShipEngine engineE, final Double thrustInject, final boolean alwaysThrust)
+	protected void setThrust(final ShipEngine engineE, final Double thrustInject, final boolean program)
 	{
 		final MOB mob=CMClass.getFactoryMOB();
 		try
@@ -291,11 +343,15 @@ public class ShipNavProgram extends ShipSensorProgram
 				||(!engineE.isReactionEngine())
 				||((thrustInject.doubleValue()>0.0)&&(engineE.getThrust()==0.0)))
 				{
-					final CMMsg msg=CMClass.getMsg(mob, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
+					final int type = CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG|(program?CMMsg.MASK_INTERMSG:0);
+					final CMMsg msg=CMClass.getMsg(mob, engineE, this, CMMsg.NO_EFFECT, null, type, null, CMMsg.NO_EFFECT,null);
+					injectMap.put(engineE, thrustInject);
 					final String code=TechCommand.THRUST.makeCommand(ShipDirectional.ShipDir.AFT,Double.valueOf(thrustInject.doubleValue()));
 					msg.setTargetMessage(code);
 					this.trySendMsgToItem(mob, engineE, msg);
-					this.lastInject=thrustInject;
+					if (thrustInject.doubleValue() > 0.0)
+						this.lastInject=thrustInject;
+					injectMap.put(engineE, thrustInject);
 				}
 			}
 		}
@@ -305,12 +361,12 @@ public class ShipNavProgram extends ShipSensorProgram
 		}
 	}
 
-	protected void performSingleThrust(final ShipEngine engineE, final Double thrustInject, final boolean alwaysThrust)
+	protected void performSingleThrust(final ShipEngine engineE, final Double thrustInject)
 	{
 		final Double oldInject=this.lastInject;
 		final Double oldAccel=this.savedAcceleration;
 		final Double oldDelta=this.savedSpeedDelta;
-		performSimpleThrust(engineE, thrustInject, alwaysThrust);
+		setThrust(engineE, thrustInject, false);
 		this.lastInject=oldInject;
 		this.savedAcceleration=oldAccel;
 		this.savedSpeedDelta=oldDelta;
@@ -318,69 +374,74 @@ public class ShipNavProgram extends ShipSensorProgram
 
 	protected double findTargetAcceleration(final ShipEngine E)
 	{
-		boolean dampenerFound = false;
-		for(final TechComponent T : this.getDampeners())
+		if(!hasDampeners())
 		{
-			if(T.activated()
-			&&((!T.subjectToWearAndTear()))||(T.usesRemaining()>30))
-				dampenerFound = true;
-		}
-		if(!dampenerFound)
+			addScreenMessage(L("No inertial dampeners found."));
 			return SpaceObject.ACCELERATION_TYPICALSPACEROCKET;
-		return SpaceObject.ACCELERATION_DAMAGED;
+		}
+		return SpaceObject.ACCELERATION_DAMAGED*10;
 	}
 
-	protected boolean flipForAllStop(final SpaceShip ship)
+	protected boolean flipForAllStop(final SpaceShip ship, final EngProfile turnProfile)
 	{
-		final double[] stopFacing = CMLib.space().getOppositeDir(ship.direction());
-		return changeFacing(ship, stopFacing);
+		if(turnProfile == null)
+			return false;
+		final Dir3D stopFacing = CMLib.space().getOppositeDir(ship.direction());
+		return changeFacing(ship, turnProfile, stopFacing);
 	}
 
-	protected boolean changeFacing(final SpaceShip ship, final double[] newFacing)
+	protected boolean changeFacing(final SpaceShip ship, final EngProfile turnProfile, final Dir3D newFacing)
 	{
+		if(ship.getIsDocked() != null)
+		{
+			ship.setFacing(newFacing);
+			return true;
+		}
+		if(turnProfile == null)
+			return false;
 		CMMsg msg;
-		final List<ShipEngine> engines = getEngines();
 		final MOB M=CMClass.getFactoryMOB();
 		M.setName(ship.Name());
 		final boolean isDebugging = CMSecurity.isDebugging(DbgFlag.SPACESHIP);
+		final boolean isDebuggingTurns = false; // isDebugging
 		CMLib.space().getOppositeDir(ship.facing()); // I think this is to normalize the facing dir
 		try
 		{
+			final Dir3D currentFacing = ship.facing().copyOf();
 			double angleDiff = CMLib.space().getAngleDelta(ship.facing(), newFacing);
 			int tries=100;
 			while((angleDiff > 0.0001)&&(--tries>0))
 			{
 				// step one, face opposite direction of motion
-				if(isDebugging)
-					Log.debugOut(ship.Name()+" maneuvering to go from "+ship.facing()[0]+","+ship.facing()[1]+"  to  "+newFacing[0]+","+newFacing[1]);
-				for(final ShipEngine engineE : engines)
+				final ShipEngine engineE = turnProfile.engine;
 				{
 					if((CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.STARBOARD))
 					&&(CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.PORT))
 					&&(CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.DORSEL))
 					&&(CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.VENTRAL)))
 					{
+						// no intermsg, so this is a real thrust message
 						msg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
 						this.savedAngle = null;
-						final String code=TechCommand.THRUST.makeCommand(ShipDir.PORT,Double.valueOf(1));
+						final String code=TechCommand.THRUST.makeCommand(ShipDir.PORT,Double.valueOf(1.0));
 						msg.setTargetMessage(code);
 						this.trySendMsgToItem(M, engineE, msg);
 						if(this.savedAngle==null)
 							break;
 						final double angleAchievedPerPt = Math.abs(this.savedAngle.doubleValue()); //
-						double[] angleDelta = CMLib.space().getAngleDiff(ship.facing(), newFacing); // starboard is -, port is +
+						Dir3D angleDelta = CMLib.space().getAngleDiff(ship.facing(), newFacing); // starboard is -, port is +
 						for(int i=0;i<100;i++)
 						{
-							if(Math.abs(angleDelta[0]) > 0.00001)
+							if(angleDelta.xy().abs().doubleValue() > 0.00001)
 							{
-								final ShipDirectional.ShipDir dir = angleDelta[0] < 0 ? ShipDir.PORT : ShipDir.STARBOARD;
-								final Double thrust = Double.valueOf(Math.abs(angleDelta[0]) / angleAchievedPerPt);
-								if(isDebugging)
+								final ShipDirectional.ShipDir dir = angleDelta.xyd() < 0 ? ShipDir.PORT : ShipDir.STARBOARD;
+								final Double thrust = Double.valueOf(angleDelta.xy().abs().doubleValue() / angleAchievedPerPt);
+								if(isDebuggingTurns)
 								{
-									Log.debugOut("Thrusting "+thrust+"*"+angleAchievedPerPt+" to "+
+									Log.debugOut(ship.Name(),"Thrusting "+thrust+"*"+angleAchievedPerPt+" to "+
 											dir+" to delta, and go from "+
-											Math.toDegrees(ship.facing()[0])+" to "+Math.toDegrees(newFacing[0])+
-											", angle delta = "+Math.toDegrees(angleDelta[0]));
+											Math.toDegrees(ship.facing().xyd())+" to "+Math.toDegrees(newFacing.xyd())+
+											", angle delta = "+Math.toDegrees(angleDelta.xyd()));
 								}
 								msg.setTargetMessage(TechCommand.THRUST.makeCommand(dir,thrust));
 								this.savedAngle = null;
@@ -392,24 +453,27 @@ public class ShipNavProgram extends ShipSensorProgram
 								break;
 							angleDelta = CMLib.space().getAngleDiff(ship.facing(), newFacing); // starboard is -, port is +
 							/*
-							if(isDebugging)
+							if(isDebuggingTurns)
 							{
-								Log.debugOut("Turn Deltas now: "+(Math.round(angleDelta[0]*100)/100.0)+" + "+(Math.round(angleDelta[1]*100)/100.0)
+								Log.debugOut(ship.Name(),"Turn Deltas now: "+(Math.round(angleDelta[0]*100)/100.0)+" + "+(Math.round(angleDelta[1]*100)/100.0)
 										+"=="+(Math.round(Math.abs((angleDelta[0])+Math.abs(angleDelta[1]))*100)/100.0));
 							}
 							*/
-							if((Math.abs(angleDelta[0])+Math.abs(angleDelta[1]))<.01)
+							if((Math.abs(angleDelta.xyd())+Math.abs(angleDelta.zd()))<.01)
 								break;
 						}
 						angleDelta = CMLib.space().getAngleDiff(ship.facing(), newFacing); // starboard is -, port is +
 						for(int i=0;i<100;i++)
 						{
-							if(Math.abs(angleDelta[1]) > 0.00001)
+							if(Math.abs(angleDelta.zd()) > 0.00001)
 							{
-								final ShipDirectional.ShipDir dir = angleDelta[1] < 0 ? ShipDir.VENTRAL : ShipDir.DORSEL;
-								final Double thrust = Double.valueOf(Math.abs(angleDelta[1]) / angleAchievedPerPt);
-								if(isDebugging)
-									Log.debugOut("Thrusting "+thrust+"*"+angleAchievedPerPt+" to "+dir+" to achieve delta, and go from "+ship.facing()[1]+" to "+newFacing[1]);
+								final ShipDirectional.ShipDir dir = angleDelta.zd() < 0 ? ShipDir.VENTRAL : ShipDir.DORSEL;
+								final Double thrust = Double.valueOf(Math.abs(angleDelta.zd()) / angleAchievedPerPt);
+								if(isDebuggingTurns)
+								{
+									Log.debugOut(ship.Name(),"Thrusting "+thrust+"*"+angleAchievedPerPt+" to "+dir+" to achieve delta, and go from "
+												+ship.facing().zd()+" to "+newFacing.zd());
+								}
 								msg.setTargetMessage(TechCommand.THRUST.makeCommand(dir,thrust));
 								this.savedAngle = null;
 								this.trySendMsgToItem(M, engineE, msg);
@@ -419,18 +483,25 @@ public class ShipNavProgram extends ShipSensorProgram
 							else
 								break;
 							angleDelta = CMLib.space().getAngleDiff(ship.facing(), newFacing); // starboard is -, port is +
-							if(isDebugging)
+							if(isDebuggingTurns)
 							{
-								Log.debugOut("Turn Deltas now: "+(Math.round(angleDelta[0]*100)/100.0)+" + "+(Math.round(angleDelta[1]*100)/100.0)
-										+"=="+(Math.round(Math.abs((angleDelta[0])+Math.abs(angleDelta[1]))*100)/100.0));
+								Log.debugOut(ship.Name(),"Turn Deltas now: "+(Math.round(angleDelta.xyd()*100)/100.0)+" + "+(Math.round(angleDelta.zd()*100)/100.0)
+										+"=="+(Math.round(Math.abs((angleDelta.xyd())+Math.abs(angleDelta.zd()))*100)/100.0));
 							}
 						}
-						if((Math.abs(angleDelta[0])+Math.abs(angleDelta[1]))<.01)
+						if((Math.abs(angleDelta.xyd())+Math.abs(angleDelta.zd()))<.01)
 							break;
 					}
 				}
 				angleDiff = CMLib.space().getAngleDelta(ship.facing(), newFacing);
 			}
+			if(isDebugging && !Arrays.equals(currentFacing.toDoubles(), ship.facing().toDoubles()))
+			{
+				Log.debugOut(ship.Name(),"Facing Change from "+
+							CMLib.english().directionDescShort(currentFacing.toDoubles())
+							+" to "+CMLib.english().directionDescShort(ship.facing().toDoubles()));
+			}
+
 			if(tries > 0)
 				return true;
 		}
@@ -441,140 +512,92 @@ public class ShipNavProgram extends ShipSensorProgram
 		return false;
 	}
 
-	protected ShipEngine primeMainThrusters(final SpaceShip ship, final double maxAceleration, final ShipEngine overrideE)
+	protected List<EngProfile> profileThrusters(final SpaceShip ship, final ShipEngine overrideE)
 	{
-		CMMsg msg;
 		final List<ShipEngine> engines;
 		if(overrideE != null)
 			engines = new XVector<ShipEngine>(overrideE);
 		else
 			engines = getEngines();
 		final MOB M=CMClass.getFactoryMOB();
-		final boolean isDocked = ship.getIsDocked()!=null;
+		final List<EngProfile> profiles = new Vector<EngProfile>();
 		try
 		{
+			final double[] accelValues = new double[11];
 			for(final ShipEngine engineE : engines)
 			{
-				if(CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.AFT))
+				if(CMParms.contains(engineE.getAvailPorts(),ShipDir.AFT))
 				{
-					double targetAcceleration = findTargetAcceleration(engineE);
-					if(targetAcceleration > maxAceleration)
-						targetAcceleration = maxAceleration;
-					int tries=100;
-					double lastTryAmt;
-					if(this.injects.containsKey(engineE))
+					String code;
+					final CMMsg restoreMsg;
+					if((engineE.activated()) && (injectMap.containsKey(engineE)))
 					{
-						lastTryAmt = this.injects.get(engineE)[0].doubleValue();
-						savedAcceleration=this.injects.get(engineE)[1];
+						restoreMsg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG|CMMsg.MASK_INTERMSG, null, CMMsg.NO_EFFECT,null);
+						code=TechCommand.THRUST.makeCommand(ShipDirectional.ShipDir.AFT, injectMap.get(engineE));
+						restoreMsg.setTargetMessage(code);
 					}
 					else
-						lastTryAmt= 0.0001;
-					final CMMsg deactMsg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_DEACTIVATE, null, CMMsg.NO_EFFECT,null);
-					msg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
-					Double prevAcceleration = Double.valueOf(0.0);
-					int stableCounter = 0;
-					while(--tries>0)
+						restoreMsg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_DEACTIVATE, null, CMMsg.NO_EFFECT,null);
+					for(int i=0;i<=10;i++)
 					{
-						this.savedAcceleration =null;
-						final String code=TechCommand.THRUST.makeCommand(ShipDirectional.ShipDir.AFT, Double.valueOf(lastTryAmt));
+						final double inject = (i==0?MIN_THRUST_INJECT:(i/10.0));
+						final CMMsg msg=CMClass.getMsg(M, engineE, this, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG|CMMsg.MASK_INTERMSG, null, CMMsg.NO_EFFECT,null);
+						code=TechCommand.THRUST.makeCommand(ShipDirectional.ShipDir.AFT, Double.valueOf(inject));
 						msg.setTargetMessage(code);
 						ship.tick(M, Tickable.TICKID_PROPERTY_SPECIAL); // clear the speed ticker
+						this.savedAcceleration = null;
 						this.trySendMsgToItem(M, engineE, msg);
-						final Double thisLastAccel=this.savedAcceleration ;
-						if(thisLastAccel!=null)
-						{
-							final double ratio = targetAcceleration/thisLastAccel.doubleValue();
-							if((thisLastAccel.doubleValue() >= targetAcceleration)
-							&&((!isDocked)||(ship.getIsDocked()==null)))
-							{
-								this.lastInject=Double.valueOf(lastTryAmt);
-								this.injects.put(engineE,new Double[] {lastInject,savedAcceleration});
-								return engineE;
-							}
-							else
-							if((thisLastAccel.doubleValue()>0.0) && (ratio>100))
-								lastTryAmt *= (Math.sqrt(ratio)/5.0);
-							else
-							if(prevAcceleration.doubleValue() == thisLastAccel.doubleValue())
-							{
-								this.injects.put(engineE,new Double[] {lastInject,savedAcceleration});
-								break;
-							}
-							else
-							{
-								ship.tick(M, Tickable.TICKID_PROPERTY_SPECIAL); // clear the speed ticker
-								this.trySendMsgToItem(M, engineE, deactMsg);
-								lastTryAmt *= 1.1;
-								final double lastPct = (prevAcceleration.doubleValue()/thisLastAccel.doubleValue());
-								if((lastPct >= .891) && (lastPct <= .911))
-								{
-									stableCounter++;
-									if(stableCounter>2)
-									{
-										double newAccelWillDo = thisLastAccel.doubleValue();
-										for(int i=0;i<100;i++)
-										{
-											newAccelWillDo *= 1.1;
-											if(newAccelWillDo >= targetAcceleration)
-												break;
-											lastTryAmt *= 1.1;
-										}
-									}
-								}
-								else
-									stableCounter=0;
-							}
-							prevAcceleration = thisLastAccel;
-						}
-						else
-							break;
+						if(this.savedAcceleration != null)
+							accelValues[i] = this.savedAcceleration.doubleValue();
 					}
+					ship.tick(M, Tickable.TICKID_PROPERTY_SPECIAL); // clear the speed ticker
+					this.trySendMsgToItem(M, engineE, restoreMsg);
 				}
+				boolean foundNonZero = false;
+				for(int i=0;i<=10;i++)
+					foundNonZero = foundNonZero || (accelValues[i]>0);
+				if(!foundNonZero)
+				{
+					Log.errOut("ShipNavProgram","Engine "+engineE.Name()+" on ship "+ship.Name()+" could not be profiled!");
+					continue;
+				}
+				final EngProfile profile = new EngProfile(engineE, accelValues);
+				profiles.add(profile);
 			}
 		}
 		finally
 		{
 			M.destroy();
 		}
-		return null;
+		return profiles;
 	}
 
 	@Override
 	protected void onPowerCurrent(final int value)
 	{
 		super.onPowerCurrent(value);
-		if(this.courseTargetCoords != null)
+		if((courseTarget != null) && (!courseSet))
 		{
 			final SpaceObject me = CMLib.space().getSpaceObject(this,true);
 			if(me == null)
-				this.courseTargetCoords = null;
+				cancelNavigation(false);
 			else
 			{
-				long[] srcCoords = me.coordinates();
-				if(this.course.size()>0)
-					srcCoords = course.get(this.course.size()-1).clone();
-				final List<long[]> newBits = CMLib.space().plotCourse(srcCoords, me.radius(), courseTargetCoords, courseTargetRadius, 1);
-				if(newBits.size()==0)
+				final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
+				for(final TechComponent sensor : getShipSensors())
+					allObjects.addAll(takeNewSensorReport(sensor));
+				Collections.sort(allObjects, new DistanceSorter(me));
+				course.clear();
+				course.addAll(this.calculateNavigation(me, courseTarget, allObjects));
+				if(!course.contains(courseTarget))
 				{
-					this.courseTargetCoords = null;
+					cancelNavigation(false);
 					super.addScreenMessage(L("Failed to plot course."));
 				}
 				else
 				{
-					this.course.addAll(newBits);
-					for(final long[] bit : newBits)
-					{
-						if(Arrays.equals(bit, courseTargetCoords))
-						{
-							this.courseTargetCoords = null;
-							super.addScreenMessage(L("Course plotted."));
-							break;
-						}
-					}
-					if(courseTargetCoords != null)
-					{
-						// still plotting
-					}
+					courseSet = true;
+					super.addScreenMessage(L("Course plotted."));
 				}
 			}
 		}
@@ -619,23 +642,18 @@ public class ShipNavProgram extends ShipSensorProgram
 	{
 		if(message == null)
 		{
-			course.clear();
-			courseTargetCoords	= null;
-			courseTargetRadius	= 0;
 			savedAcceleration	= null;
 			savedSpeedDelta		= null;
 			savedAngle			= null;
 			lastInject			= null;
-			targetAcceleration	= Double.valueOf(SpaceObject.ACCELERATION_TYPICALSPACEROCKET);
 			navTrack			= null;
-			injects.clear();
 		}
 		super.onDeactivate(mob, message);
 	}
 
-	protected boolean checkDatabase(final long[] coords)
+	protected boolean checkDatabase(final Coord3D coords)
 	{
-		final String[] parms = new String[] {CMParms.toListString(coords)};
+		final String[] parms = new String[] {CMParms.toListString(coords.toLongs())};
 		final List<String[]> names = super.doServiceTransaction(SWServices.IDENTIFICATION, parms);
 		for(final String[] res : names)
 		{
@@ -676,10 +694,10 @@ public class ShipNavProgram extends ShipSensorProgram
 	protected SpaceObject getCollision(final SpaceObject fromObj, final SpaceObject toObj, final long radius, final SpaceObject[] others)
 	{
 		final long distance = CMLib.space().getDistanceFrom(fromObj, toObj);
-		final double[] direction = CMLib.space().getDirection(fromObj, toObj);
+		final Dir3D direction = CMLib.space().getDirection(fromObj, toObj);
 		BoundedCube baseCube=new BoundedCube(fromObj.coordinates(), SpaceObject.Distance.StarBRadius.dm);
 		baseCube=baseCube.expand(direction, distance);
-		final BoundedSphere fromSphere=new BoundedSphere(fromObj.coordinates(), radius);
+		final BoundedSphere fromSphere=fromObj.getSphere();
 		final BoundedTube compTube=fromSphere.expand(direction, distance);
 		SpaceObject collO = null;
 		long collDistance=Long.MAX_VALUE;
@@ -691,8 +709,18 @@ public class ShipNavProgram extends ShipSensorProgram
 			&&(!sameAs(O, others)))
 			{
 				final BoundedSphere enemySphere = O.getSphere();
-				final BoundedSphere enemyBounds = new BoundedSphere(enemySphere.center(),
+				BoundedSphere enemyBounds = new BoundedSphere(enemySphere.center(),
 						Math.round(CMath.mul(enemySphere.radius, SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
+				if(enemyBounds.intersects(fromSphere))
+				{
+					if(enemySphere.intersects(fromSphere))
+						enemyBounds=enemySphere;
+					else
+					{
+						final long dist = CMLib.space().getDistanceFrom(fromObj.coordinates(), O.coordinates());
+						enemyBounds=new BoundedSphere(O.coordinates(),dist-fromObj.radius()-1);
+					}
+				}
 				if(compTube.intersects(enemyBounds))
 				{
 					final long dist = CMLib.space().getDistanceFrom(fromObj, O);
@@ -710,7 +738,7 @@ public class ShipNavProgram extends ShipSensorProgram
 
 	protected SpaceObject subCourseCheck(final SpaceObject ship,
 										 final SpaceObject fromObj, final SpaceObject toObj,
-										 final long[][] points, final SpaceObject[] others)
+										 final Coord3D[] points, final SpaceObject[] others)
 	{
 		SpaceObject newObj = null;
 		// one of these is always behind the object, so we have to check
@@ -718,12 +746,12 @@ public class ShipNavProgram extends ShipSensorProgram
 		long closestPoint = Long.MAX_VALUE;
 		final SpaceObject winnerObj = (SpaceObject)CMClass.getBasicItem("Moonlet");
 		winnerObj.setRadius(ship.radius());
-		winnerObj.setName("Nav Point");
+		winnerObj.setName(L("Nav Point"));
 		try
 		{
-			for(final long[] p : points)
+			for(final Coord3D p : points)
 			{
-				System.arraycopy(p,0,winnerObj.coordinates(),0,3); // prevents adding to space
+				winnerObj.setCoords(p.copyOf());
 				final SpaceObject coll2O = getCollision(fromObj, winnerObj, ship.radius(), others);
 				if(coll2O == null)
 				{
@@ -741,6 +769,11 @@ public class ShipNavProgram extends ShipSensorProgram
 		{
 			winnerObj.destroy();
 		}
+		if (newObj == null && CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+		{
+			Log.debugOut(ship.Name(), "No valid points from " + fromObj.name()
+						+ " to " + toObj.name() + ", tested " + points.length + " points");
+		}
 		return newObj;
 	}
 
@@ -748,12 +781,12 @@ public class ShipNavProgram extends ShipSensorProgram
 														  final SpaceObject targetObj,
 														  final List<SpaceObject> sensorObjs)
 	{
+		final GalacticMap spaceLibrary = CMLib.space();
 		final List<SpaceObject> navs = new ArrayList<SpaceObject>();
-
+		final SpaceObject[] others = new SpaceObject[] { ship, targetObj };
 		navs.add(targetObj);
 		int navSize = 0;
-		final SpaceObject[] others = new SpaceObject[] { ship, targetObj };
-		while(navSize != navs.size())
+		while((navSize != navs.size()) && (navs.size()<50))
 		{
 			navSize = navs.size();
 			SpaceObject fromObj = ship;
@@ -765,23 +798,32 @@ public class ShipNavProgram extends ShipSensorProgram
 				&&((containsSameCoordinates(sensorObjs, collO.coordinates()))
 					||(checkDatabase(collO.coordinates()))))
 				{
-					final double[] angleFromOrigin = CMLib.space().getDirection(fromObj.coordinates(), collO.coordinates());
-					final double[] angleFromCollider = CMLib.space().getDirection(collO.coordinates(), fromObj.coordinates());
+					final Dir3D angleFromOrigin = spaceLibrary.getDirection(fromObj.coordinates(), collO.coordinates());
+					final Dir3D angleFromCollider = spaceLibrary.getDirection(collO.coordinates(), fromObj.coordinates());
 					final long gravRadius = Math.round(CMath.mul(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS, collO.radius()));
 					final long distAdd = gravRadius - collO.radius();
 					final long distanceCollRadius = collO.radius() + (distAdd * 2) + 2;
-					final long[][] pointsFromOrigin = CMLib.space().getPerpendicularPoints(collO.coordinates(), angleFromCollider, distanceCollRadius);
-					final long[][] pointsFromCollider = CMLib.space().getPerpendicularPoints(fromObj.coordinates(), angleFromOrigin, distanceCollRadius);
-					long[][] points = CMParms.combine(pointsFromCollider, pointsFromOrigin);
-
-					// one of these is always behind the object, so we have to check
+					final Coord3D[] pointsFromOrigin = spaceLibrary.getPerpendicularPoints(collO.coordinates(), angleFromCollider, distanceCollRadius);
+					final Coord3D[] pointsFromCollider = spaceLibrary.getPerpendicularPoints(fromObj.coordinates(), angleFromOrigin, distanceCollRadius);
+					Coord3D[] points = CMParms.combine(pointsFromCollider, pointsFromOrigin);
 					SpaceObject newObj = subCourseCheck(ship,fromObj,toObj,points,others);
 					if(newObj == null)
 					{
-
-						final double[] revAngleFromOrigin = CMLib.space().getDirection(fromObj.coordinates(), collO.coordinates());
-						points = CMLib.space().getPerpendicularPoints(fromObj.coordinates(), revAngleFromOrigin, distanceCollRadius);
+						final Dir3D revAngleFromOrigin = spaceLibrary.getDirection(fromObj.coordinates(), collO.coordinates());
+						points = spaceLibrary.getPerpendicularPoints(fromObj.coordinates(), revAngleFromOrigin, distanceCollRadius);
 						newObj = subCourseCheck(ship,fromObj,toObj,points,others);
+						if ((newObj == null)
+						&& (fromObj == ship)
+						&& (spaceLibrary.getDistanceFrom(ship, collO) < collO.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS))
+						{
+							newObj = (SpaceObject) CMClass.getBasicItem("Moonlet");
+							newObj.setName(L("Safe Point"));
+							newObj.setRadius(ship.radius());
+							newObj.setCoords(
+									spaceLibrary.getLocation(ship.coordinates(), CMLib.space().getOppositeDir(angleFromCollider),
+										Math.round(collO.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)
+										+ (ship.radius()*2)));
+						}
 						if(newObj == null)
 							return null;
 					}
@@ -792,27 +834,26 @@ public class ShipNavProgram extends ShipSensorProgram
 					fromObj = toObj;
 			}
 		}
+		for(int i=1; i<navs.size()-1; i++)
+		{
+			final SpaceObject prev = navs.get(i-1);
+			final SpaceObject curr = navs.get(i);
+			final SpaceObject next = navs.get(i+1);
+			if(spaceLibrary.isCollinear(prev, curr, next, 0.01))
+				navs.remove(i--);
+		}
 		return new XLinkedList<SpaceObject>(navs);
 	}
 
-	protected boolean confirmNavEnginesOK(final SpaceShip ship, final Collection<ShipEngine> programEngines)
+	protected void stopAllThrust(final List<EngProfile> programEngines, final boolean complete)
 	{
-		final Double lastInject=this.lastInject;
-		if((ship==null)||(programEngines==null))
+		if(complete)
 		{
-			String reason =  (programEngines == null)?"no engines":"";
-			reason = (ship==null)?"no ship interface":reason;
-			super.addScreenMessage(L("Last program aborted with error ("+reason+")."));
-			return false;
- 		}
-		if((programEngines.size()==0)||(lastInject==null))
-		{
-			String reason =  (programEngines.size()==0)?"no aft engines":"";
-			reason = (lastInject==null)?"no engine injection data":reason;
-			super.addScreenMessage(L("Program aborted with error ("+reason+")."));
-			return false;
+			if((navTrack!=null)&&(navTrack.nextTrack!=null))
+				return;
 		}
-		return true;
+		for(final EngProfile engineE : programEngines)
+			setThrust(engineE.engine,Double.valueOf(0.0), false);
 	}
 
 	protected boolean checkNavComplete(final ShipNavTrack track, final SpaceShip ship, final SpaceObject targetObject)
@@ -820,23 +861,23 @@ public class ShipNavProgram extends ShipSensorProgram
 		// check pre-reqs and completions of the overall process first
 		final ShipNavProcess proc = track.proc;
 		@SuppressWarnings("unchecked")
-		final List<ShipEngine> programEngines=track.getArg(List.class);
+		final List<EngProfile> programEngines=track.getArg(List.class);
 		switch(proc)
 		{
 		case APPROACH:
 		{
 			if(targetObject==null)
 			{
-				final String reason = "no target information";
-				cancelNavigation();
-				super.addScreenMessage(L("Approach program aborted with error ("+reason+")."));
+				final String reason = L("no target information");
+				cancelNavigation(false);
+				super.addScreenMessage(L("Approach program aborted with error (@x1).",reason));
 				return false;
 			}
 			final long distance = (CMLib.space().getDistanceFrom(ship, targetObject)-ship.radius()
 								-Math.round(CMath.mul(targetObject.radius(),SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
 			int safeDistance=100 + (int)Math.round(ship.speed());
-			final double[] dirTo = CMLib.space().getDirection(ship, targetObject);
-			final double diffDelta = CMLib.space().getAngleDelta(ship.direction(), dirTo); // starboard is -, port is +
+			final Dir3D dirTo = CMLib.space().getDirection(ship, targetObject);
+			final double diffDelta = CMLib.space().getAngleDelta(ship.direction(), dirTo);
 			if(diffDelta<MAX_DIR_DIFF)
 				safeDistance += (int)Math.round(ship.speed());
 			if(distance < safeDistance)
@@ -847,23 +888,28 @@ public class ShipNavProgram extends ShipSensorProgram
 					{
 						ship.setSpeed(0.0);
 						super.addScreenMessage(L("Approach program completed."));
-						for(final ShipEngine engineE : programEngines)
-							performSimpleThrust(engineE,Double.valueOf(0.0), true);
-						this.cancelNavigation();
+						this.stopAllThrust(programEngines, true);
+						this.cancelNavigation(true);
 						return false;
 					}
 					else
-					if(track.state != ShipNavState.STOP)
+					if((track.state != ShipNavState.STOP)&&(track.nextTrack==null))
 					{
 						super.addScreenMessage(L("Approach completed, stop initiated."));
 						track.state = ShipNavState.STOP;
 					}
+					else
+					{
+						super.addScreenMessage(L("Approach completed."));
+						this.stopAllThrust(programEngines, true);
+						this.cancelNavigation(true);
+						return false;
+					}
 				}
 				else
 				{
-					for(final ShipEngine engineE : programEngines)
-						performSimpleThrust(engineE,Double.valueOf(0.0), true);
-					this.cancelNavigation();
+					this.stopAllThrust(programEngines, true);
+					this.cancelNavigation(true);
 					super.addScreenMessage(L("Approach program completed."));
 					return false;
 				}
@@ -872,9 +918,9 @@ public class ShipNavProgram extends ShipSensorProgram
 			final LinkedList<SpaceObject> navList = track.getArg(LinkedList.class);
 			if(navList.isEmpty())
 			{
-				final String reason = "no nav target information";
-				cancelNavigation();
-				super.addScreenMessage(L("Approach program aborted with error ("+reason+")."));
+				final String reason = L("no nav target information");
+				cancelNavigation(false);
+				super.addScreenMessage(L("Approach program aborted with error (@x1).",reason));
 				return false;
 			}
 			break;
@@ -882,24 +928,24 @@ public class ShipNavProgram extends ShipSensorProgram
 		case LAND:
 			if(ship.getIsDocked()!=null)
 			{
-				cancelNavigation();
+				cancelNavigation(true);
 				super.addScreenMessage(L("Landing program completed successfully."));
 				return false;
 			}
 			if(targetObject==null)
 			{
-				final String reason = "no planetary information";
-				cancelNavigation();
-				super.addScreenMessage(L("Launding program aborted with error ("+reason+")."));
+				final String reason = L("no planetary information");
+				cancelNavigation(false);
+				super.addScreenMessage(L("Landing program aborted with error (@x1).",reason));
 				return false;
 			}
 			break;
 		case LAUNCH:
 			if(targetObject==null)
 			{
-				final String reason = "no planetary information";
-				this.cancelNavigation();
-				super.addScreenMessage(L("Launch program aborted with error ("+reason+")."));
+				final String reason = L("no planetary information");
+				this.cancelNavigation(false);
+				super.addScreenMessage(L("Launch program aborted with error (@x1).",reason));
 				return false;
 			}
 			{
@@ -908,9 +954,8 @@ public class ShipNavProgram extends ShipSensorProgram
 				{
 					this.lastInject = null;
 					super.addScreenMessage(L("Launch program completed. Shutting down thrust."));
-					for(final ShipEngine engineE : programEngines)
-						performSimpleThrust(engineE,Double.valueOf(0.0), true);
-					this.cancelNavigation();
+					this.stopAllThrust(programEngines, true);
+					this.cancelNavigation(true);
 					return false;
 				}
 			}
@@ -918,29 +963,19 @@ public class ShipNavProgram extends ShipSensorProgram
 		case ORBIT:
 			if(targetObject==null)
 			{
-				final String reason = "no planetary information";
-				this.cancelNavigation();
-				super.addScreenMessage(L("Orbit program aborted with error ("+reason+")."));
+				final String reason = L("no planetary information");
+				this.cancelNavigation(false);
+				super.addScreenMessage(L("Orbit program aborted with error (@x1).",reason));
 				return false;
 			}
-			{
-				//TODO: this is completely wrong
-				final long distance=CMLib.space().getDistanceFrom(ship, targetObject);
-				if(distance > (targetObject.radius()*SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS))
-				{
-					super.addScreenMessage(L("Orbit program completed. Neutralizing velocity."));
-					this.cancelNavigation();
-					return false;
-				}
-			}
+			// orbit is forever now
 			break;
 		case STOP:
-			if(ship.speed()  <= 0.0)
+			if(ship.speed()  <= SpaceObject.ACCELERATION_TYPICALROCKET)
 			{
 				ship.setSpeed(0.0); // that's good enough, for now.
-				for(final ShipEngine engineE : programEngines)
-					performSimpleThrust(engineE,Double.valueOf(0.0), true);
-				this.cancelNavigation();
+				this.stopAllThrust(programEngines, true);
+				this.cancelNavigation(true);
 				super.addScreenMessage(L("Stop program completed successfully."));
 				return false;
 			}
@@ -950,12 +985,136 @@ public class ShipNavProgram extends ShipSensorProgram
 		return true;
 	}
 
+	protected Dir3D graviticCourseAdjustments(final SpaceShip ship, final Dir3D dir, final double thrustAccel)
+	{
+		final Pair<Dir3D, Double> gravitor = CMLib.space().getGravityForcer(ship);
+		if((gravitor != null)&&(gravitor.second.doubleValue()>0))
+		{
+			final Dir3D gravDir = gravitor.first;
+			final double gravAccel = gravitor.second.doubleValue();
+			return CMLib.space().getGraviticCourseCorrection(dir, thrustAccel, gravDir, gravAccel);
+		}
+		return dir;
+	}
+
+	protected EngProfile getTurnProfile(final List<EngProfile> profiles)
+	{
+		EngProfile best = null;
+		for (final EngProfile prof : profiles)
+		{
+			if (prof.canTurn)
+			{
+				if((best == null)
+				||(prof.fasterTurns() && (!best.fasterTurns()))
+				||(prof.fasterTurns() && best.engine.usesRemaining() < prof.engine.usesRemaining()))
+					best = prof;
+			}
+		}
+		return best;
+	}
+
+	protected double getMaxAcceleration(final SpaceShip ship, final List<EngProfile> engines)
+	{
+		double bestAccel = Double.MAX_VALUE;
+		for (final EngProfile prof : engines)
+		{
+			if(prof.canAccelerate)
+			{
+				if(bestAccel == Double.MAX_VALUE)
+					bestAccel = prof.acceleration(1.0);
+				else
+				{
+					final double bestAccelChk = prof.acceleration(1.0);
+					if (bestAccel < bestAccelChk)
+						bestAccel = bestAccelChk;
+				}
+			}
+		}
+		return bestAccel;
+	}
+
+	protected EngProfile getAccelProfile(final SpaceShip ship, final List<EngProfile> engines, final double targetAcceleration)
+	{
+		final double turnDiff = Math.abs(CMLib.space().getAngleDelta(ship.direction(), ship.facing()));
+		final double offTurnDiff = Math.abs(CMLib.space().getAngleDelta(ship.direction(), CMLib.space().getOppositeDir(ship.facing())));
+		final List<EngProfile> profiles = new XArrayList<EngProfile>(engines);
+		for (final Iterator<EngProfile> i = profiles.iterator(); i.hasNext();)
+		{
+			final EngProfile prof = i.next();
+			if (!prof.canAccelerate)
+				i.remove();
+			final double minAccel = prof.acceleration(prof.injection(0));
+			if ((targetAcceleration < minAccel)
+			&& (Math.abs(targetAcceleration - minAccel) > Math.max(0.5, minAccel * 0.2)))
+				i.remove();
+		}
+		// we check angles forward and back aligned because sometimes we are slowing down
+		if((turnDiff < 1) && (offTurnDiff < 1))
+		{
+			// pick profile optimized for speed
+			EngProfile best = null;
+			double bestDiff = Double.MAX_VALUE;
+			for (final EngProfile prof : profiles)
+			{
+				final double testAccel = prof.acceleration(prof.injection(targetAcceleration));
+				final double diff = Math.abs(targetAcceleration - testAccel);
+				if(diff < bestDiff)
+				{
+					best = prof;
+					bestDiff = diff;
+				}
+			}
+			if(best != null)
+				return best;
+		}
+		// pick profile optimized for control
+		EngProfile best = null;
+		double bestDiff = Double.MAX_VALUE;
+		for (final EngProfile prof : profiles)
+		{
+			if(best == null)
+				best = prof;
+			else
+			if(prof.fasterTurns() && !best.fasterTurns())
+				best = prof;
+			else
+			{
+				final double testAccel = prof.acceleration(prof.injection(targetAcceleration));
+				final double diff = Math.abs(targetAcceleration - testAccel);
+				if(diff < bestDiff)
+				{
+					best = prof;
+					bestDiff = diff;
+				}
+			}
+		}
+		return best;
+	}
+
+	private boolean programAccelerationThrust(final SpaceShip ship, final List<EngProfile> programEngines, final double acceleration)
+	{
+		final EngProfile accelEngine = getAccelProfile(ship, programEngines, acceleration);
+		if (accelEngine == null)
+		{
+			cancelNavigation(false);
+			if (this.navTrack != null)
+				super.addScreenMessage(L("@x1 program aborted with error (acceleration control failure).", CMStrings.capitalizeAndLower(this.navTrack.proc.name())));
+			else
+				super.addScreenMessage(L("Program aborted with error (acceleration control failure)."));
+			return false;
+		}
+		final Double newInject = Double.valueOf(accelEngine.injection(acceleration));
+		programThrust(accelEngine.engine, newInject);
+		return true;
+	}
+
 	protected void doNavigation(final ShipNavTrack track)
 	{
+		final GalacticMap spaceLibrary = CMLib.space();
 		final SpaceObject spaceObj=CMLib.space().getSpaceObject(this,true);
 		final SpaceShip ship = (spaceObj instanceof SpaceShip) ? (SpaceShip)spaceObj : null;
 		@SuppressWarnings("unchecked")
-		final List<ShipEngine> programEngines=track.getArg(List.class);
+		final List<EngProfile> programEngines=track.getArg(List.class);
 		SpaceObject targetObject;
 		try
 		{
@@ -966,67 +1125,108 @@ public class ShipNavProgram extends ShipSensorProgram
 			targetObject=null;
 		}
 
-		if((ship==null)||(!confirmNavEnginesOK(ship, programEngines)))
+		final EngProfile turnEngine = getTurnProfile(programEngines);
+		if((ship==null)||(turnEngine == null))
 			return;
 		if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-			Log.debugOut("Program "+track.proc.name()+" state: "+track.state.toString());
+		{
+			Log.debugOut(ship.name(),"** Program "+track.proc.name()
+						+" state: "+track.state.toString()
+						+", speed: "+	CMLib.english().distanceDescShort(Math.round(ship.speed()))
+						+", dir: "+		CMLib.english().directionDescShort(ship.direction().toDoubles())
+						+", coord:"+	CMParms.toListString(ship.coordinates().toLongs())
+						);
+		}
 
 		if(!this.checkNavComplete(track, ship, targetObject))
+		{
+			if(track.nextTrack != null)
+			{
+				this.navTrack = track.nextTrack;
+				super.addScreenMessage(L("@x1 program completed, transitioning to @x2.",
+						track.proc.name(), navTrack.proc.name()));
+			}
 			return;
+		}
 
-		// now determine state pre-reqs and completion
-		double targetAcceleration = (this.targetAcceleration != null)?this.targetAcceleration.doubleValue():0;
-		if(targetAcceleration > ship.speed())
-			targetAcceleration = ship.speed();
+		double targetAcceleration = this.getMaxAcceleration(ship, programEngines);
+		if(targetAcceleration < 0)
+		{
+			final String reason = L("no available engines");
+			cancelNavigation(false);
+			super.addScreenMessage(L("@x1 program aborted with error (@x2).", track.proc.name(), reason));
+			return;
+		}
+		targetAcceleration = Math.min(track.speedLimit, targetAcceleration);
+		if(ship.getShipFlag(ShipFlag.IN_THE_AIR)||(ship.getIsDocked()!=null))
+			targetAcceleration = Math.min(targetAcceleration, SpaceObject.ACCELERATION_ATMOSPHERE);
 		switch(track.state)
 		{
 		// the landing steps check if you are in position to go into land phase, and if you
 		// are in the proper landing phase, that you are trying to stop
 		case LANDING:
+			targetAcceleration = Math.min(targetAcceleration, SpaceObject.ACCELERATION_ATMOSPHERE);
+			//$FALL-THROUGH$
 		case LANDING_APPROACH:
-		case PRE_LANDING_STOP:
+		case PRE_STOP:
 		{
-			//TODO: Landing approach should check your speed, by determining the top speed you can be going
-			// and still reach a speed of 0, gravity included, at the distance from radius
-			if((track.state!=ShipNavState.LANDING)
-			&&(targetObject != null))
+			if(track.proc==ShipNavProcess.LAND)
 			{
-				final long distance=CMLib.space().getDistanceFrom(ship.coordinates(),targetObject.coordinates());
-				if(distance < (ship.radius() + Math.round(targetObject.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)))
-					track.state=ShipNavState.LANDING;
+				if((track.state!=ShipNavState.LANDING)
+				&&(targetObject != null))
+				{
+					final long distance=spaceLibrary.getDistanceFrom(ship.coordinates(),targetObject.coordinates());
+					if((distance < (ship.radius() + Math.round(targetObject.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)))
+					&&(ship.speed()<SpaceObject.VELOCITY_SOUND))
+						track.state=ShipNavState.LANDING;
+				}
 			}
-			if(track.state!=ShipNavState.PRE_LANDING_STOP)
+			if(track.state!=ShipNavState.PRE_STOP)
 				break;
-			if(ship.speed()  <= 0.0)
-			{
-				track.state=ShipNavState.LANDING_APPROACH;
-				break;
-			}
 		}
 		// the stop part makes sure you are facing correctly, and might goose injection
 		//$FALL-THROUGH$
 		case STOP:
 		{
-			if(ship.speed()  > 0.0)
+			if(ship.speed() >= SpaceObject.ACCELERATION_TYPICALROCKET)
 			{
-				final double[] stopFacing = CMLib.space().getOppositeDir(ship.direction());
-				final double angleDelta = CMLib.space().getAngleDelta(ship.facing(), stopFacing); // starboard is -, port is +
+				final Dir3D stopFacing = spaceLibrary.getOppositeDir(ship.direction()); //TODO: not necessary if ship has forward thrust, or if non-reaction
+				//stopFacing = this.graviticCourseAdjustments(ship, stopFacing);
+				final double angleDelta = spaceLibrary.getAngleDelta(ship.facing(), stopFacing); // starboard is -, port is +
 				if(angleDelta>.02)
 				{
-					if(!flipForAllStop(ship))
+					if(!changeFacing(ship, turnEngine, stopFacing))
 					{
-						cancelNavigation();
+						cancelNavigation(false);
 						super.addScreenMessage(L("Stop program aborted with error (directional control failure)."));
 						return;
 					}
-					if(this.lastInject != null)
-					{
-						if(ship.speed() < targetAcceleration)
-							this.lastInject = Double.valueOf(this.lastInject.doubleValue()/2.0);
-						else
-						if(ship.speed() < (targetAcceleration * 2))
-							this.lastInject = Double.valueOf(this.lastInject.doubleValue()/1.5);
-					}
+				}
+				if(targetAcceleration > ship.speed())
+					targetAcceleration = ship.speed();
+			}
+			else
+			{
+				ship.setSpeed(0.0);
+				targetAcceleration = 0.0;
+				switch(track.proc)
+				{
+				case LAND:
+					track.state=ShipNavState.LANDING_APPROACH;
+					break;
+				case APPROACH:
+					track.state=ShipNavState.APPROACH;
+					break;
+				case LAUNCH:
+					track.state=ShipNavState.LAUNCHING;
+					break;
+				case ORBIT:
+					track.state=ShipNavState.ORBITSEARCH;
+					break;
+				case STOP:
+					break;
+				default:
+					break;
 				}
 			}
 			break;
@@ -1039,268 +1239,479 @@ public class ShipNavProgram extends ShipSensorProgram
 		{
 			@SuppressWarnings("unchecked")
 			final LinkedList<SpaceObject> navList = track.getArg(LinkedList.class);
-			if(!navList.isEmpty())
+			if (!navList.isEmpty())
 			{
-				final SpaceObject intTarget = navList.getFirst();
-				final long distToITarget = (CMLib.space().getDistanceFrom(ship, intTarget)-ship.radius()
-						-Math.round(CMath.mul(intTarget.radius(),SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
-				final double[] dirToITarget = CMLib.space().getDirection(ship.coordinates(), intTarget.coordinates());
-				//final double[] opShipDir = CMLib.space().getOppositeDir(ship.direction());
-				final double toDirDiff = CMLib.space().getAngleDelta(ship.direction(), dirToITarget);
-				// if we are presently traveling towards the target, get detailed.
-				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.SPACESHIP))
+				SpaceObject intTarget = navList.getFirst();
+				long distToITarget = (spaceLibrary.getDistanceFrom(ship, intTarget) -
+						ship.radius() - Math.round(CMath.mul(intTarget.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
+				if(targetAcceleration > distToITarget/2.0)
+					targetAcceleration = distToITarget/2.0;
+				Dir3D dirToITarget = spaceLibrary.getDirection(ship.coordinates(), intTarget.coordinates());
+				if (CMSecurity.isDebugging(CMSecurity.DbgFlag.SPACESHIP))
 				{
-					Log.debugOut(ship.name(),"Nav direction diff: "+CMath.div(Math.round(toDirDiff * 10000),10000.0)
-								+", dist: "+CMLib.english().distanceDescShort(distToITarget)+", dir: "
-								+CMLib.english().directionDescShort(dirToITarget));
+					Log.debugOut(ship.name(), CMStrings.capitalizeAndLower(track.state.name()) +" Target: " + intTarget.Name()
+							+ ", Dist: " + CMLib.english().distanceDescShort(distToITarget)
+							+ ", Dir: " + CMLib.english().directionDescShort(dirToITarget.toDoubles())
+							+ ", Accel: "+targetAcceleration);
 				}
-				if(toDirDiff < MAX_DIR_DIFF)
+				final Pair<Dir3D, Double> grav = spaceLibrary.getGravityForcer(ship);
+				if(grav == null)
 				{
-					// first, check if we should be approaching, or deproaching
-					if((ship.speed()>targetAcceleration)
-					&& (targetAcceleration > 0.0))
+					final EngProfile prelimProfile = this.getAccelProfile(ship, programEngines, targetAcceleration);
+					if((prelimProfile != null) && (!prelimProfile.engine.isReactionEngine()))
 					{
-						final double ticksToStop = ship.speed() / targetAcceleration;
-						final double stopDistance = (ship.speed()/2.0) * ticksToStop;
-						if((stopDistance >= distToITarget)
-						&&(targetObject != null)
-						&&(ship.speed() > (targetObject.speed() * 2)))
-						{
-							if(ticksToStop > 0)
-							{
-								final double overUnderDistance = stopDistance - distToITarget;
-								if(overUnderDistance > targetAcceleration)
-									targetAcceleration += Math.min(CMath.div(overUnderDistance , ticksToStop), 1.0) ;
-								else
-								if(overUnderDistance < -targetAcceleration)
-									targetAcceleration -= CMath.div(overUnderDistance , ticksToStop);
-							}
-							track.state = ShipNavState.DEPROACH;
-							final double[] opDirToITarget = CMLib.space().getOppositeDir(dirToITarget);
-							if(CMLib.space().getAngleDelta(ship.facing(), opDirToITarget)>MAX_DIR_DIFF)
-								changeFacing(ship, opDirToITarget);
-						}
+						changeFacing(ship, turnEngine, dirToITarget);
+						if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+							return;
+						break;
+					}
+					else
+						targetAcceleration = Math.min(SpaceObject.VELOCITY_SUBLIGHT, targetAcceleration);
+				}
+				else
+					targetAcceleration = Math.min(SpaceObject.VELOCITY_SUBLIGHT, targetAcceleration);
+				double directionDiff = spaceLibrary.getAngleDelta(ship.direction(), dirToITarget);
+				final double gravAccel = (grav != null) ? grav.second.doubleValue() : 0.0;
+				double radialAngle = 0.0;
+				if (grav != null)
+					radialAngle = spaceLibrary.getAngleDelta(ship.direction(), grav.first);
+				double tangentialGrav = gravAccel * Math.abs(Math.sin(radialAngle));
+				final double ticksToStop = ship.speed() / targetAcceleration;
+				double gravityDrag = (tangentialGrav * ticksToStop * ticksToStop) / 2.0;
+				double effectiveDist = distToITarget + gravityDrag;
+				int safeDistance = 100 + (int) Math.round(ship.speed());
+				if (directionDiff < MAX_DIR_DIFF)
+					safeDistance += (int) Math.round(ship.speed());
+				if (distToITarget < safeDistance)
+				{
+					boolean popped = false;
+					while ((navList.size() > 1) && (distToITarget < safeDistance))
+					{
+						navList.removeFirst();
+						intTarget = navList.getFirst();
+						distToITarget = (spaceLibrary.getDistanceFrom(ship, intTarget) - ship.radius()
+										- Math.round(CMath.mul(intTarget.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
+						dirToITarget = spaceLibrary.getDirection(ship.coordinates(), intTarget.coordinates());
+						directionDiff = spaceLibrary.getAngleDelta(ship.direction(), dirToITarget);
+						// Recompute effective for new target
+						if(grav != null)
+							radialAngle = spaceLibrary.getAngleDelta(ship.direction(), grav.first);
+						tangentialGrav = gravAccel * Math.abs(Math.sin(radialAngle));
+						gravityDrag = (tangentialGrav * ticksToStop * ticksToStop) / 2.0;
+						effectiveDist = distToITarget + gravityDrag;
+						safeDistance = 100 + (int) Math.round(ship.speed());
+						if (directionDiff < MAX_DIR_DIFF)
+							safeDistance += (int) Math.round(ship.speed());
+						popped = true;
+					}
+					if (popped)
+					{
+						targetAcceleration = getMaxAcceleration(ship, programEngines);
+						if(targetAcceleration > distToITarget/2.0)
+							targetAcceleration = distToITarget/2.0;
+						track.state = ShipNavState.APPROACH;
+					}
+				}
+
+				// Check if we should be speeding up, or slowing down, and
+				// ideal facing direction
+
+				// first see if we are actually underway...
+				if ((ship.speed() > targetAcceleration) && (targetAcceleration > 0.0))
+				{
+					final double stopDistance = ((ship.speed() / 2.0) * (ticksToStop + 1)) + (100 + Math.round(ship.speed() / 2.0));
+					// now see if we need to adjust decelleration during deproach
+					Dir3D correctFacing;
+					// final Dir3D correctDirection = dirToITarget;
+					if ((ticksToStop > 0) && (track.state == ShipNavState.DEPROACH))
+					{
+						correctFacing = spaceLibrary.getOppositeDir(ship.direction());  //TODO: not necessary if ship has forward thrust, or if non-reaction
+						// if(spaceLibrary.getAngleDelta(ship.direction(),
+						final double overUnderDistance = stopDistance - distToITarget;
+						if (overUnderDistance > targetAcceleration * 2)
+							targetAcceleration += CMath.div(overUnderDistance, ticksToStop);
 						else
+						if (overUnderDistance < -(targetAcceleration * 2))
+							targetAcceleration += CMath.div(overUnderDistance, ticksToStop);
+						if (ship.speed() >= distToITarget)
+							targetAcceleration = ship.speed();
+						if (targetAcceleration < 0.0)
+							targetAcceleration = Math.abs(targetAcceleration);
+					}
+					else // APPROACH -- so see if it is time to decelerate
+					{
+						correctFacing = dirToITarget;
+						if ((stopDistance >= effectiveDist)
+						&& (stopDistance >= (distToITarget - gravityDrag))
+						&& (targetObject != null)
+						&& (ship.speed() > (targetObject.speed() * 2)))
 						{
-							track.state = ShipNavState.APPROACH;
-							if(CMLib.space().getAngleDelta(ship.facing(), dirToITarget)>MAX_DIR_DIFF)
-								changeFacing(ship, dirToITarget);
+							track.state = ShipNavState.DEPROACH;
+							// ensure we are mooning our direction
+							correctFacing = spaceLibrary.getOppositeDir(ship.direction()); //TODO: not necessary if ship has forward thrust, or if non-reaction
 						}
 					}
-					else // if we aren't moving, then approach.
+					// correctFacing is now at the Ideal point.
+					correctFacing = this.graviticCourseAdjustments(ship, correctFacing, targetAcceleration);
+					if ((grav != null) && (grav.second.doubleValue() > 0.5))
 					{
-						track.state = ShipNavState.APPROACH;
-						if(CMLib.space().getAngleDelta(ship.facing(), dirToITarget)>MAX_DIR_DIFF)
-							changeFacing(ship, dirToITarget);
+						final double radialDrift = spaceLibrary.getAngleDelta(correctFacing, grav.first);
+						if (radialDrift < 0.1)
+						{
+							final Dir3D antiGravDir = spaceLibrary.getOppositeDir(grav.first);
+							correctFacing = spaceLibrary.getMiddleAngle(correctFacing, antiGravDir);
+						}
 					}
+					if (CMSecurity.isDebugging(CMSecurity.DbgFlag.SPACESHIP))
+					{
+						final double facingDiff = spaceLibrary.getAngleDelta(ship.facing(), correctFacing);
+						Log.debugOut(ship.name(), "Face diff: " + Math.round(Math.toDegrees(facingDiff)) + " degrees"
+								+ ", dist: " + CMLib.english().distanceDescShort(distToITarget) + ", 2dir: "
+								+ CMLib.english().directionDescShort(correctFacing.toDoubles()));
+					}
+					if (spaceLibrary.getAngleDelta(ship.facing(), correctFacing) > 0)
+						changeFacing(ship, turnEngine, correctFacing);
 				}
-				else
-				if(ship.speed() > (targetAcceleration * 3)) // are we moving a bit too fast to turn properly?
+				else // since we aren't moving yet, Begin standard approach.
 				{
-					double[] facingDir;
-					if(toDirDiff < Math.PI/2)
-					{
-						track.state = ShipNavState.DEPROACH;
-						facingDir=CMLib.space().getOffsetAngle(dirToITarget, ship.direction());
-						facingDir=CMLib.space().getOppositeDir(facingDir);
-					}
-					else
-					if(toDirDiff < Math.PI)
-					{
-						track.state = ShipNavState.DEPROACH;
-						facingDir=CMLib.space().getOppositeDir(ship.direction());
-						//facingDir=CMLib.space().getMiddleAngle(dirToITarget, CMLib.space().getOppositeDir(ship.direction()));
-					}
-					else
-					{
-						track.state = ShipNavState.APPROACH;
-						facingDir=CMLib.space().getOppositeDir(dirToITarget);
-					}
-					if(CMLib.space().getAngleDelta(ship.facing(), facingDir)>MAX_DIR_DIFF)
-						changeFacing(ship, facingDir);
+					track.state = ShipNavState.APPROACH;
+					changeFacing(ship, turnEngine, dirToITarget);
 				}
-				else
-				if(CMLib.space().getAngleDelta(ship.facing(), dirToITarget)>MAX_DIR_DIFF)
-					changeFacing(ship, dirToITarget);
 			}
 			break;
 		}
 		case LAUNCHING:
 		case ORBITSEARCH:
-		case ORBITCHECK:
 		case ORBITCRUISE:
 			break;
 		}
 
 		// the state of the meat.
-		Double newInject=this.lastInject;
+		boolean doInject=true;
 		switch(track.state)
 		{
-		case STOP:
 		case APPROACH:
+			if((track.speedLimit < Long.MAX_VALUE)
+			&&(ship.speed() >= track.speedLimit))
+			{
+				if(Math.toDegrees(spaceLibrary.getAngleDelta(ship.facing(), ship.direction()))<90)
+					doInject=false;
+			}
+			//$FALL-THROUGH$
+		case STOP:
 		case DEPROACH:
-		case PRE_LANDING_STOP:
+		case PRE_STOP:
 		{
-			//final Double oldInject = newInject;
-			newInject=calculateMarginalTargetInjection(newInject, targetAcceleration);
-			//if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-			//	Log.debugOut(ship.Name(),"Old engine inject value = "+oldInject+", new="+newInject);
-			for(final ShipEngine engineE : programEngines)
-				performSimpleThrust(engineE,newInject, false);
+			if(doInject)
+			{
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
+			}
 			break;
 		}
 		case LAUNCHING:
+		{
+			if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+				return;
+			break;
+		}
 		case ORBITSEARCH:
-		case ORBITCHECK:
-			newInject=calculateMarginalTargetInjection(newInject, targetAcceleration);
-		//$FALL-THROUGH$
+		{
+			if (track.getArg(Map.class).containsKey("ORBIT_DISTANCE"))
+				track.getArg(Map.class).clear();
+			if (targetObject == null)
+			{
+				cancelNavigation(false);
+				super.addScreenMessage(L("Orbit program aborted: no target planet."));
+				return;
+			}
+			final long distanceFromPlanet = spaceLibrary.getDistanceFrom(ship, targetObject);
+			final double maxDistance = CMath.mul(targetObject.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS);
+			final double minDistance = targetObject.radius() + CMath.mul(0.75, maxDistance - targetObject.radius());
+			final long medDistance = Math.round(minDistance + ((maxDistance - minDistance) / 2.0));
+			final Dir3D dirToPlanet = spaceLibrary.getDirection(ship, targetObject);
+			final Pair<Dir3D, Double> orbitParams = spaceLibrary.calculateOrbit(ship, targetObject);
+			final double currentSpeed = ship.speed();
+			double targetSpeed;
+			Dir3D targetDir;
+			if ((orbitParams == null)
+			||(distanceFromPlanet > maxDistance)
+			||(distanceFromPlanet < minDistance))
+			{
+				final Dir3D[] perpDirs = spaceLibrary.getPerpendicularAngles(dirToPlanet);
+				Dir3D perpFacing = perpDirs[0];
+				double minDiff = spaceLibrary.getAngleDelta(ship.direction(), perpDirs[0]);
+				for (int i=1; i<perpDirs.length; i++)
+				{
+					final double diff = spaceLibrary.getAngleDelta(ship.direction(), perpDirs[i]);
+					if (diff < minDiff)
+					{
+						perpFacing = perpDirs[i];
+						minDiff = diff;
+					}
+				}
+				targetSpeed = spaceLibrary.estimateOrbitalSpeed(targetObject);
+				// Base direction toward median: inward for outer, outward for inner
+				Dir3D baseDir = dirToPlanet;
+				if (distanceFromPlanet < minDistance)
+					baseDir = spaceLibrary.getOppositeDir(dirToPlanet); //TODO: not necessary if ship has forward thrust, or if non-reaction
+				targetDir = spaceLibrary.getMiddleAngle(baseDir, perpFacing);
+				final double speedDelta = targetSpeed - currentSpeed;
+				Dir3D thrustDir = targetDir;
+				double accelAmount = 0.0;
+				final double maxAccel = getMaxAcceleration(ship, programEngines);
+				if (currentSpeed > targetSpeed)
+				{
+					final Dir3D brakeDir = spaceLibrary.getOppositeDir(ship.direction()); //TODO: not necessary if ship has forward thrust, or if non-reaction
+					thrustDir = spaceLibrary.getMiddleAngle(brakeDir, targetDir);
+					accelAmount = Math.min(currentSpeed, maxAccel);
+				}
+				else
+					accelAmount = Math.min(Math.abs(speedDelta), maxAccel);
+				targetAcceleration = accelAmount;
+				thrustDir = graviticCourseAdjustments(ship, thrustDir, targetAcceleration);
+				changeFacing(ship, turnEngine, thrustDir);
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
+				// dam/s is km/s times 10, which means km/s is dam/s divided by 10
+				if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+				{
+					Log.debugOut(ship.name(), "ORBITSEARCH: Navigating towards orbital zone median ("
+							+ (distanceFromPlanet > maxDistance ? "outer" : "inner") + "), "
+							+ "distance=" + distanceFromPlanet
+							+ ", speed=" + Math.round(currentSpeed) + "dam/s, "
+							+ "targetSpeed=" + Math.round(targetSpeed) + "dam/s,"
+							+ " targetAccel=" + targetAcceleration);
+				}
+			}
+			else
+			{
+				// Ship is within orbital range, align for stable orbit
+				targetDir = orbitParams.first;
+				targetSpeed = orbitParams.second.doubleValue();
+				if ((ship.speed() > (targetSpeed * 0.5))
+				&& (ship.speed() < (targetSpeed * 2))
+				&& (distanceFromPlanet > minDistance)
+				&& (distanceFromPlanet < maxDistance))
+				{
+					// Stable orbit achieved, transition to ORBITCRUISE
+					final Dir3D planetDir = spaceLibrary.getDirection(targetObject, ship);
+					final Coord3D newCoords = spaceLibrary.getLocation(targetObject.coordinates(), planetDir, medDistance);
+					ship.setCoords(newCoords);
+					ship.setFacing(targetDir.copyOf());
+					ship.setDirection(targetDir.copyOf());
+					ship.setSpeed(targetSpeed);
+					track.state = ShipNavState.ORBITCRUISE;
+					this.stopAllThrust(programEngines, false);
+					if (CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+					{
+						Log.debugOut(ship.name(),
+								"ORBITSEARCH: Transition to ORBITCRUISE, distance=" + distanceFromPlanet
+								+ ", speed=" + ship.speed()
+								+ ", dir=" + CMLib.english().directionDescShort(targetDir.toDoubles()));
+					}
+				}
+				else
+				{
+					// Adjust direction and speed to maintain orbit
+					final Dir3D angleDiff = spaceLibrary.getAngleDiff(ship.direction(), targetDir); // - or +
+					final double yawDelta = Math.abs(angleDiff.xyd());
+					final double pitchDelta = Math.abs(angleDiff.zd());
+					final double speedDelta = Math.abs(currentSpeed - targetSpeed);
+					//targetDir = graviticCourseAdjustments(ship, targetDir);
+					final double maxAccel = this.getMaxAcceleration(ship, programEngines);
+					targetAcceleration = maxAccel * Math.min((yawDelta + pitchDelta + speedDelta / targetSpeed) / Math.PI, 0.5);
+
+					// Apply thrust only if it improves direction or speed
+					if ((yawDelta > 0.01)
+					||(pitchDelta > 0.01))
+						changeFacing(ship, turnEngine, targetDir);
+					if (speedDelta > 0.01)
+					{
+						if (currentSpeed > targetSpeed * 1.2)
+							targetDir = spaceLibrary.getOppositeDir(ship.direction());  //TODO: not necessary if ship has forward thrust, or if non-reaction
+						if (!this.programAccelerationThrust(ship, programEngines, speedDelta))
+							return;
+					}
+				}
+			}
+			break;
+		}
 		case ORBITCRUISE:
 		{
-			for(final ShipEngine engineE : programEngines)
-				performSimpleThrust(engineE,newInject, false);
+			if(targetObject==null)
+				break;
+			@SuppressWarnings("unchecked")
+			final Map<String,Object> vars = track.getArg(Map.class);
+			if(!vars.containsKey("ORBIT_DISTANCE"))
+				vars.put("ORBIT_DISTANCE", Long.valueOf(spaceLibrary.getDistanceFrom(ship, targetObject)));
+			final Long orbitDistance = (Long)vars.get("ORBIT_DISTANCE");
+			final Triad<Dir3D, Double, Coord3D> orbitParams = spaceLibrary.getOrbitalMaintenance(ship, targetObject, orbitDistance.longValue());
+			if (orbitParams == null)
+			{
+				cancelNavigation(false);
+				super.addScreenMessage(L("Orbit program aborted: unable to calculate orbital maintenance."));
+				return;
+			}
+			final Dir3D targetDir = orbitParams.first;
+			final double targetSpeed = orbitParams.second.doubleValue();
+			ship.setFacing(targetDir.copyOf());
+			ship.setDirection(targetDir.copyOf());
+			ship.setSpeed(targetSpeed);
+			ship.setCoords(orbitParams.third.copyOf());
 			break;
 		}
 		case LANDING_APPROACH:
 		{
+			targetAcceleration = Math.min(targetAcceleration, SpaceObject.ACCELERATION_ATMOSPHERE);
 			if(targetObject==null)
 			{
-				final String reason = "no target planetary information";
-				this.cancelNavigation();
-				super.addScreenMessage(L("Landing program aborted with error ("+reason+")."));
+				final String reason = L("no target planetary information");
+				this.cancelNavigation(false);
+				super.addScreenMessage(L("Landing program aborted with error (@x1).",reason));
 				return;
 			}
-			final double[] dirToPlanet = CMLib.space().getDirection(ship, targetObject);
-			//final long distance=CMLib.space().getDistanceFrom(ship, programPlanet)
-			//		- Math.round(CMath.mul(programPlanet.radius(),SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS))
-			//		- ship.radius();
+			final LocationRoom room = navTrack.getArg(LocationRoom.class);
+			final Dir3D dirToTarget;
+			final Dir3D dirToPlanet = spaceLibrary.getDirection(ship, targetObject);
+			if(room != null)
+				dirToTarget = spaceLibrary.getDirection(ship.coordinates(), room.coordinates());
+			else
+				dirToTarget = dirToPlanet;
+			final long distanceToPlanet=spaceLibrary.getDistanceFrom(ship, targetObject);
 			final double atmoWidth = CMath.mul(targetObject.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS) - targetObject.radius();
-			final long critRadius = Math.round(targetObject.radius() + (atmoWidth / 2.0));
-			final long distanceToCritRadius=CMLib.space().getDistanceFrom(ship, targetObject)
-					- critRadius
-					- ship.radius();
+			final long critRadius = Math.round(targetObject.radius() + (atmoWidth/2.0));
+			final long distanceToCritRadius=distanceToPlanet - critRadius - ship.radius();
+			final boolean movingAway = spaceLibrary.getAngleDiff(ship.direction(), dirToTarget).magnitude().doubleValue()>Math.PI/2.75;
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.SPACESHIP))
+			{
+				Log.debugOut(ship.name(),
+						"Target: " + targetObject.Name()+(room!=null?(" @ "+room.name()):"")
+					+ ", Dist2CR: " + CMLib.english().distanceDescShort(distanceToCritRadius)
+					+ ", Dir2P: " + CMLib.english().directionDescShort(dirToPlanet.toDoubles()));
+			}
 			if(distanceToCritRadius <= 0)
 				track.state = ShipNavState.LANDING;
 			else
+			if(movingAway)
 			{
-				//final double angleDiff = CMLib.space().getAngleDelta(ship.direction(), dirToPlanet);
-				for(final ShipEngine engineE : programEngines)
+				this.changeFacing(ship, turnEngine, dirToTarget);
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
+				break;
+			}
+			else
+			{
+				if(targetAcceleration > distanceToCritRadius/2.0)
+					targetAcceleration = distanceToCritRadius/2.0;
+				final double ticksToDecellerate = CMath.div(ship.speed(),targetAcceleration);
+				final double ticksToDestinationAtCurrentSpeed = CMath.div(distanceToCritRadius, ship.speed());
+				final double diff = Math.abs(ticksToDecellerate-ticksToDestinationAtCurrentSpeed);
+				if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
 				{
-					final double ticksToDecellerate = CMath.div(ship.speed(),CMath.div(this.targetAcceleration.doubleValue(),2.0));
-					final double ticksToDestinationAtCurrentSpeed = CMath.div(distanceToCritRadius, ship.speed());
-					final double diff = Math.abs(ticksToDecellerate-ticksToDestinationAtCurrentSpeed);
-					if((diff < 1) || (diff < Math.sqrt(ticksToDecellerate)))
-					{
-						performSingleThrust(engineE,Double.valueOf(0.0), false);
-						break;
-					}
-					else
-					if(ticksToDecellerate > ticksToDestinationAtCurrentSpeed)
-						this.changeFacing(ship, CMLib.space().getOppositeDir(dirToPlanet));
-					else
-					if((ticksToDecellerate<50)||(diff > 10.0))
-						this.changeFacing(ship, dirToPlanet);
-					newInject=calculateMarginalTargetInjection(newInject, targetAcceleration);
-					if((targetAcceleration > 1.0) && (newInject.doubleValue()==0.0))
-					{
-						primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-						newInject = forceAccelerationAllProgramEngines(programEngines, targetAcceleration);
-					}
-					performSimpleThrust(engineE,newInject, false);
+					Log.debugOut(ship.Name(),"LAPPROACH: T2Decel:"+ticksToDecellerate
+											+", T2D@CS="+ticksToDestinationAtCurrentSpeed
+											+", Diff="+diff);
 				}
+				if((diff < 1) || (diff < Math.sqrt(0.5 * ticksToDecellerate)))
+				{
+					this.stopAllThrust(programEngines, false);
+					break;
+				}
+				else
+				if(ticksToDecellerate > ticksToDestinationAtCurrentSpeed/2)
+					this.changeFacing(ship, turnEngine, spaceLibrary.getOppositeDir(ship.direction()));  //TODO: not necessary if ship has forward thrust, or if non-reaction
+				else
+				if(ticksToDecellerate < ticksToDestinationAtCurrentSpeed*1.2)
+					this.changeFacing(ship, turnEngine, dirToTarget);
+				else
+				{
+					this.changeFacing(ship, turnEngine, dirToTarget);
+					this.stopAllThrust(programEngines, false);
+					break;
+				}
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
 				break;
 			}
 		}
 		//$FALL-THROUGH$
 		case LANDING:
 		{
-			final double[] dirToPlanet = CMLib.space().getDirection(ship, targetObject);
-			if(CMLib.space().getAngleDelta(dirToPlanet, ship.direction()) > 1)
+			if(targetObject==null)
 			{
-				this.changeFacing(ship, dirToPlanet);
-				if(ship.speed() > this.targetAcceleration.doubleValue())
-					newInject=calculateMarginalTargetInjection(this.lastInject, this.targetAcceleration.doubleValue());
+				final String reason = L("no target planetary information");
+				this.cancelNavigation(false);
+				super.addScreenMessage(L("Landing program aborted with error (@x1).",reason));
+				return;
+			}
+			targetAcceleration = Math.min(targetAcceleration, SpaceObject.ACCELERATION_DAMAGED *.8);
+			targetAcceleration = Math.min(targetAcceleration, ship.speed());
+			final Dir3D dirToPlanet = spaceLibrary.getDirection(ship, targetObject);
+			//if we aren't facing correctly, now is the time to worry about that
+			if(spaceLibrary.getAngleDelta(dirToPlanet, ship.direction()) > 1)
+				this.changeFacing(ship, turnEngine, spaceLibrary.getOppositeDir(dirToPlanet)); // so face opposite direction of PLANET
+			final long distance=spaceLibrary.getDistanceFrom(ship, targetObject)
+								- targetObject.radius()
+								- ship.radius()
+								-10; // margin for soft landing
+			final double atmoWidth = CMath.mul(targetObject.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS) - targetObject.radius();
+			final long critRadius = Math.round(targetObject.radius() + (atmoWidth / 2.0));
+			final long distanceToCritRadius=spaceLibrary.getDistanceFrom(ship, targetObject)-critRadius-ship.radius();
+			final double ticksToDestinationAtCurrentSpeed = Math.abs(CMath.div(distance, ship.speed()));
+			final double ticksToDecellerate = CMath.div(ship.speed(),targetAcceleration);
+			final double distanceLimit1 = ship.speed()*40;
+			final double distanceLimit2 = Math.cbrt(distance*1000);
+			if((ticksToDecellerate > ticksToDestinationAtCurrentSpeed/2)
+			||(distance < distanceLimit1))
+			{
+				if(ship.speed() > targetAcceleration)
+				{
+					if(ship.speed() < (targetAcceleration + 1.0))
+						targetAcceleration = 1.0;
+				}
 				else
-				if(ship.speed() > 1)
-					newInject=calculateMarginalTargetInjection(this.lastInject, ship.speed() / 2);
+				if(ship.speed()>spaceLibrary.getDistanceFrom(ship, targetObject)/4)
+					targetAcceleration = ship.speed() - 1.0;
 				else
-					newInject=calculateMarginalTargetInjection(this.lastInject, 1);
+				if(ship.speed()>4.0)
+					targetAcceleration = ship.speed()/2;
+				else
+				if(ship.speed()>2.0)
+					targetAcceleration = 1.0;
+				else
+					targetAcceleration = 0.5;
+				this.changeFacing(ship, turnEngine, spaceLibrary.getOppositeDir(dirToPlanet));
+				if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+				{
+					Log.debugOut(ship.Name(),"Landing Deccelerating @ " +  targetAcceleration + " because "+Math.round(ticksToDecellerate)
+							+ " > " + Math.round(ticksToDestinationAtCurrentSpeed)+"  or "+Math.round(distance)+" < "+Math.round(distanceLimit1));
+				}
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
+			}
+			else
+			if((distance > distanceToCritRadius) && (ship.speed() < distanceLimit2))
+			{
+				if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+				{
+					Log.debugOut(ship.Name(),"Landing Accelerating because " +  Math.round(distance) +" > "+Math.round(distanceToCritRadius)
+					+" and "+Math.round(ship.speed())+"dam/s < "+Math.round(distanceLimit2));
+				}
+				this.changeFacing(ship, turnEngine, dirToPlanet);
+				if (!this.programAccelerationThrust(ship, programEngines, targetAcceleration))
+					return;
 			}
 			else
 			{
-				if(targetObject==null)
-				{
-					final String reason = "no target planetary information";
-					this.cancelNavigation();
-					super.addScreenMessage(L("Landing program aborted with error ("+reason+")."));
+				//this.changeFacing(ship, spaceLibrary.getOppositeDir(dirToPlanet));
+				if (!this.programAccelerationThrust(ship, programEngines, 0.0))
 					return;
-				}
-				final long distance=CMLib.space().getDistanceFrom(ship, targetObject)
-						- targetObject.radius()
-						- ship.radius()
-						-10; // margin for soft landing
-				final double atmoWidth = CMath.mul(targetObject.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS) - targetObject.radius();
-				final long critRadius = Math.round(targetObject.radius() + (atmoWidth / 2.0));
-				final long distanceToCritRadius=CMLib.space().getDistanceFrom(ship, targetObject)
-						- critRadius
-						- ship.radius();
-				final double ticksToDestinationAtCurrentSpeed = Math.abs(CMath.div(distance, ship.speed()));
-				final double ticksToDecellerate = CMath.div(ship.speed(),CMath.div(this.targetAcceleration.doubleValue(), 2.0));
-				if((ticksToDecellerate > ticksToDestinationAtCurrentSpeed)
-				||(distance < ship.speed() * 20))
-				{
-					targetAcceleration = 0.0;
-					if(ship.speed() > this.targetAcceleration.doubleValue())
-					{
-						if(ship.speed() < (this.targetAcceleration.doubleValue() + 1.0))
-							targetAcceleration = 1.0;
-						else
-							targetAcceleration = this.targetAcceleration.doubleValue();
-					}
-					else
-					if(ship.speed()>CMLib.space().getDistanceFrom(ship, targetObject)/4)
-						targetAcceleration = ship.speed() - 1.0;
-					else
-					if(ship.speed()>2.0)
-						targetAcceleration = 1.0;
-					else
-						targetAcceleration = 0.5;
-					this.changeFacing(ship, CMLib.space().getOppositeDir(dirToPlanet));
-					newInject=calculateMarginalTargetInjection(newInject, targetAcceleration);
-					if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-						Log.debugOut("Landing Deccelerating @ "+  targetAcceleration +" because "+ticksToDecellerate+">"+ticksToDestinationAtCurrentSpeed+"  or "+distance+" < "+(ship.speed()*20));
-					if((targetAcceleration >= 1.0) && (newInject.doubleValue()==0.0))
-					{
-						primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-						Log.debugOut("Landing Deccelerating Check "+  Math.abs(this.savedAcceleration.doubleValue()-targetAcceleration));
-						newInject = forceAccelerationAllProgramEngines(programEngines, targetAcceleration);
-					}
-				}
-				else
-				if((distance > distanceToCritRadius) && (ship.speed() < Math.sqrt(distance)))
-				{
-					if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-						Log.debugOut("Landing Accelerating because " +  distance +" > "+distanceToCritRadius+" and "+ship.speed()+"<"+Math.sqrt(distance));
-					this.changeFacing(ship, dirToPlanet);
-					newInject=calculateMarginalTargetInjection(this.lastInject, targetAcceleration);
-					if((targetAcceleration >= 1.0) && (newInject.doubleValue()==0.0))
-					{
-						primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-						Log.debugOut("Landing Accelerating Check "+  Math.abs(this.savedAcceleration.doubleValue()-targetAcceleration));
-						newInject = forceAccelerationAllProgramEngines(programEngines, targetAcceleration);
-					}
-				}
-				else
-				{
-					//this.changeFacing(ship, CMLib.space().getOppositeDir(dirToPlanet));
-					newInject=Double.valueOf(0.0);
-				}
 			}
-			if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
-				Log.debugOut("Landing: dir="+CMLib.english().directionDescShort(ship.direction())+"/speed="+ship.speed()+"/inject="+((newInject != null) ? newInject.toString():"null"));
-			for(final ShipEngine engineE : programEngines)
-				performSimpleThrust(engineE,newInject, true);
 			break;
 		}
+		default:
+			break;
 		}
 	}
 
@@ -1312,18 +1723,23 @@ public class ShipNavProgram extends ShipSensorProgram
 		return super.checkPowerCurrent(value);
 	}
 
+	protected SpaceShip getShip(final Software sw)
+	{
+		final SpaceObject spaceObject = CMLib.space().getSpaceObject(sw, true);
+		final SpaceShip ship = (spaceObject instanceof SpaceShip) ? (SpaceShip) spaceObject : null;
+		if (ship == null)
+			addScreenMessage(L("Error: Malfunctioning hull interface."));
+		return ship;
+	}
+
 	protected SoftwareProcedure launchProcedure = new SoftwareProcedure()
 	{
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(ship.getIsDocked() == null)
 			{
 				addScreenMessage(L("Error: Ship is already launched."));
@@ -1332,74 +1748,141 @@ public class ShipNavProgram extends ShipSensorProgram
 			if(navTrack!=null)
 			{
 				addScreenMessage(L("Warning. Previous program cancelled."));
-				cancelNavigation();
+				cancelNavigation(false);
 			}
 			final SpaceObject programPlanet=CMLib.space().getSpaceObject(ship.getIsDocked(), true);
-			final ShipEngine engineE =primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-			if(engineE==null)
+			final List<EngProfile> engines = profileThrusters(ship, null);
+			if((engines==null)||(engines.size()==0))
 			{
-				addScreenMessage(L("Error: Malfunctioning launch thrusters interface."));
+				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
 				return false;
 			}
-			targetAcceleration= Double.valueOf(findTargetAcceleration(engineE));
-			if(targetAcceleration.doubleValue() < SpaceObject.ACCELERATION_DAMAGED)
-			{
-				final int gs = (int)Math.round(targetAcceleration.doubleValue()/SpaceObject.ACCELERATION_G);
-				addScreenMessage(L("No inertial dampeners found.  Limiting acceleration to "+gs+"Gs."));
-			}
-			final List<ShipEngine> programEngines=new XVector<ShipEngine>(engineE);
+			if(cancelNavigation(false))
+				addScreenMessage(L("Warning. Previous program cancelled."));
 			if(uword.equalsIgnoreCase("ORBIT"))
-				navTrack = new ShipNavTrack(ShipNavProcess.ORBIT, programPlanet, programEngines);
+				navTrack = new ShipNavTrack(ShipNavProcess.ORBIT, programPlanet, engines, new HashMap<String,Object>());
 			else
-				navTrack = new ShipNavTrack(ShipNavProcess.LAUNCH, programPlanet, programEngines);
-			addScreenMessage(L("Launch procedure initialized."));
+				navTrack = new ShipNavTrack(ShipNavProcess.LAUNCH, programPlanet, engines);
+			addScreenMessage(L("Launch procedure initiated."));
 			return false;
 		}
 	};
 
-	protected SoftwareProcedure orbitProcedure = launchProcedure;
+	protected SoftwareProcedure orbitProcedure = new SoftwareProcedure()
+	{
+		@Override
+		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
+		{
+			final SpaceShip ship=getShip(sw);
+			if(ship==null)
+				return false;
+			SpaceObject programPlanet = null;
+			if(ship.getIsDocked() != null)
+				programPlanet = CMLib.space().getSpaceObject(ship.getIsDocked(), true);
+			else
+			{
+				// Find the nearest planet from sensor data
+				final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
+				for (final TechComponent sensor : getShipSensors())
+					allObjects.addAll(takeNewSensorReport(sensor));
+				Collections.sort(allObjects, new DistanceSorter(ship));
+				for (final SpaceObject O : allObjects)
+				{
+					if (O.getMass() > SpaceObject.MOONLET_MASS)
+					{
+						programPlanet = O;
+						break;
+					}
+				}
+			}
+			if (programPlanet == null)
+			{
+				addScreenMessage(L("Error: No suitable planet found for orbit."));
+				return false;
+			}
+			if (navTrack != null)
+			{
+				addScreenMessage(L("Warning. Previous program cancelled."));
+				cancelNavigation(false);
+			}
+			final List<EngProfile> engines = profileThrusters(ship, null);
+			if((engines==null)||(engines.size()==0))
+			{
+				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
+				return false;
+			}
+			final double maxAcceleration = getMaxAcceleration(ship, engines);
+			if (maxAcceleration < SpaceObject.ACCELERATION_DAMAGED)
+			{
+				final int gs = (int) Math.round(maxAcceleration / SpaceObject.ACCELERATION_G);
+				addScreenMessage(L("Limiting acceleration to @x1 Gs.",""+gs));
+			}
+			final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
+			for (final TechComponent sensor : getShipSensors())
+				allObjects.addAll(takeNewSensorReport(sensor));
+			SpaceObject approachTarget = programPlanet;
+			final long distance = CMLib.space().getDistanceFrom(ship, programPlanet);
+			final double maxDistance = CMath.mul(programPlanet.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS);
+			final long minDistance = Math.round(programPlanet.radius() + CMath.mul(0.75, maxDistance - programPlanet.radius()));
+			final long pickDistance = (ship.getIsDocked() != null) ? minDistance : Math.round(maxDistance);
+			List<SpaceObject> navs;
+			if (distance < minDistance)
+			{
+				final Dir3D dirFromPlanetToShip = CMLib.space().getDirection(programPlanet, ship);
+				final Coord3D orbitalPointCoords = CMLib.space().moveSpaceObject(programPlanet.coordinates(), dirFromPlanetToShip, pickDistance);
+				final SpaceObject orbitalPoint = (SpaceObject) CMClass.getBasicItem("Moonlet");
+				orbitalPoint.setRadius(ship.radius());
+				orbitalPoint.setName(L("Orbital Point"));
+				orbitalPoint.setCoords(orbitalPointCoords);
+				approachTarget = orbitalPoint;
+				navs = calculateNavigation(ship, orbitalPoint, allObjects);
+			}
+			else
+				navs = calculateNavigation(ship, programPlanet, allObjects);
+			if (navs == null)
+			{
+				addScreenMessage(L("Error: Unable to navigate to orbital position."));
+				cancelNavigation(false);
+				return false;
+			}
+			navTrack = new ShipNavTrack(ShipNavProcess.APPROACH, approachTarget, engines, new XLinkedList<SpaceObject>(navs));
+			final ShipNavTrack orbitTrack = new ShipNavTrack(ShipNavProcess.ORBIT, programPlanet, engines, new HashMap<String,Object>());
+			navTrack.setNextTrack(orbitTrack);
+			addScreenMessage(L("Orbit procedure initiated."));
+			return false;
+		}
+	};
 
 	protected SoftwareProcedure stopProcedure = new SoftwareProcedure()
 	{
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if((ship.getIsDocked() != null)||(ship.speed()==0.0))
 			{
 				addScreenMessage(L("Error: Ship is already stopped."));
 				return false;
 			}
-			if(navTrack!=null)
-			{
+			if(cancelNavigation(false))
 				addScreenMessage(L("Warning. Previous program cancelled."));
-				cancelNavigation();
-			}
-			ShipEngine engineE=null;
-			if(!flipForAllStop(ship))
+			lastInject = null; // force recalculation of inject
+			final List<EngProfile> engines = profileThrusters(ship, null);
+			if((engines==null)||(engines.size()==0))
 			{
-				addScreenMessage(L("Warning. Stop program cancelled due to engine failure."));
-				cancelNavigation();
-				return false;
-			}
-			else
-				engineE=primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-			if(engineE==null)
-			{
-				cancelNavigation();
 				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
 				return false;
 			}
-			findTargetAcceleration(engineE);
-			final List<ShipEngine> programEngines=new XVector<ShipEngine>(engineE);
-			navTrack = new ShipNavTrack(ShipNavProcess.STOP, programEngines);
-			addScreenMessage(L("All Stop procedure initialized."));
+			if(!flipForAllStop(ship, getTurnProfile(engines)))
+			{
+				addScreenMessage(L("Warning. Stop program cancelled due to engine failure."));
+				cancelNavigation(false);
+				return false;
+			}
+			navTrack = new ShipNavTrack(ShipNavProcess.STOP, engines);
+			addScreenMessage(L("All Stop procedure initiated."));
 			return false;
 		}
 	};
@@ -1409,13 +1892,9 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(ship.getIsDocked() != null)
 			{
 				addScreenMessage(L("Error: Ship is already landed."));
@@ -1429,8 +1908,9 @@ public class ShipNavProgram extends ShipSensorProgram
 			final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
 			for(final TechComponent sensor : getShipSensors())
 				allObjects.addAll(takeNewSensorReport(sensor));
-			Collections.sort(allObjects, new DistanceSorter(spaceObject));
+			Collections.sort(allObjects, new DistanceSorter(ship));
 			SpaceObject landingPlanet = null;
+			LocationRoom landingZone = null;
 			for(final SpaceObject O : allObjects)
 			{
 				if((O.coordinates()!=null)&&(O.radius()!=0))
@@ -1439,6 +1919,7 @@ public class ShipNavProgram extends ShipSensorProgram
 					if(rooms.size()>0)
 					{
 						landingPlanet=O;
+						landingZone = rooms.get(0);
 						break;
 					}
 				}
@@ -1464,37 +1945,71 @@ public class ShipNavProgram extends ShipSensorProgram
 				return false;
 			}
 
-			if(navTrack!=null)
-			{
+			if(cancelNavigation(false))
 				addScreenMessage(L("Warning. Previous program cancelled."));
-				cancelNavigation();
-			}
-			ShipEngine engineE=null;
-			if(!flipForAllStop(ship))
+			final List<EngProfile> engines = profileThrusters(ship, null);
+			if((engines==null)||(engines.size()==0))
 			{
-				addScreenMessage(L("Warning. Landing program cancelled due to engine failure."));
-				cancelNavigation();
-				return false;
-			}
-			else
-				engineE=primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-			if(engineE==null)
-			{
-				cancelNavigation();
 				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
 				return false;
 			}
-			targetAcceleration=Double.valueOf(findTargetAcceleration(engineE));
+			if(!flipForAllStop(ship, getTurnProfile(engines)))
+			{
+				addScreenMessage(L("Warning. Landing program cancelled due to engine failure."));
+				cancelNavigation(false);
+				return false;
+			}
 			final SpaceObject programPlanet = landingPlanet;
-			final List<ShipEngine> programEngines=new XVector<ShipEngine>(engineE);
-			// this lands you at the nearest point, which will pick the nearest location room, if any
-			//TODO: picking the nearest landing zone, orbiting to it, and THEN landing would be better.
-			navTrack = new ShipNavTrack(ShipNavProcess.LAND, programPlanet, programEngines);
-			final long distance=CMLib.space().getDistanceFrom(ship.coordinates(),landingPlanet.coordinates());
-			if(distance > (ship.radius() + Math.round(landingPlanet.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)))
-				addScreenMessage(L("Landing approach procedure initialized."));
+			if(landingZone != null)
+			{
+				final SpaceObject orbitTarget = (SpaceObject) CMClass.getBasicItem("Moonlet");
+				orbitTarget.setRadius(ship.radius());
+				orbitTarget.setName(L("Orbit Point above @x1",landingZone.Name()));
+				final Dir3D dirToLandingZone = CMLib.space().getDirection(landingPlanet.coordinates(), landingZone.coordinates());
+				final long orbitalRadius = Math.round(landingPlanet.radius() +
+						CMath.mul(landingPlanet.radius(),SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)*0.75);
+				final Coord3D orbitalCoords = CMLib.space().getLocation(landingPlanet.coordinates(), dirToLandingZone, orbitalRadius);
+				orbitTarget.setCoords(orbitalCoords);
+				final List<SpaceObject> navs = calculateNavigation(ship, orbitTarget, allObjects);
+				if (navs == null)
+				{
+					addScreenMessage(L("Error: Unable to navigate to orbital position above landing zone."));
+					cancelNavigation(false);
+					return false;
+				}
+				navTrack = new ShipNavTrack(ShipNavProcess.APPROACH, orbitTarget, engines, new XLinkedList<SpaceObject>(navs));
+				for (int i=0; i<navs.size(); i++)
+				{
+					final SpaceObject navPoint = navs.get(i);
+					final long distFromShip = CMLib.space().getDistanceFrom(ship, navPoint) - ship.radius()
+							- Math.round(navPoint.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS);
+					final Dir3D dirFromShip = CMLib.space().getDirection(ship, navPoint);
+					if(CMSecurity.isDebugging(DbgFlag.SPACESHIP))
+					{
+						Log.debugOut(ship.Name(),"Nav point " + (i+1) + ": Dist: " + CMLib.english().distanceDescShort(distFromShip)
+								+ ", Dir: " + CMLib.english().directionDescShort(dirFromShip.toDoubles())
+								+ ", Coords: " + Arrays.toString(navPoint.coordinates().toLongs()));
+					}
+				}
+				final ShipNavTrack landTrack = new ShipNavTrack(ShipNavProcess.LAND, landingPlanet, engines, landingZone);
+				navTrack.setNextTrack(landTrack);
+				final long distance = CMLib.space().getDistanceFrom(ship, programPlanet);
+				if((CMLib.space().getGravityForcer(ship) != null)
+				&& (distance < (programPlanet.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS * 0.5)))
+					navTrack.state = ShipNavState.PRE_STOP;
+				addScreenMessage(L("Navigating to orbital position above landing zone: @x1.", landingZone.Name()));
+			}
 			else
-				addScreenMessage(L("Landing procedure initialized."));
+			{
+				navTrack = new ShipNavTrack(ShipNavProcess.LAND, programPlanet, engines, null);
+				if(CMLib.space().getGravityForcer(ship) != null)
+					navTrack.state = ShipNavState.PRE_STOP;
+				final long distance=CMLib.space().getDistanceFrom(ship.coordinates(),landingPlanet.coordinates());
+				if(distance > (ship.radius() + Math.round(landingPlanet.radius() * SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)))
+					addScreenMessage(L("Landing approach procedure initiated."));
+				else
+					addScreenMessage(L("Landing procedure initiated."));
+			}
 			return false;
 		}
 	};
@@ -1504,27 +2019,23 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(parsed.size()<2)
 			{
 				addScreenMessage(L("Error: COURSE requires the name/coordinates of the target.   Try HELP."));
 				return false;
 			}
 			final String targetStr=CMParms.combine(parsed, 1);
-			long[] targetCoords = null;
+			SpaceObject targetObj = null;
 			if(sensorReps.size()>0)
 			{
 				final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
 				for(final TechComponent sensor : getShipSensors())
 					allObjects.addAll(takeNewSensorReport(sensor));
-				Collections.sort(allObjects, new DistanceSorter(spaceObject));
-				SpaceObject targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, false);
+				Collections.sort(allObjects, new DistanceSorter(ship));
+				targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, false);
 				if(targetObj == null)
 					targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, true);
 				if(targetObj != null)
@@ -1534,29 +2045,33 @@ public class ShipNavProgram extends ShipSensorProgram
 						addScreenMessage(L("Error: Can not plot course to @x1 due to lack of coordinate information.",targetObj.name()));
 						return false;
 					}
-					targetCoords = targetObj.coordinates();
 				}
 			}
-			if(targetCoords == null)
-				targetCoords = findCoordinates(targetStr);
-			if(targetCoords == null)
+			if(targetObj == null)
 			{
-				addScreenMessage(L("Error: Unable to find course target '@x1'.",targetStr));
-				return false;
-			}
-			else
-			{
-				// yes, it's cheating.  deal
+				final Coord3D targetCoords = findCoordinates(targetStr);
+				if(targetCoords == null)
+				{
+					addScreenMessage(L("Error: Unable to find course target '@x1'.",targetStr));
+					return false;
+				}
 				final List<SpaceObject> objs = CMLib.space().getSpaceObjectsByCenterpointWithin(targetCoords, 0, 10);
 				for(final SpaceObject o1 : objs)
 				{
-					if(Arrays.equals(targetCoords, o1.coordinates()))
-						courseTargetRadius = o1.radius();
+					if(targetCoords.equals(o1.coordinates()))
+						courseTarget = o1;
+				}
+				if(courseTarget == null)
+				{
+					courseTarget = (SpaceObject)CMClass.getBasicItem("Moonlet");
+					courseTarget.setRadius(ship.radius());
+					courseTarget.setName(L("Nav Point"));
+					courseTarget.setCoords(targetCoords);
 				}
 			}
-			course.clear();
-			courseTargetCoords = targetCoords;
-			addScreenMessage(L("Plotting course to @x1.",CMParms.toListString(courseTargetCoords)));
+			if(cancelNavigation(false))
+				addScreenMessage(L("Warning. Previous program cancelled."));
+			addScreenMessage(L("Plotting course to @x1.",targetStr));
 			return false;
 		}
 	};
@@ -1566,13 +2081,9 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(parsed.size()<2)
 			{
 				addScreenMessage(L("Error: FACE requires the name of the object.   Try HELP."));
@@ -1587,7 +2098,7 @@ public class ShipNavProgram extends ShipSensorProgram
 			final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
 			for(final TechComponent sensor : getShipSensors())
 				allObjects.addAll(takeNewSensorReport(sensor));
-			Collections.sort(allObjects, new DistanceSorter(spaceObject));
+			Collections.sort(allObjects, new DistanceSorter(ship));
 			SpaceObject targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, false);
 			if(targetObj == null)
 				targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, true);
@@ -1601,10 +2112,10 @@ public class ShipNavProgram extends ShipSensorProgram
 				addScreenMessage(L("Can not face @x1 due to lack of coordinate information.",targetObj.name()));
 				return false;
 			}
-			final double[] facing=ship.facing();
-			final double[] dirTo = CMLib.space().getDirection(spaceObject, targetObj);
-			double fdist1=(facing[0]>dirTo[0])?facing[0]-dirTo[0]:dirTo[0]-facing[0];
-			final double fdist2=(facing[1]>dirTo[1])?facing[1]-dirTo[1]:dirTo[1]-facing[1];
+			final Dir3D facing=ship.facing();
+			final Dir3D dirTo = CMLib.space().getDirection(ship, targetObj);
+			double fdist1=(facing.xy().compareTo(dirTo.xy())>0)?facing.xyd()-dirTo.xyd():dirTo.xyd()-facing.xyd();
+			final double fdist2=(facing.z().compareTo(dirTo.z())>0)?facing.zd()-dirTo.zd():dirTo.zd()-facing.zd();
 			if(fdist1>Math.PI)
 				fdist1=(Math.PI*2)-fdist1;
 			final double deltaTo=fdist1+fdist2;
@@ -1614,16 +2125,16 @@ public class ShipNavProgram extends ShipSensorProgram
 			else
 			{
 				ShipDirectional.ShipDir portDir;
-				if(facing[0]>dirTo[0])
+				if(facing.xy().compareTo(dirTo.xy())>0)
 				{
-					if(fdist1 == facing[0]-dirTo[0])
+					if(fdist1 == facing.xyd()-dirTo.xyd())
 						portDir=ShipDirectional.ShipDir.PORT;
 					else
 						portDir=ShipDirectional.ShipDir.STARBOARD;
 				}
 				else
 				{
-					if(fdist1 == dirTo[0]-facing[0])
+					if(fdist1 == dirTo.xyd()-facing.xyd())
 						portDir=ShipDirectional.ShipDir.STARBOARD;
 					else
 						portDir=ShipDirectional.ShipDir.PORT;
@@ -1634,46 +2145,48 @@ public class ShipNavProgram extends ShipSensorProgram
 					addScreenMessage(L("Error: Malfunctioning finding maneuvering engine."));
 					return false;
 				}
-				double[] oldFacing=Arrays.copyOf(ship.facing(),ship.facing().length);
+				Dir3D oldFacing=ship.facing().copyOf();
 				String code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(Math.toDegrees(fdist1)));
 				CMMsg msg=CMClass.getMsg(mob, engineE, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
 				if(sendMessage(mob, engineE, msg, unparsed))
 				{
-					if(oldFacing[0]==ship.facing()[0])
+					if(oldFacing.xy().equals(ship.facing().xy()))
 					{
 						addScreenMessage(L("Error: Malfunctioning firing @x1 engines.",portDir.name()));
 						return false;
 					}
 					else
-					if(CMath.pctDiff(dirTo[0],ship.facing()[0],Math.PI*2.0)<.05)
+					if(CMath.pctDiff(dirTo.xyd(),ship.facing().xyd(),Math.PI*2.0)<.05)
 					{}
 					else
 					{
 						addScreenMessage(L("Error: Fired @x1 engines, but only got to within @x2 percent",
-								portDir.name(),""+Math.round(CMath.pctDiff(dirTo[0],ship.facing()[0],Math.PI*2.0)*100.0)));
+								portDir.name(),""+Math.round(CMath.pctDiff(dirTo.xyd(),ship.facing().xyd(),Math.PI*2.0)*100.0)));
 						return false;
 					}
-					if(facing[1]>dirTo[1])
+					if(cancelNavigation(false))
+						addScreenMessage(L("Warning. Previous program cancelled."));
+					if(facing.z().compareTo(dirTo.z())>0)
 						portDir=ShipDirectional.ShipDir.VENTRAL;
 					else
 						portDir=ShipDirectional.ShipDir.DORSEL;
 					code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(Math.toDegrees(fdist2)));
-					oldFacing=Arrays.copyOf(ship.facing(),ship.facing().length);
+					oldFacing=ship.facing().copyOf();
 					msg=CMClass.getMsg(mob, engineE, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
 					if(sendMessage(mob, engineE, msg, unparsed))
 					{
-						if(oldFacing[1]==ship.facing()[1])
+						if(oldFacing.z().equals(ship.facing().z()))
 						{
 							addScreenMessage(L("Error: Malfunctioning firing @x1 engines.",portDir.name()));
 							return false;
 						}
 						else
-						if(CMath.pctDiff(dirTo[1],ship.facing()[1],Math.PI)<.05)
+						if(CMath.pctDiff(dirTo.zd(),ship.facing().zd(),Math.PI)<.05)
 							addScreenMessage(L("Now facing @x1.",targetObj.name()));
 						else
 						{
 							addScreenMessage(L("Error: Fired @x1 engines, but only got to within @x2 percent",
-									portDir.name(),""+Math.round(CMath.pctDiff(dirTo[1],ship.facing()[1],Math.PI)*100.0)));
+									portDir.name(),""+Math.round(CMath.pctDiff(dirTo.zd(),ship.facing().zd(),Math.PI)*100.0)));
 							return false;
 						}
 					}
@@ -1693,9 +2206,9 @@ public class ShipNavProgram extends ShipSensorProgram
 				addScreenMessage(L("Error: No programs running."));
 				return false;
 			}
-			final String name = CMStrings.capitalizeAndLower(navTrack.proc.name());
-			addScreenMessage(L("Confirmed: "+name+" program stopped."));
-			cancelNavigation();
+			final String name = CMStrings.capitalizeAndLower(navTrack.proc.description());
+			addScreenMessage(L("Confirmed: @x1 program stopped.",name));
+			cancelNavigation(false);
 			return false;
 		}
 	};
@@ -1705,13 +2218,9 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(parsed.size()<2)
 			{
 				addScreenMessage(L("Error: APPROACH requires the name of the object.   Try HELP."));
@@ -1726,7 +2235,7 @@ public class ShipNavProgram extends ShipSensorProgram
 			final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
 			for(final TechComponent sensor : getShipSensors())
 				allObjects.addAll(takeNewSensorReport(sensor));
-			Collections.sort(allObjects, new DistanceSorter(spaceObject));
+			Collections.sort(allObjects, new DistanceSorter(ship));
 			SpaceObject targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, false);
 			if(targetObj == null)
 				targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, true);
@@ -1748,31 +2257,31 @@ public class ShipNavProgram extends ShipSensorProgram
 				addScreenMessage(L("Can not approach @x1 due being too close.",targetObj.name()));
 				return false;
 			}
-			ShipEngine engineE=null;
-			final double[] dirTo = CMLib.space().getDirection(ship, targetObj);
-			if(!changeFacing(ship, dirTo))
+			if(cancelNavigation(false))
+				addScreenMessage(L("Warning. Previous program cancelled."));
+			final Dir3D dirTo = CMLib.space().getDirection(ship, targetObj);
+			final List<EngProfile> engines = profileThrusters(ship, null);
+			if((engines==null)||(engines.size()==0))
 			{
-				addScreenMessage(L("Warning. Approach program cancelled due to engine failure."));
-				cancelNavigation();
-				return false;
-			}
-			engineE=primeMainThrusters(ship, SpaceObject.ACCELERATION_DAMAGED, null);
-			if(engineE==null)
-			{
-				cancelNavigation();
 				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
 				return false;
 			}
-			targetAcceleration=Double.valueOf(findTargetAcceleration(engineE));
-			final List<ShipEngine> programEngines=new XVector<ShipEngine>(engineE);
+			if(!changeFacing(ship, getTurnProfile(engines), dirTo))
+			{
+				addScreenMessage(L("Warning. Approach program cancelled due to engine failure."));
+				cancelNavigation(false);
+				return false;
+			}
 			final List<SpaceObject> navs = calculateNavigation(ship, targetObj, allObjects);
 			if(navs == null)
 			{
-				cancelNavigation();
+				cancelNavigation(false);
 				addScreenMessage(L("Error: Unable to navigate to target."));
 				return false;
 			}
-			navTrack = new ShipNavTrack(ShipNavProcess.APPROACH, approachTarget, programEngines, navs);
+			navTrack = new ShipNavTrack(ShipNavProcess.APPROACH, approachTarget, engines, navs);
+			if(CMLib.space().getGravityForcer(ship) != null)
+				navTrack.state = ShipNavState.PRE_STOP;
 			addScreenMessage(L("Approach to @x1 procedure engaged.",targetObj.name()));
 			return false;
 		}
@@ -1783,14 +2292,33 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
+			final SpaceShip ship=getShip(sw);
+			if(ship==null)
+				return false;
 			final ShipEngine engineE=findEngineByName(uword);
 			if(engineE==null)
 			{
-				addScreenMessage(L("Error: Unknown engine name or command word '"+uword+"'.   Try HELP."));
+				addScreenMessage(L("Error: Unknown engine name or command word '@x1'.   Try HELP.",uword));
 				return false;
 			}
+
 			final Electronics E=engineE;
-			double amount=0;
+			final List<EngProfile> engines = profileThrusters(ship, engineE);
+			if((engines==null)||(engines.size()==0))
+			{
+				addScreenMessage(L("Error: Malfunctioning thrusters interface."));
+				return false;
+			}
+			EngProfile profile = null;
+			for (final EngProfile p : engines)
+			{
+				if (p.engine == engineE)
+				{
+					profile = p;
+					break;
+				}
+			}
+
 			ShipDirectional.ShipDir portDir=ShipDirectional.ShipDir.AFT;
 			if(parsed.size()>3)
 			{
@@ -1802,67 +2330,59 @@ public class ShipNavProgram extends ShipSensorProgram
 				addScreenMessage(L("Error: No thrust amount given."));
 				return false;
 			}
-			if(!CMath.isNumber(parsed.get(parsed.size()-1)))
+			final String amountStr = parsed.get(parsed.size()-1);
+			double thrustAmount;
+			final double maxAccel = getMaxAcceleration(ship, new XArrayList<EngProfile>(profile));
+			if(CMath.isNumber(amountStr))
+				thrustAmount=CMath.s_double(amountStr);
+			else
+			if(CMath.isPct(amountStr))
+				thrustAmount = CMath.s_pct(amountStr) * maxAccel;
+			else
 			{
-				addScreenMessage(L("Error: '@x1' is not a valid amount.",parsed.get(parsed.size()-1)));
-				return false;
-			}
-			amount=CMath.s_double(parsed.get(parsed.size()-1));
-			if((engineE.isReactionEngine())
-			&&(CMParms.contains(engineE.getAvailPorts(),ShipDirectional.ShipDir.AFT)))
-			{
-				if(lastInject == null)
+				final BigDecimal d = CMLib.english().parseSpaceSpeed(amountStr);
+				if((d==null)||(d.doubleValue()<=0.0))
 				{
-					final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-					final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
-					if((primeMainThrusters(ship, amount, engineE) == engineE)
-					&&(lastInject != null))
-						amount = calculateMarginalTargetInjection(lastInject,amount).doubleValue();
-					else
-					{
-						addScreenMessage(L("Error: '@x1' priming failure.",engineE.name()));
-						return false;
-					}
+					addScreenMessage(L("Error: '@x1' is not a valid amount or speed.",amountStr));
+					return false;
 				}
-				else
-					amount = calculateMarginalTargetInjection(lastInject,amount).doubleValue();
+				thrustAmount = d.doubleValue();
+				if(thrustAmount > maxAccel)
+					thrustAmount = maxAccel;
 			}
 			if(parsed.size()==3)
 			{
-				portDir=(ShipDirectional.ShipDir)CMath.s_valueOf(ShipDirectional.ShipDir.class, parsed.get(1).toUpperCase().trim());
+				final String dirNm = parsed.get(1).toUpperCase().trim();
+				portDir=(ShipDirectional.ShipDir)CMath.s_valueOf(ShipDirectional.ShipDir.class, dirNm);
+				if(portDir == null)
+					portDir=(ShipDirectional.ShipDir)CMath.s_valueOfStartsWith(ShipDirectional.ShipDir.class, dirNm);
 				if(portDir!=null)
 				{
 					if(!CMParms.contains(engineE.getAvailPorts(), portDir))
 					{
-						addScreenMessage(L("Error: '@x1' is not a valid direction for that engine.  Try: @x2.",parsed.get(1),CMParms.toListString(engineE.getAvailPorts())));
+						addScreenMessage(L("Error: '@x1' is not a valid direction for that engine.  Try: @x2.",dirNm,CMParms.toListString(engineE.getAvailPorts())));
 						return false;
 					}
 				}
 				else
-				if("aft".startsWith(parsed.get(1).toLowerCase()) && CMParms.contains(engineE.getAvailPorts(), ShipDirectional.ShipDir.AFT))
-					portDir=ShipDirectional.ShipDir.AFT;
-				else
-				if("port".startsWith(parsed.get(1).toLowerCase()) && CMParms.contains(engineE.getAvailPorts(), ShipDirectional.ShipDir.PORT))
-					portDir=ShipDirectional.ShipDir.PORT;
-				else
-				if("starboard".startsWith(parsed.get(1).toLowerCase()) && CMParms.contains(engineE.getAvailPorts(), ShipDirectional.ShipDir.STARBOARD))
-					portDir=ShipDirectional.ShipDir.STARBOARD;
-				else
-				if("ventral".startsWith(parsed.get(1).toLowerCase()) && CMParms.contains(engineE.getAvailPorts(), ShipDirectional.ShipDir.VENTRAL))
-					portDir=ShipDirectional.ShipDir.VENTRAL;
-				else
-				if("dorsel".startsWith(parsed.get(1).toLowerCase()) && CMParms.contains(engineE.getAvailPorts(), ShipDirectional.ShipDir.DORSEL))
-					portDir=ShipDirectional.ShipDir.DORSEL;
-				else
 				{
-					addScreenMessage(L("Error: '@x1' is not a valid direction for that engine.  Try: @x2.",parsed.get(1),CMParms.toListString(engineE.getAvailPorts())));
+					addScreenMessage(L("Error: '@x1' is not a valid direction for that engine.  Try: @x2.",dirNm,CMParms.toListString(engineE.getAvailPorts())));
 					return false;
 				}
 			}
-			CMMsg msg = null;
-			if(amount > 0)
+			if(navTrack != null)
+				navTrack.speedLimit = Math.round(maxAccel);
+			else
+			if(courseSet && (course.size()>0))
 			{
-				final String code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(amount));
+				final List<ShipEngine> programEngines=new XVector<ShipEngine>(engineE);
+				navTrack = new ShipNavTrack(ShipNavProcess.APPROACH, courseTarget, programEngines, course);
+				return true;
+			}
+			CMMsg msg = null;
+			if((thrustAmount > 0)&&(profile!=null))
+			{
+				final String code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(profile.injection(thrustAmount)));
 				msg=CMClass.getMsg(mob, engineE, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
 			}
 			else
@@ -1877,13 +2397,9 @@ public class ShipNavProgram extends ShipSensorProgram
 		@Override
 		public boolean execute(final Software sw, final String uword, final MOB mob, final String unparsed, final List<String> parsed)
 		{
-			final SpaceObject spaceObject=CMLib.space().getSpaceObject(sw,true);
-			final SpaceShip ship=(spaceObject instanceof SpaceShip)?(SpaceShip)spaceObject:null;
+			final SpaceShip ship=getShip(sw);
 			if(ship==null)
-			{
-				addScreenMessage(L("Error: Malfunctioning hull interface."));
 				return false;
-			}
 			if(parsed.size()<2)
 			{
 				addScreenMessage(L("Error: MOON requires the name of the object.   Try HELP."));
@@ -1898,7 +2414,7 @@ public class ShipNavProgram extends ShipSensorProgram
 			final List<SpaceObject> allObjects = new LinkedList<SpaceObject>();
 			for(final TechComponent sensor : getShipSensors())
 				allObjects.addAll(takeNewSensorReport(sensor));
-			Collections.sort(allObjects, new DistanceSorter(spaceObject));
+			Collections.sort(allObjects, new DistanceSorter(ship));
 			SpaceObject targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, false);
 			if(targetObj == null)
 				targetObj = (SpaceObject)CMLib.english().fetchEnvironmental(allObjects, targetStr, true);
@@ -1912,11 +2428,11 @@ public class ShipNavProgram extends ShipSensorProgram
 				addScreenMessage(L("Can not moon @x1 due to lack of coordinate information.",targetObj.name()));
 				return false;
 			}
-			final double[] facing=ship.facing();
-			final double[] notDirTo=CMLib.space().getDirection(spaceObject, targetObj);
-			final double[] dirTo = CMLib.space().getOppositeDir(notDirTo);
-			double fdist1=(facing[0]>dirTo[0])?facing[0]-dirTo[0]:dirTo[0]-facing[0];
-			final double fdist2=(facing[1]>dirTo[1])?facing[1]-dirTo[1]:dirTo[1]-facing[1];
+			final Dir3D facing=ship.facing();
+			final Dir3D notDirTo=CMLib.space().getDirection(ship, targetObj);
+			final Dir3D dirTo = CMLib.space().getOppositeDir(notDirTo);
+			double fdist1=(facing.xy().compareTo(dirTo.xy())>0)?facing.xyd()-dirTo.xyd():dirTo.xyd()-facing.xyd();
+			final double fdist2=(facing.z().compareTo(dirTo.z())>0)?facing.zd()-dirTo.zd():dirTo.zd()-facing.zd();
 			if(fdist1>Math.PI)
 				fdist1=(Math.PI*2)-fdist1;
 			final double deltaTo=fdist1+fdist2;
@@ -1926,16 +2442,16 @@ public class ShipNavProgram extends ShipSensorProgram
 			else
 			{
 				ShipDirectional.ShipDir portDir;
-				if(facing[0]>dirTo[0])
+				if(facing.xy().compareTo(dirTo.xy())>0)
 				{
-					if(fdist1 == facing[0]-dirTo[0])
+					if(fdist1 == facing.xyd()-dirTo.xyd())
 						portDir=ShipDirectional.ShipDir.PORT;
 					else
 						portDir=ShipDirectional.ShipDir.STARBOARD;
 				}
 				else
 				{
-					if(fdist1 == dirTo[0]-facing[0])
+					if(fdist1 == dirTo.xyd()-facing.xyd())
 						portDir=ShipDirectional.ShipDir.STARBOARD;
 					else
 						portDir=ShipDirectional.ShipDir.PORT;
@@ -1946,46 +2462,48 @@ public class ShipNavProgram extends ShipSensorProgram
 					addScreenMessage(L("Error: Malfunctioning finding maneuvering engine."));
 					return false;
 				}
-				double[] oldFacing=Arrays.copyOf(ship.facing(),ship.facing().length);
+				if(cancelNavigation(false))
+					addScreenMessage(L("Warning. Previous program cancelled."));
+				Dir3D oldFacing=ship.facing().copyOf();
 				String code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(Math.toDegrees(fdist1)));
 				CMMsg msg=CMClass.getMsg(mob, engineE, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
 				if(sendMessage(mob, engineE, msg, unparsed))
 				{
-					if(oldFacing[0]==ship.facing()[0])
+					if(oldFacing.xy().equals(ship.facing().xy()))
 					{
 						addScreenMessage(L("Error: Malfunctioning firing @x1 engines.",portDir.name()));
 						return false;
 					}
 					else
-					if(CMath.pctDiff(dirTo[0],ship.facing()[0],Math.PI*2.0)<.05)
+					if(CMath.pctDiff(dirTo.xyd(),ship.facing().xyd(),Math.PI*2.0)<.05)
 					{}
 					else
 					{
 						addScreenMessage(L("Error: Fired @x1 engines, but only got to within @x2 percent",
-								portDir.name(),""+Math.round(CMath.pctDiff(dirTo[0],ship.facing()[0],Math.PI*2.0)*100.0)));
+								portDir.name(),""+Math.round(CMath.pctDiff(dirTo.xyd(),ship.facing().xyd(),Math.PI*2.0)*100.0)));
 						return false;
 					}
-					if(facing[1]>dirTo[1])
+					if(facing.z().compareTo(dirTo.z())>0)
 						portDir=ShipDirectional.ShipDir.VENTRAL;
 					else
 						portDir=ShipDirectional.ShipDir.DORSEL;
 					code=TechCommand.THRUST.makeCommand(portDir,Double.valueOf(Math.toDegrees(fdist2)));
-					oldFacing=Arrays.copyOf(ship.facing(),ship.facing().length);
+					oldFacing=ship.facing().copyOf();
 					msg=CMClass.getMsg(mob, engineE, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, code, CMMsg.NO_EFFECT,null);
 					if(sendMessage(mob, engineE, msg, unparsed))
 					{
-						if(oldFacing[1]==ship.facing()[1])
+						if(oldFacing.z().equals(ship.facing().z()))
 						{
 							addScreenMessage(L("Error: Malfunctioning firing @x1 engines.",portDir.name()));
 							return false;
 						}
 						else
-						if(CMath.pctDiff(dirTo[1],ship.facing()[1],Math.PI)<.05)
+						if(CMath.pctDiff(dirTo.zd(),ship.facing().zd(),Math.PI)<.05)
 							addScreenMessage(L("Now mooning @x1.",targetObj.name()));
 						else
 						{
 							addScreenMessage(L("Error: Fired @x1 engines, but only got to within @x2 percent",
-									portDir.name(),""+Math.round(CMath.pctDiff(dirTo[1],ship.facing()[1],Math.PI)*100.0)));
+									portDir.name(),""+Math.round(CMath.pctDiff(dirTo.zd(),ship.facing().zd(),Math.PI)*100.0)));
 							return false;
 						}
 					}

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,20 @@ public class Trap_MonsterCage extends StdTrap
 	public String ID()
 	{
 		return "Trap_MonsterCage";
+	}
+
+	/**
+	 * The stored text is the caged animal's XML (see
+	 * GenCaged.cageText()), which spring() hands back to a new
+	 * caged animal item.  It is opaque here, so it is documented
+	 * as free-form XML.
+	 *
+	 * @return the miscText format
+	 */
+	@Override
+	public String miscTextFormat()
+	{
+		return "([XML(prompt=Caged monster XML/colh=XML).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("monster cage");

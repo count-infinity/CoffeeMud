@@ -6,6 +6,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.Color;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.ColorState;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.SpecialColor;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -21,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,6 +86,23 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 	private static final String[][]		finalFilter	= new String[][]{{"<S-","[S-"},{"<T-","[T-"},{"@x","0x"}};
 	private Hashtable<String, Pronoun>	tagTable	= null;
 	private ColorState					normalColor	= null;
+
+	private static final boolean[] isUrlEndChar = new boolean[128];
+	{
+		for (int i = 0; i < 32; i++)
+			isUrlEndChar[i] = true;
+		isUrlEndChar[127] = true;
+		isUrlEndChar[' '] = true;
+		isUrlEndChar['"'] = true;
+		isUrlEndChar['<'] = true;
+		isUrlEndChar['>'] = true;
+		isUrlEndChar['\\'] = true;
+		isUrlEndChar['^'] = true;
+		isUrlEndChar['`'] = true;
+		isUrlEndChar['{'] = true;
+		isUrlEndChar['|'] = true;
+		isUrlEndChar['}'] = true;
+	}
 
 	@Override
 	public void initializeClass()
@@ -150,7 +168,9 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			}
 		}
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.OUTPUT))
-			Log.debugOut("CoffeeFilter","OUTPUT: ?: "+buf.toString());
+		{
+			Log.debugOut("CoffeeFilter","FTOUT: ?: "+buf.toString());
+		}
 		return buf.toString();
 	}
 
@@ -311,6 +331,20 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 							break;
 						case ColorLibrary.COLORCODE_FANSI256:
 						case ColorLibrary.COLORCODE_BANSI256:
+							if((loop+7<buf.length())&&(buf.charAt(loop+1)==c))
+							{
+								if(!CMath.isHexNumber(buf.substring(loop+2,loop+8)))
+								{
+									len+=3;
+									loop+=3;
+								}
+								else
+								{
+									len+=7;
+									loop+=7;
+								}
+							}
+							else
 							if(loop+3<buf.length())
 							{
 								len+=3;
@@ -354,6 +388,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			&&(loop!=lastSp)
 			&&(lastSp>=0)
 			&&(loop>=0)
+			&&(loop<buf.length())
 			&&(buf.charAt(loop)!=13)
 			&&(buf.charAt(loop)!=10)
 			&&(endLookAhead(buf,loop)<buf.length()))
@@ -377,8 +412,10 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					buf.insert(lastSp,(char)13);
 					buf.insert(lastSp,(char)10);
 				}
-				loop=lastSp+2;
+				if(wrap>0)
+					len=lastSp+wrap;
 			}
+			else
 			if(wrap>0)
 				len=loop+wrap;
 		}
@@ -433,6 +470,8 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					escapeSequence=clookup[lastColor.foregroundCode()];
 				else
 					escapeSequence="\033[38;5;"+(lastColor.foregroundCode() & 0xff)+"m";
+				if(escapeSequence==null)
+					return index;
 				if(lastColor.backgroundCode()=='.')
 					escapeSequence=ColorLibrary.Color.NONE.getANSICode()+escapeSequence;
 				else
@@ -441,7 +480,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					if(lastColor.backgroundCode() < 256)
 					{
 						bgEscapeSequence=clookup[lastColor.backgroundCode()];
-						if(bgEscapeSequence==null)
+						if((bgEscapeSequence==null)||(lastColor.backgroundCode()==ColorLibrary.Color.BGBLACK.getBGCodeChar()))
 							bgEscapeSequence=ColorLibrary.Color.BGBLACK.getANSICode();
 						else
 						{
@@ -466,43 +505,116 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 		case ColorLibrary.COLORCODE_FANSI256:
 		case ColorLibrary.COLORCODE_BANSI256:
 		{
-			if(((S!=null)&&(!S.getClientTelnetMode(Session.TELNET_ANSI)))
-			||(enDex>str.length()-5))
+			int final256ColorNum=-1;
+			int endOfCodeIndex = index + 5;
+			final boolean isFg=(c==ColorLibrary.COLORCODE_FANSI256);
+			if((enDex<str.length()-8)&&(str.charAt(enDex+1)==c)) // true color
 			{
-				str.delete(index, index+5);
-				return index-1;
-			}
-			enDex++;
-			int finalNum=-1;
-			int num=str.charAt(enDex)-'0';
-			if((num>=0)&&(num<=5))
-			{
-				int buildNum=(num*36);
-				num=str.charAt(enDex+1)-'0';
-				if((num>=0)&&(num<=5))
+				endOfCodeIndex = index + 9;
+				if(enDex>str.length()-9)
 				{
-					buildNum+=(num*6);
-					num=str.charAt(enDex+2)-'0';
-					if((num>=0)&&(num<=5))
+					str.delete(index, index+9);
+					return index-1;
+				}
+				if(!CMath.isHexNumber(str.substring(enDex+2,enDex+8)))
+				{
+					if(CMath.isHexNumber(str.substring(enDex+2,enDex+4)))
 					{
-						finalNum=(buildNum + num) + 16;
+						endOfCodeIndex = index + 5;
+						final256ColorNum = CMath.s_parseHex(str.substring(enDex+2,enDex+4));
+					}
+					else
+					{
+						str.delete(index, index+9);
+						return index-1;
+					}
+				}
+				else
+				{
+					final int dig1 = CMath.s_parseHex(str.substring(enDex+2,enDex+4));
+					final int dig2 = CMath.s_parseHex(str.substring(enDex+4,enDex+6));
+					final int dig3 = CMath.s_parseHex(str.substring(enDex+6,enDex+8));
+					if(Math.max(dig1, Math.max(dig2,  dig3)-Math.min(dig1, Math.min(dig2, dig3)))<20)
+					{
+						final int grayValue = (int)Math.round((dig1+dig2+dig3)/3.0/10.0)*10;
+						if(grayValue >=8 && grayValue <=238)
+							final256ColorNum = 232 + ((grayValue-8)/10);
+					}
+					if(final256ColorNum<0)
+					{
+						final int digr = (int)Math.max(0, Math.min(5, Math.round(CMath.div(dig1,255.0)*5.0)));
+						final int digg = (int)Math.max(0, Math.min(5, Math.round(CMath.div(dig2,255.0)*5.0)));
+						final int digb = (int)Math.max(0, Math.min(5, Math.round(CMath.div(dig3,255.0)*5.0)));
+						final256ColorNum = 16 + (36 * digr) + (6*digg) + digb;
+					}
+					boolean returnTrueColor = true;
+					if(S!=null)
+					{
+						if(!S.getClientTelnetMode(Session.TELNET_ANSI))
+						{
+							str.delete(index, index+9);
+							return index-1;
+						}
+						if(S.getClientTelnetMode(Session.TELNET_ANSI16)
+						||S.getClientTelnetMode(Session.TELNET_ANSI256))
+							returnTrueColor = false;
+					}
+					if(returnTrueColor) // we are free to send 256 color telnet code
+					{
+						String escapeSequence;
+						if(isFg)
+						{
+							escapeSequence="\033[38;2;"+dig1+";"+dig2+";"+dig3+"m";
+							if((S!=null)
+							&&(S.getCurrentColor().backgroundCode()!='.'))
+								escapeSequence=ColorLibrary.Color.NONE.getANSICode()+escapeSequence;
+						}
+						else
+							escapeSequence="\033[48;2;"+dig1+";"+dig2+";"+dig3+"m";
+						if(S!=null)
+						{
+							S.setLastColor(S.getCurrentColor());
+							if(isFg)
+								S.setCurrentColor(CMLib.color().valueOf((char)(256 | final256ColorNum), '.'));
+							else
+								S.setCurrentColor(CMLib.color().valueOf(S.getCurrentColor().foregroundCode(), (char)(256 | final256ColorNum)));
+						}
+						str.insert(endOfCodeIndex, escapeSequence);
+						str.delete(index, endOfCodeIndex);
+						return index+escapeSequence.length()-1;
 					}
 				}
 			}
-			if((finalNum < 0) && (str.charAt(enDex)==str.charAt(enDex-1)))
+			else // 256 color parsing
 			{
+				if(((S!=null)&&(!S.getClientTelnetMode(Session.TELNET_ANSI)))
+				||(enDex>str.length()-5))
+				{
+					str.delete(index, index+5);
+					return index-1;
+				}
 				enDex++;
-				num=CMath.hexDigit(str.charAt(enDex));
-				final int num2=CMath.hexDigit(str.charAt(enDex+1));
-				if((num>=0)&&(num2>=0))
-					finalNum=(num*16)+num2;
+				int num=str.charAt(enDex)-'0';
+				if((num>=0)&&(num<=5))
+				{
+					int buildNum=(num*36);
+					num=str.charAt(enDex+1)-'0';
+					if((num>=0)&&(num<=5))
+					{
+						buildNum+=(num*6);
+						num=str.charAt(enDex+2)-'0';
+						if((num>=0)&&(num<=5))
+						{
+							final256ColorNum=(buildNum + num) + 16;
+						}
+					}
+				}
 			}
-			if(finalNum >=0)
+			if(final256ColorNum >=0)
 			{
-				final boolean isFg=(c==ColorLibrary.COLORCODE_FANSI256);
 				final Color color16;
 				if((S!=null)&&(S.getClientTelnetMode(Session.TELNET_ANSI16)))
-					color16 = CMLib.color().getANSI16Equivalent((short)finalNum);
+					color16 = CMLib.color().getANSI16Equivalent((short)final256ColorNum);
 				else
 					color16 = null;
 				if(color16 == null)
@@ -510,27 +622,23 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					String escapeSequence;
 					if(isFg)
 					{
-						escapeSequence="\033[38;5;"+finalNum+"m";
+						escapeSequence="\033[38;5;"+final256ColorNum+"m";
 						if((S!=null)
 						&&(S.getCurrentColor().backgroundCode()!='.'))
 							escapeSequence=ColorLibrary.Color.NONE.getANSICode()+escapeSequence;
 					}
 					else
-						escapeSequence="\033[48;5;"+finalNum+"m";
+						escapeSequence="\033[48;5;"+final256ColorNum+"m";
 					if(S!=null)
 					{
+						S.setLastColor(S.getCurrentColor());
 						if(isFg)
-						{
-							S.setLastColor(S.getCurrentColor());
-							S.setCurrentColor(CMLib.color().valueOf((char)(256 | finalNum), '.'));
-						}
+							S.setCurrentColor(CMLib.color().valueOf((char)(256 | final256ColorNum), '.'));
 						else
-						{
-							S.setCurrentColor(CMLib.color().valueOf(S.getCurrentColor().foregroundCode(), (char)(256 | finalNum)));
-						}
+							S.setCurrentColor(CMLib.color().valueOf(S.getCurrentColor().foregroundCode(), (char)(256 | final256ColorNum)));
 					}
-					str.insert(index+5, escapeSequence);
-					str.delete(index, index+5);
+					str.insert(endOfCodeIndex, escapeSequence);
+					str.delete(index, endOfCodeIndex);
 					return index+escapeSequence.length()-1;
 				}
 				else
@@ -558,12 +666,12 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 							S.setCurrentColor(CMLib.color().valueOf(curColor.foregroundCode(), color16.getCodeChar()));
 						}
 					}
-					str.insert(index+5, escapeSequence);
-					str.delete(index, index+5);
+					str.insert(endOfCodeIndex, escapeSequence);
+					str.delete(index, endOfCodeIndex);
 					return index+escapeSequence.length()-1;
 				}
 			}
-			str.delete(index, index+5);
+			str.delete(index, endOfCodeIndex);
 			return index-1;
 		}
 		case ColorLibrary.COLORCODE_BACKGROUND:
@@ -580,6 +688,9 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			final String escapeSequence=clookup[bc];
 			if(escapeSequence == null)
 				bgEscapeSequence = null;
+			else
+			if(bc == ColorLibrary.Color.BGBLACK.getBGCodeChar())
+				bgEscapeSequence=Color.BGBLACK.getANSICode();
 			else
 				bgEscapeSequence=CMLib.color().getBackgroundAnsiCode(escapeSequence);
 			if(bgEscapeSequence != null)
@@ -631,7 +742,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 				else
 				if((S==null)
 				||(!S.getClientTelnetMode(Session.TELNET_MXP))
-				||(!S.isAllowedMxp(str.substring(index,enDex+2))))
+				||(!S.isInlineAllowed(InProto.MXP,str.substring(index,enDex+2),0)))
 				{
 					str.delete(index,enDex+2);
 					enDex=index-1;
@@ -656,7 +767,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 				else
 				if((S==null)
 				||(!S.getClientTelnetMode(Session.TELNET_MXP))
-				||(!S.isAllowedMxp(str.substring(index,enDex+1))))
+				||(!S.isInlineAllowed(InProto.MXP,str.substring(index,enDex+1),0)))
 				{
 					str.delete(index,enDex+1);
 					enDex=index-1;
@@ -704,7 +815,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 				final String[] clookup = (S==null)?CMLib.color().standardColorLookups():S.getColorCodes();
 				String escapeSequence=clookup[c];
 				if(escapeSequence==null)
-					escapeSequence="";
+					return index;
 				str.insert(index+2, escapeSequence);
 				str.delete(index, index+2);
 				return index+escapeSequence.length()-1;
@@ -810,27 +921,32 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 				}
 				break;
 			case '&':
-				if(doMXP)
-				{
-					if((!buf.substring(loop+1,loop+4).equalsIgnoreCase("lt;"))
-					&&(buf.substring(loop+1,loop+4).equalsIgnoreCase("gt;")))
-					{
-						buf.delete(loop,loop+1);
-						buf.insert(loop,"&amp;".toCharArray());
-						loop+=4;
-					}
-				}
-				else
 				if(loop<=buf.length()-4)
 				{
-					if(buf.substring(loop+1,loop+4).equalsIgnoreCase("lt;"))
-						buf.replace(loop,loop+4,"<");
+					final String next4 = buf.substring(loop+1,loop+4);
+					if(doMXP)
+					{
+						if((!next4.equalsIgnoreCase("lt;"))
+						&&(!next4.equalsIgnoreCase("gt;")))
+						{
+							buf.delete(loop,loop+1);
+							buf.insert(loop,"&amp;".toCharArray());
+							loop+=4;
+						}
+					}
 					else
-					if(buf.substring(loop+1,loop+4).equalsIgnoreCase("gt;"))
-						buf.replace(loop,loop+4,">");
-					else
-					if((loop<=buf.length()-6) && (buf.substring(loop+1,loop+6).equalsIgnoreCase("quot;")))
-						buf.replace(loop,loop+6,"\"");
+					{
+						if(next4.equalsIgnoreCase("lt;"))
+							buf.replace(loop,loop+4,"<");
+						else
+						if(next4.equalsIgnoreCase("gt;"))
+							buf.replace(loop,loop+4,">");
+						else
+						if( next4.equalsIgnoreCase("quo")
+						&& (loop<=buf.length()-6)
+						&& (buf.substring(loop+1,loop+6).equalsIgnoreCase("quot;")))
+							buf.replace(loop,loop+6,"\"");
+					}
 				}
 				break;
 			case '<':
@@ -863,7 +979,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			S.setCurrentColor(normalColor);
 		}
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.OUTPUT))
-			Log.debugOut("CoffeeFilter","OUTPUT: "+(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+": "+buf.toString());
+			Log.debugOut("CoffeeFilter",(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+" FTOUT: "+ buf.toString());
 		return buf.toString();
 	}
 
@@ -939,7 +1055,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 		}
 
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.OUTPUT))
-			Log.debugOut("CoffeeFilter","OUTPUT: "+(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+": "+buf.toString());
+			Log.debugOut("CoffeeFilter",(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+" FTOUT: "+buf.toString());
 		return buf.toString();
 	}
 
@@ -995,6 +1111,14 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					break;
 				case ColorLibrary.COLORCODE_FANSI256:
 				case ColorLibrary.COLORCODE_BANSI256:
+					if((i<buf.length()-8)&&(buf.charAt(i+2)==buf.charAt(i+1)))
+					{
+						if(!CMath.isHexNumber(buf.substring(i+3,i+9)))
+							i+=4;
+						else
+							i+=8;
+					}
+					else
 					if(i+5<=buf.length())
 						i+=4;
 					else
@@ -1013,7 +1137,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			}
 			i++;
 		}
-		return i;
+		return loop;
 	}
 
 	@Override
@@ -1043,33 +1167,25 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 		int firstAlpha=-1;
 		int amperStop = -1;
 		boolean doPostFilter = false;
-
-		int loopDebugCtr=0;
-		int lastLoop=-1;
-
+		int anchorIndex = -1;
+		final boolean mxpEnabled = (S!=null) && S.getClientTelnetMode(Session.TELNET_MXP);
 		while(buf.length()>loop)
 		{
-			if(loop==lastLoop)
-			{
-				//BZ: delete when this is fixed.
-				//BZ: 11/2015 - this might be fixed now!
-				if(++loopDebugCtr>5)
-				{
-					Log.debugOut("CoffeeFilter","LOOP: "+loop+"/"+wrap+"/!"+(buf.charAt(loop)=='\033')+"!/"+lastSpace+"/"+firstAlpha+"/"+amperStop+"/"+doSagain+"/"+firstSdone+"/"+buf.length()+"/"+loopDebugCtr);
-					Log.debugOut("CoffeeFilter",buf.toString());
-					break;
-				}
-			}
-			else
-			{
-				lastLoop=loop;
-				loopDebugCtr=0;
-			}
-
 			int lastSp=-1;
 			while((loop<len)&&(buf.length()>loop))
 			{
-				switch(buf.charAt(loop))
+				final char c = buf.charAt(loop);
+				if((anchorIndex>0)&&(isUrlEndChar[c%127]))
+				{
+					final String url = buf.substring(anchorIndex,loop-1).trim();
+					final String insertUrl = "<A HREF=\""+url+"\">";
+					buf.insert(loop, "</A>");
+					buf.insert(anchorIndex,insertUrl);
+					anchorIndex=-1;
+					loop+=4+insertUrl.length();
+					len+=4+insertUrl.length();
+				}
+				switch(c)
 				{
 				case ' ':
 					{
@@ -1109,13 +1225,15 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 						if((x>=0)&&(y>=x))
 						{
 							if((S!=null)
-							&&(S.getClientTelnetMode(Session.TELNET_MSP)||S.getClientTelnetMode(Session.TELNET_MXP))
+							&&(S.getClientTelnetMode(Session.TELNET_MSP)||mxpEnabled)
+							&&((S.mob()==null)||(S.mob().isAttributeSet(MOB.Attrib.SOUND)))
 							&&((source==null)
 							   ||(source==mob)
 							   ||(CMLib.flags().canBeHeardSpeakingBy(source,mob))))
 							{
-								if(S.getClientTelnetMode(Session.TELNET_MXP))
+								if(mxpEnabled)
 								{
+									buf.setCharAt(loop, ' ');
 									buf.setCharAt(loop+1, '<');
 									buf.setCharAt(x, ' ');
 									buf.setCharAt(y, '>');
@@ -1145,8 +1263,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					}
 					break;
 				case '>':
-					if((S!=null)
-					&&(S.getClientTelnetMode(Session.TELNET_MXP)))
+					if(mxpEnabled)
 					{
 						buf.delete(loop,loop+1);
 						buf.insert(loop,"&gt;".toCharArray());
@@ -1154,12 +1271,22 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					}
 					break;
 				case '"':
-					if((S!=null)
-					&&(S.getClientTelnetMode(Session.TELNET_MXP)))
+					if(mxpEnabled)
 					{
 						buf.delete(loop,loop+1);
 						buf.insert(loop,"&quot;".toCharArray());
 						loop+=5;
+					}
+					break;
+				case ':':
+					if((mxpEnabled)&&(anchorIndex<0))
+					{
+						if((loop<buf.length()-3)
+						&&(buf.substring(loop+1,loop+3).equals("//"))
+						&&(loop>6)
+						&&(buf.substring(loop-4,loop).equals("http")||buf.substring(loop-5,loop).equals("https"))
+						&&(S!=null) && S.isInlineAllowed(InProto.MXP,"<A>",0))
+							anchorIndex=(buf.charAt(loop-1)=='s')?loop-5:loop-4;
 					}
 					break;
 				case '&':
@@ -1168,8 +1295,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					else
 					if(loop<buf.length()-3)
 					{
-						if((S!=null)
-						&&(S.getClientTelnetMode(Session.TELNET_MXP)))
+						if(mxpEnabled)
 						{
 							if((!buf.substring(loop,loop+3).equalsIgnoreCase("lt;"))
 							&&(!buf.substring(loop,loop+3).equalsIgnoreCase("gt;")))
@@ -1319,9 +1445,8 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 							final Pronoun P=getPronounTagTable().get(cmd.substring(1));
 							if(P==null)
 							{
-								if((S!=null)
-								&&(S.getClientTelnetMode(Session.TELNET_MXP))
-								&&(S.isAllowedMxp(buf.substring(loop,loop+1))))
+								if(mxpEnabled
+								&&(S!=null) && (S.isInlineAllowed(InProto.MXP,buf.substring(loop,loop+1),0)))
 								{
 									buf.delete(loop,loop+1);
 									buf.insert(loop,"&lt;".toCharArray());
@@ -1735,6 +1860,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 			&&(loop!=lastSp)
 			&&(lastSp>=0)
 			&&(loop>=0)
+			&&(loop<buf.length())
 			&&(buf.charAt(loop)!=13)
 			&&(buf.charAt(loop)!=10)
 			&&(endLookAhead(buf,loop)<buf.length()))
@@ -1758,8 +1884,10 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 					buf.insert(lastSp,(char)13);
 					buf.insert(lastSp,(char)10);
 				}
-				loop=lastSp+2;
+				if(wrap>0)
+					len=lastSp+wrap;
 			}
+			else
 			if(wrap>0)
 				len=loop+wrap;
 		}
@@ -1833,7 +1961,7 @@ public class CoffeeFilter extends StdLibrary implements TelnetFilter
 		}
 		//*/
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.OUTPUT))
-			Log.debugOut("CoffeeFilter","OUTPUT: "+(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+": "+buf.toString());
+			Log.debugOut("CoffeeFilter",(((S!=null)&&(S.mob()!=null))?S.mob().Name():"")+" FTOUT: "+buf.toString());
 		return buf.toString();
 	}
 

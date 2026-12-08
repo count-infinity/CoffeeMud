@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -76,6 +76,12 @@ public class ItemIdentifier extends StdBehavior
 				Log.errOut(ID(),"Error compiling formula: " + formulaString);
 			}
 		}
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "((COST=(\")[CMATH_FORMULA(prompt=Cost Formula/colh=Cost)...](\")))...";
 	}
 
 	@Override

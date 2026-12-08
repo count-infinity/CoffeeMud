@@ -25,7 +25,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -70,55 +70,59 @@ public interface AchievementLibrary extends CMLibrary
 	 */
 	public enum Event
 	{
-		KILLS("Number of Kills",new String[]{"NUM","ZAPPERMASK"}),
-		STATVALUE("A Stat value",new String[]{"VALUE","ABOVEBELOW","STAT"}),
-		FACTION("A Faction level",new String[]{"VALUE","ABOVEBELOW","ID"}),
-		FACTIONS("A group of factions",new String[]{"VALUE","ABOVEBELOW","IDMASK","NUM"}),
-		EXPLORE("Exploration",new String[]{"PERCENT","AREA"}),
-		CHARITY("Charity",new String[]{"AMOUNT","ZAPPERMASK"}),
-		ROOMENTER("Entering a Room",new String[]{"ROOMID"}),
-		CRAFTING("Crafting",new String[]{"NUM","ABILITYID","ITEMMASK"}),
-		MENDER("Mending",new String[]{"NUM","ABILITYID","ITEMMASK"}),
-		DECONSTRUCTING("Deconstructing",new String[]{"NUM","ABILITYID","ITEMMASK"}),
-		SKILLUSE("Using Skills",new String[]{"NUM","ABILITYID"}),
-		SKILLPROF("Skill proficiency",new String[]{"NUM", "PROF","ABILITYID"}),
-		SOCIALUSE("Using Socials",new String[]{"NUM","SOCIALID"}),
-		QUESTOR("Completing Quests",new String[]{"NUM","QUESTMASK"}),
-		ACHIEVER("Completing Achievements",new String[]{"ACHIEVEMENTLIST"}),
-		LEVELSGAINED("Gaining Levels",new String[]{"NUM"}),
-		CLASSLEVELSGAINED("Gaining Class Levels",new String[]{"NUM","CLASS"}),
-		TIMEPLAYED("Time Played",new String[]{"SECONDS"}),
-		JUSTBE("Character State",new String[]{}),
-		DEATHS("Dieing",new String[]{"NUM","ZAPPERMASK"}),
-		REMORT("Remorting",new String[]{"NUM"}),
-		RETIRE("Retiring",new String[]{"NUM"}),
-		GOTITEM("Got an item",new String[]{"NUM","ITEMMASK"}),
-		BIRTHS("Births",new String[]{"NUM","ZAPPERMASK"}),
-		RACEBIRTH("Race Creation",new String[]{"NUM","ZAPPERMASK"}),
-		PLAYERBORNPARENT("Being a Player Parent",new String[]{"NUM","ZAPPERMASK"}),
-		PLAYERBORN("Being a Player Born",new String[]{}),
-		CHARACTERS("Account size",new String[]{"NUM"}),
-		CLANMEMBERS("Membership size",new String[]{"NUM"}),
-		CLANKILLS("Killed a rival clan member",new String[]{"NUM","ZAPPERMASK"}),
-		CLANLEVELSGAINED("Clan levels",new String[]{"NUM"}),
-		CLANDECLARE("Declared a new relationship",new String[]{"NUM","RELATION"}),
-		CLANPROPERTY("Purchased property",new String[]{"NUM","AREAMASK"}),
-		CONQUEREDAREAS("Conquered an area",new String[]{"NUM","AREAMASK"}),
-		CONQUESTPOINTS("Conquest points",new String[]{"NUM","AREAMASK"}),
-		AREAVISIT("Visit an Area/Plane",new String[]{"AREAMASK","NUM","TIME_MINS", "ROOMMASK"}),
-		INSTANCEEXPIRE("An area instance expires",new String[]{"AREAMASK","NUM","TIME_MINS","VALUEEXP"}),
-		SHIPSSUNK("Ships sunk",new String[] {"NUM", "SHIPMASK"}),
-		CMDUSE("Using Commands",new String[]{"NUM","COMMANDID"}),
-		GROUPKILLS("Number of Group Kills",new String[]{"NUM","SIZE","ZAPPERMASK"}),
-		ENTITLED("Number of titles",new String[]{"NUM","TITLEMASK"}),
-		SCRIPTED("Special Scripted",new String[]{"NUM"})
+		KILLS("NUM","ZAPPERMASK"),
+		STATVALUE("VALUE","ABOVEBELOW","STAT"),
+		FACTION("VALUE","ABOVEBELOW","ID"),
+		FACTIONS("VALUE","ABOVEBELOW","IDMASK","NUM"),
+		EXPLORE("PERCENT","AREA"),
+		CHARITY("AMOUNT","ZAPPERMASK"),
+		ROOMENTER("ROOMID"),
+		CRAFTING("NUM","ABILITYID","ITEMMASK"),
+		MENDER("NUM","ABILITYID","ITEMMASK"),
+		DECONSTRUCTING("NUM","ABILITYID","ITEMMASK"),
+		SKILLUSE("NUM","ABILITYID"),
+		SKILLPROF("NUM", "PROF","ABILITYID"),
+		EFFECTSHAD("NUM", "ABILITYID"),
+		SOCIALUSE("NUM","SOCIALID"),
+		QUESTOR("NUM","QUESTMASK"),
+		ACHIEVER("ACHIEVEMENTLIST"),
+		LEVELSGAINED("NUM"),
+		CLASSLEVELSGAINED("NUM","CLASS"),
+		TIMEPLAYED("SECONDS"),
+		JUSTBE(),
+		DEATHS("NUM","ZAPPERMASK"),
+		REMORT("NUM"),
+		RETIRE("NUM"),
+		GOTITEM("NUM","ITEMMASK"),
+		BIRTHS("NUM","ZAPPERMASK"),
+		RACEBIRTH("NUM","ZAPPERMASK"),
+		PLAYERBORNPARENT("NUM","ZAPPERMASK"),
+		PLAYERBORN(),
+		CHARACTERS("NUM"),
+		CLANMEMBERS("NUM"),
+		CLANKILLS("NUM","ZAPPERMASK"),
+		CLANLEVELSGAINED("NUM"),
+		CLANDECLARE("NUM","RELATION"),
+		CLANPROPERTY("NUM","AREAMASK"),
+		CONQUEREDAREAS("NUM","AREAMASK"),
+		CONQUESTPOINTS("NUM","AREAMASK"),
+		AREAVISIT("AREAMASK","NUM","TIME_MINS", "ROOMMASK"),
+		INSTANCEEXPIRE("AREAMASK","NUM","TIME_MINS","VALUEEXP"),
+		SHIPSSUNK("NUM", "SHIPMASK"),
+		CMDUSE("NUM","COMMANDID"),
+		GROUPKILLS("NUM","SIZE","ZAPPERMASK"),
+		ENTITLED("NUM","TITLEMASK"),
+		SCRIPTED("NUM"),
+		LEVELUP("NUM"),
+		CLASSLEVELUP("NUM","CLASS"),
+		LEVELDOWN("NUM"),
+		CLASSLEVELDOWN("NUM","CLASS"),
 		;
 		private final String[] parameters;
-		private final String displayName;
+		private String displayName = null;
 
-		private Event(final String displayName, final String[] extraParameters)
+		private Event(final String... extraParameters)
 		{
-			this.displayName = displayName;
 			parameters = CMParms.combine(BASE_ACHIEVEMENT_PARAMETERS, extraParameters);
 		}
 
@@ -128,7 +132,60 @@ public interface AchievementLibrary extends CMLibrary
 		 */
 		public String displayName()
 		{
-			return this.displayName;
+			if(displayName == null)
+			{
+				switch(this)
+				{
+				case KILLS: displayName=CMLib.lang().L("Number of Kills"); break;
+				case STATVALUE: displayName=CMLib.lang().L("A Stat value"); break;
+				case FACTION: displayName=CMLib.lang().L("A Faction level"); break;
+				case FACTIONS: displayName=CMLib.lang().L("A group of factions"); break;
+				case EXPLORE: displayName=CMLib.lang().L("Exploration"); break;
+				case CHARITY: displayName=CMLib.lang().L("Charity"); break;
+				case ROOMENTER: displayName=CMLib.lang().L("Entering a Room"); break;
+				case CRAFTING: displayName=CMLib.lang().L("Crafting"); break;
+				case MENDER: displayName=CMLib.lang().L("Mending"); break;
+				case DECONSTRUCTING: displayName=CMLib.lang().L("Deconstructing"); break;
+				case SKILLUSE: displayName=CMLib.lang().L("Using Skills"); break;
+				case SKILLPROF: displayName=CMLib.lang().L("Skill proficiency"); break;
+				case EFFECTSHAD: displayName=CMLib.lang().L("Effects checked-off"); break;
+				case SOCIALUSE: displayName=CMLib.lang().L("Using Socials"); break;
+				case QUESTOR: displayName=CMLib.lang().L("Completing Quests"); break;
+				case ACHIEVER: displayName=CMLib.lang().L("Completing Achievements"); break;
+				case LEVELSGAINED: displayName=CMLib.lang().L("Gaining net Levels"); break;
+				case CLASSLEVELSGAINED: displayName=CMLib.lang().L("Gaining net Class Levels"); break;
+				case TIMEPLAYED: displayName=CMLib.lang().L("Time Played"); break;
+				case JUSTBE: displayName=CMLib.lang().L("Character State"); break;
+				case DEATHS: displayName=CMLib.lang().L("Dieing"); break;
+				case REMORT: displayName=CMLib.lang().L("Remorting"); break;
+				case RETIRE: displayName=CMLib.lang().L("Retiring"); break;
+				case GOTITEM: displayName=CMLib.lang().L("Got an item"); break;
+				case BIRTHS: displayName=CMLib.lang().L("Births"); break;
+				case RACEBIRTH: displayName=CMLib.lang().L("Race Creation"); break;
+				case PLAYERBORNPARENT: displayName=CMLib.lang().L("Being a Player Parent"); break;
+				case PLAYERBORN: displayName=CMLib.lang().L("Being a Player Born"); break;
+				case CHARACTERS: displayName=CMLib.lang().L("Account size"); break;
+				case CLANMEMBERS: displayName=CMLib.lang().L("Membership size"); break;
+				case CLANKILLS: displayName=CMLib.lang().L("Killed a rival clan member"); break;
+				case CLANLEVELSGAINED: displayName=CMLib.lang().L("Clan levels"); break;
+				case CLANDECLARE: displayName=CMLib.lang().L("Declared a new relationship"); break;
+				case CLANPROPERTY: displayName=CMLib.lang().L("Purchased property"); break;
+				case CONQUEREDAREAS: displayName=CMLib.lang().L("Conquered an area"); break;
+				case CONQUESTPOINTS: displayName=CMLib.lang().L("Conquest points"); break;
+				case AREAVISIT: displayName=CMLib.lang().L("Visit an Area/Plane"); break;
+				case INSTANCEEXPIRE: displayName=CMLib.lang().L("An area instance expires"); break;
+				case SHIPSSUNK: displayName=CMLib.lang().L("Ships sunk"); break;
+				case CMDUSE: displayName=CMLib.lang().L("Using Commands"); break;
+				case GROUPKILLS: displayName=CMLib.lang().L("Number of Group Kills"); break;
+				case ENTITLED: displayName=CMLib.lang().L("Number of titles"); break;
+				case SCRIPTED: displayName=CMLib.lang().L("Special Scripted"); break;
+				case LEVELUP: displayName=CMLib.lang().L("Gaining a level"); break;
+				case CLASSLEVELUP: displayName=CMLib.lang().L("Gaining a Class levels"); break;
+				case LEVELDOWN: displayName=CMLib.lang().L("Losing a level"); break;
+				case CLASSLEVELDOWN: displayName=CMLib.lang().L("Losing a Class levels"); break;
+				}
+			}
+			return displayName;
 		}
 
 		/**
@@ -219,10 +276,10 @@ public interface AchievementLibrary extends CMLibrary
 		 * Creates a new tracker object with the given progress count as
 		 * the default/starting value.
 		 * @see Achievement#getTargetCount()
-		 * @param oldCount the initial value for progress, if applicable
+		 * @param oldVal the initial value for progress, if applicable
 		 * @return a new tracker object with the given progress count
 		 */
-		public Tracker getTracker(int oldCount);
+		public Tracker getTracker(String oldVal);
 
 		/**
 		 * Parses the parameters defined by the event type of this achievement
@@ -321,7 +378,9 @@ public interface AchievementLibrary extends CMLibrary
 		NOPURGE,
 		CLANXP,
 		CLANCURRENCY,
-		TATTOO
+		TATTOO,
+		ITEM,
+		MOB
 		;
 	}
 
@@ -489,6 +548,34 @@ public interface AchievementLibrary extends CMLibrary
 		 * @return the tattoo to grant to the player or account
 		 */
 		public String getTattoo();
+
+		/**
+		 * Returns whether the tattoo award should be applied
+		 * to an account, default false.
+		 * @return true for an account tattoo
+		 */
+		public boolean isForAccount();
+	}
+
+	/**
+	 * The CatalogAward interface provides pre-parsed award information for those who
+	 * complete the achievement and have earned a mob or item from the catalog.
+	 * @author Bo Zimmerman
+	 *
+	 */
+	public interface CatalogAward extends AmountAward
+	{
+		/**
+		 * The item or mob granted.
+		 * @return the item or mob granted.
+		 */
+		public PhysicalAgent getItem();
+
+		/**
+		 * The name of the item or mob to grant.
+		 * @return the name of the item or mob to grant.
+		 */
+		public String getItemName();
 	}
 
 	/**
@@ -537,6 +624,15 @@ public interface AchievementLibrary extends CMLibrary
 		 * @return the score for this achievement and this mob
 		 */
 		public int getCount(Tattooable tracked);
+
+		/**
+		 * Returns the parms to store for the given mob.  If the
+		 * achievement of this tracker is Savable, then the mob may be
+		 * null, since the count would then be internally stored.
+		 * @param tracked the mob to get a parms for -- required ONLY for unsavable
+		 * @return the parms for this achievement and this mob
+		 */
+		public String getCountParms(Tattooable tracked);
 
 		/**
 		 * Returns a copy of this tracker, unattached to the
@@ -651,6 +747,17 @@ public interface AchievementLibrary extends CMLibrary
 	public void bumpAchievement(final MOB mob, final Achievement A, final int bumpNum, final Object... parms);
 
 	/**
+	 * Forces the given achievement to be granted to the given mob, along with
+	 * all the awards.  If the achievement is account based, their account gets
+	 * the achievement. If the achievement is clan based, all their clans get it.
+	 *
+	 * @param mob the mob to grant the achievement to
+	 * @param A the achievement to grant
+	 * @return true if it was granted, false if not (already had it, didn't apply)
+	 */
+	public boolean grantAchievement(final MOB mob, final Achievement A);
+
+	/**
 	 * When an event occurs that might possible cause a player to have one of their achievements bumped,
 	 * this method is called with event specific parameters which might possibly cause the achievement
 	 * to be bumped in the tracker, which might cause it to be completed as well.  This method does
@@ -670,6 +777,16 @@ public interface AchievementLibrary extends CMLibrary
 	 * @return all the comment/help entries from the achievement definition file
 	 */
 	public Map<String,Map<String,String>> getAchievementsHelpMap();
+
+	/**
+	 * Parses the given string as per an achievements.ini 'rewards'
+	 * definition and grants the given mob the given awards.
+	 *
+	 * @param mob the mob to give awards to
+	 * @param rewardStr the rewards definition
+	 * @return the message describing the awards given
+	 */
+	public String giveAwards(final MOB mob, final String rewardStr);
 
 	/**
 	 * Given the comments/help entried from the achievement definition file, and an event,

@@ -24,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -94,6 +94,14 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 	protected static final int	RCP_SPELL		= 8;
 
 	protected DoorKey key = null;
+	protected boolean fireRequired = true;
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return fireRequired;
+	}
+
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
@@ -101,7 +109,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 		if((affected instanceof MOB)&&(tickID==Tickable.TICKID_MOB))
 		{
 			final MOB mob=(MOB)affected;
-			if(fireRequired)
+			if(isFireRequired())
 			{
 				if((buildingI==null)
 				||((getRequiredFire(mob,0)==null)
@@ -164,6 +172,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 			case FURNITURE_SLEEP:
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 				return true;
 			default:
 				return false;
@@ -380,7 +389,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 		}
 		if(foundRecipe==null)
 		{
-			commonTelL(mob,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,triggerStrings[0].toLowerCase());
+			commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,triggerStrings[0].toLowerCase());
 			return false;
 		}
 
@@ -473,7 +482,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 		final Item buildingI=this.buildingI;
 		if(buildingI==null)
 		{
-			commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+			commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 			return false;
 		}
 		duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);
@@ -500,7 +509,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 
 		if((buildingI instanceof Armor)&&(!(buildingI instanceof FalseLimb)))
 		{
-			((Armor)buildingI).basePhyStats().setArmor(0);
+			buildingI.basePhyStats().setArmor(0);
 			setWearLocation(buildingI,misctype,0);
 		}
 		if((misctype.indexOf("STATUE")>=0)
@@ -522,6 +531,32 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 				((Rideable)buildingI).setRiderCapacity(capacity);
 		}
 		else
+		if((buildingI instanceof FuelConsumer)
+		&&(buildingI instanceof Container)
+		&&(buildingI instanceof Light))
+		{
+			((Light)buildingI).setDuration(capacity);
+			((Container)buildingI).setCapacity(capacity+woodRequired);
+			if(misctype.indexOf("LOCK")>=0)
+			{
+				((Container)buildingI).setDoorsNLocks(true,false,true,true,false,true);
+				((Container)buildingI).setKeyName(Double.toString(Math.random()));
+				key=(DoorKey)CMClass.getItem("GenKey");
+				key.setKey(((Container)buildingI).keyName());
+				key.setName(L("a key"));
+				key.setDisplayText(L("a small key sits here"));
+				key.setDescription(L("looks like a key to @x1",buildingI.name()));
+				key.recoverPhyStats();
+				setBrand(mob, key);
+				key.text();
+			}
+			else
+			if(misctype.indexOf("LID")>=0)
+				((Container)buildingI).setDoorsNLocks(true,false,true,false,false,false);
+			if(!(buildingI instanceof Armor))
+				((Container)buildingI).setContainTypes(getContainerType(misctype));
+		}
+		else
 		if(buildingI instanceof Light)
 		{
 			((Light)buildingI).setDuration(capacity);
@@ -531,7 +566,7 @@ public class Blacksmithing extends EnhancedCraftingSkill implements ItemCraftor
 				((Light)buildingI).setDuration((capacity > 200) ? capacity : 200);
 				if((buildingI.fitsOn(Wearable.WORN_MOUTH))
 				||(((Container)buildingI).containTypes()==Container.CONTAIN_SMOKEABLES))
-					((Container)buildingI).setCapacity(((Container)buildingI).basePhyStats().weight()+1);
+					((Container)buildingI).setCapacity(buildingI.basePhyStats().weight()+1);
 				else
 					((Container)buildingI).setCapacity(0);
 			}

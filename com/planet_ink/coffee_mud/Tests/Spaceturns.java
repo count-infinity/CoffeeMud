@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -71,10 +71,10 @@ public class Spaceturns extends StdTest
 		{
 			final double[][] test = tests[t];
 			final double speed = test[0][0];
-			final double[] startDir = test[1];
-			final double[] accelDir = test[2];
-			final long[] startCoords = new long[] {0,0,0};
-			o.setCoords(Arrays.copyOf(startCoords, 3));
+			final Dir3D startDir = new Dir3D(test[1]);
+			final Dir3D accelDir = new Dir3D(test[2]);
+			final Coord3D startCoords = new Coord3D();
+			o.setCoords(startCoords.copyOf());
 			o.setDirection(startDir);
 			o.setSpeed(speed);
 			o.setFacing(accelDir);
@@ -99,7 +99,7 @@ public class Spaceturns extends StdTest
 			}
 			/*
 			else
-				mob.tell("Info: Space turn test "+t+", test result: "+i);
+				mob.tell(L("Info: Space turn test @x1, test result: @x2",t,i));
 			*/
 		}
 		return null;

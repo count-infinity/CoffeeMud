@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -92,7 +92,7 @@ public class Chant_AnimalCompanion extends Chant
 		MOB target=getTarget(mob,commands,givenTarget);
 		if(target==null)
 			return false;
-		if(!CMLib.flags().isAnimalIntelligence(target))
+		if(!CMLib.flags().isAnAnimal(target))
 		{
 			mob.tell(L("This chant only works on animals."));
 			return false;
@@ -111,13 +111,13 @@ public class Chant_AnimalCompanion extends Chant
 
 		if(target.isInCombat())
 		{
-			failureTell(mob,target,auto,L("Not while <S-NAME> <S-IS-ARE> fighting!"));
+			failureTell(mob,target,auto,L("Not while <S-NAME> <S-IS-ARE> fighting!"), commands);
 			return false;
 		}
 
 		if(CMLib.flags().isSleeping(target) || (!CMLib.flags().canBeHeardSpeakingBy(mob,target)) || (!target.isMonster()))
 		{
-			failureTell(mob,target,auto,L("<S-NAME> cannot make the oath with you right now!"));
+			failureTell(mob,target,auto,L("<S-NAME> cannot make the oath with you right now!"), commands);
 			return false;
 		}
 
@@ -126,7 +126,7 @@ public class Chant_AnimalCompanion extends Chant
 		{
 			final MOB M=mob.fetchFollower(f);
 			if((M!=mob)
-			&&(CMLib.flags().isAnimalIntelligence(M))
+			&&(CMLib.flags().isAnAnimal(M))
 			&&(M.fetchEffect("Loyalty")!=null))
 				numLoyal++;
 		}
@@ -170,7 +170,8 @@ public class Chant_AnimalCompanion extends Chant
 						oldR.delInhabitant(target);
 						target.setLocation(null);
 						A.unInvoke();
-						oldR.addInhabitant(target);
+						if(!oldR.isInhabitant(target))
+							oldR.addInhabitant(target);
 						target.setLocation(oldR);
 						mob.makePeace(true);
 						target.makePeace(true);
@@ -221,6 +222,12 @@ public class Chant_AnimalCompanion extends Chant
 					target.basePhyStats().setRejuv(PhyStats.NO_REJUV);
 					target.phyStats().setRejuv(PhyStats.NO_REJUV);
 					target.text();
+					if(oldTarget.location()!=null)
+					{
+						while(oldTarget.location().isInhabitant(oldTarget))
+							oldTarget.location().delInhabitant(oldTarget);
+					}
+					oldTarget.setLocation(null);
 					oldTarget.killMeDead(false);
 					target.bringToLife(mob.location(), false);
 				}

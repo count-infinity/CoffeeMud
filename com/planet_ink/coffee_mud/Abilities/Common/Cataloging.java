@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -112,7 +112,7 @@ public class Cataloging extends CommonSkill
 					{
 						buf.append(L("Container: @x1\n\r",item.ultimateContainer(null).name()));
 					}
-					buf.append(L("\n\r"));
+					buf.append(("\n\r"));
 					if(item.description().length()==0)
 						buf.append(L("You don't see anything special about @x1.  ",item.name()));
 					else
@@ -339,7 +339,7 @@ public class Cataloging extends CommonSkill
 				catalogI=this.findCatalogBook(mob, physP);
 				if(catalogI==null)
 				{
-					commonTelL(mob,"You need to specify a proper catalog for '@x1'.",physP.name(mob));
+					commonFaiL(mob,commands,"You need to specify a proper catalog for '@x1'.",physP.name(mob));
 					return false;
 				}
 			}
@@ -367,24 +367,24 @@ public class Cataloging extends CommonSkill
 		}
 		if(physP==null)
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",itemName);
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",itemName);
 			return false;
 		}
 		if(!(physP instanceof Item))
 		{
-			commonTelL(mob,"You can't catalog @x1",physP.name());
+			commonFaiL(mob,commands,"You can't catalog @x1",physP.name());
 			return false;
 		}
 		if(catalogI==null)
 		{
-			commonTelL(mob,"You don't seem to have a proper catalog.");
+			commonFaiL(mob,commands,"You don't seem to have a proper catalog.");
 			return false;
 		}
 
 		final Ability writeA=mob.fetchAbility("Skill_Write");
 		if(writeA==null)
 		{
-			commonTelL(mob,"You must know how to write to entitle.");
+			commonFaiL(mob,commands,"You must know how to write to entitle.");
 			return false;
 		}
 

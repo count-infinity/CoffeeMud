@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -94,6 +94,17 @@ public class Spell_DisguiseSelf extends Spell
 		newName=CMParms.getParmStr(text,"NAME","");
 		className=CMParms.getParmStr(text,"CLASS","");
 		genderName=CMParms.getParmStr(text,"GENDER","");
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"(RACE=(\")[STRING(prompt=Race Name/colh=Race)...](\"))/"
+				+"(NAME=(\")[STRING(prompt=Name/colh=Name)...](\"))/"
+				+"(CLASS=(\")[STRING(prompt=Class Name/colh=Class)...](\"))/"
+				+"(GENDER=(\")[STRING(prompt=Gender Name/colh=Gender)...](\"))"
+				+")...)";
 	}
 
 	@Override
@@ -196,7 +207,8 @@ public class Spell_DisguiseSelf extends Spell
 
 		if(success)
 		{
-			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),L(auto?"<T-NAME> gain(s) a disguise!":"^S<S-NAME> casts a spell on <T-NAMESELF>, causing <T-HIS-HER> appearance to change.^?"));
+			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),
+					L(auto?"<T-NAME> gain(s) a disguise!":"^S<S-NAME> casts a spell on <T-NAMESELF>, causing <T-HIS-HER> appearance to change.^?"));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);

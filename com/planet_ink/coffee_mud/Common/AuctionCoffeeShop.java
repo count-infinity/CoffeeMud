@@ -25,7 +25,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2007-2024 Bo Zimmerman
+   Copyright 2007-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -180,7 +180,7 @@ public class AuctionCoffeeShop implements CoffeeShop
 	@Override
 	public Environmental addStoreInventory(final Environmental thisThang,
 										   final int number,
-										   final int price)
+										   final int priceCode)
 	{
 		if(shopKeeper() instanceof Auctioneer)
 			auctionShop=((Auctioneer)shopKeeper()).auctionHouse();
@@ -211,13 +211,19 @@ public class AuctionCoffeeShop implements CoffeeShop
 	}
 
 	@Override
-	public int stockPrice(final Environmental likeThis)
+	public int stockPriceCode(final Environmental likeThis)
 	{
 		return -1;
 	}
 
 	@Override
-	public int numberInStock(final Environmental likeThis)
+	public ShelfProduct getShelfStock(final MOB forMob, final Environmental likeThis)
+	{
+		return null;
+	}
+
+	@Override
+	public int numberInStock(MOB buyerM, final Environmental likeThis)
 	{
 		return 1;
 	}
@@ -245,6 +251,12 @@ public class AuctionCoffeeShop implements CoffeeShop
 		if(item==null)
 			item=CMLib.english().fetchEnvironmental(auctionItems,name,false);
 		return item;
+	}
+
+	@Override
+	public List<Environmental> createListInventory(final MOB buyer, final Room shopHomeRoom)
+	{
+		return new XArrayList<Environmental>(this.getStoreInventory());
 	}
 
 	@Override
@@ -288,6 +300,38 @@ public class AuctionCoffeeShop implements CoffeeShop
 
 	@Override
 	public void deleteShelfProduct(final ShelfProduct P)
+	{
+	}
+
+	@Override
+	public boolean hasShopProvider(final String ID)
+	{
+		return false;
+	}
+
+	@Override
+	public void addShopProvider(final ShopProvider provider)
+	{
+	}
+
+	@Override
+	public void delShopProvider(final ShopProvider provider)
+	{
+	}
+
+	@Override
+	public boolean hasShelfAdjuster(String ID)
+	{
+		return false;
+	}
+
+	@Override
+	public void addShelfAdjuster(ShelfAdjuster adjuster)
+	{
+	}
+
+	@Override
+	public void delShelfAdjuster(ShelfAdjuster adjuster)
 	{
 	}
 }

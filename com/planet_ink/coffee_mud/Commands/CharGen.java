@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,8 +59,8 @@ public class CharGen extends StdCommand
 			if(wornCode==Wearable.WORN_WIELD)
 			{
 				final Weapon W=CMClass.getWeapon("GenWeapon");
-				W.setName("a sword");
-				W.setDisplayText("a sword sits here");
+				W.setName(L("a sword"));
+				W.setDisplayText(L("a sword sits here"));
 				W.setWeaponClassification(Weapon.CLASS_SWORD);
 				W.setWeaponDamageType(Weapon.TYPE_SLASHING);
 				W.setMaterial(RawMaterial.RESOURCE_STEEL);
@@ -77,27 +77,27 @@ public class CharGen extends StdCommand
 				case CharClass.WEAPONS_NEUTRALCLERIC:
 					break;
 				case CharClass.WEAPONS_DAGGERONLY:
-					W.setName("a dagger");
-					W.setDisplayText("a dagger sits here");
+					W.setName(L("a dagger"));
+					W.setDisplayText(L("a dagger sits here"));
 					W.setWeaponClassification(Weapon.CLASS_DAGGER);
 					W.setWeaponDamageType(Weapon.TYPE_PIERCING);
 					break;
 				case CharClass.WEAPONS_NATURAL:
-					W.setName("a wooden sword");
-					W.setDisplayText("a wooden sword sits here");
+					W.setName(L("a wooden sword"));
+					W.setDisplayText(L("a wooden sword sits here"));
 					W.setMaterial(RawMaterial.RESOURCE_OAK);
 					break;
 				case CharClass.WEAPONS_ROCKY:
-					W.setName("a stone sword");
-					W.setDisplayText("a stone sword sits here");
+					W.setName(L("a stone sword"));
+					W.setDisplayText(L("a stone sword sits here"));
 					W.setMaterial(RawMaterial.RESOURCE_STONE);
 					break;
 				case CharClass.WEAPONS_GOODCLERIC:
 					CMLib.factions().setAlignment(M,Faction.Align.GOOD);
 				//$FALL-THROUGH$
 				case CharClass.WEAPONS_MAGELIKE:
-					W.setName("a staff");
-					W.setDisplayText("a staff sits here");
+					W.setName(L("a staff"));
+					W.setDisplayText(L("a staff sits here"));
 					W.setMaterial(RawMaterial.RESOURCE_OAK);
 					W.setWeaponClassification(Weapon.CLASS_STAFF);
 					W.setWeaponDamageType(Weapon.TYPE_BASHING);
@@ -105,16 +105,16 @@ public class CharGen extends StdCommand
 				case CharClass.WEAPONS_ALLCLERIC:
 					if(CMLib.flags().isGood(M))
 					{
-						W.setName("a staff");
-						W.setDisplayText("a staff sits here");
+						W.setName(L("a staff"));
+						W.setDisplayText(L("a staff sits here"));
 						W.setMaterial(RawMaterial.RESOURCE_OAK);
 						W.setWeaponClassification(Weapon.CLASS_STAFF);
 						W.setWeaponDamageType(Weapon.TYPE_BASHING);
 					}
 					break;
 				case CharClass.WEAPONS_FLAILONLY:
-					W.setName("a flail");
-					W.setDisplayText("a flail sits here");
+					W.setName(L("a flail"));
+					W.setDisplayText(L("a flail sits here"));
 					W.setWeaponClassification(Weapon.CLASS_FLAILED);
 					W.setWeaponDamageType(Weapon.TYPE_BASHING);
 					break;
@@ -152,7 +152,7 @@ public class CharGen extends StdCommand
 				}
 				final String adj=RawMaterial.CODES.NAME(A.material()).toLowerCase();
 				A.setName(CMLib.english().startWithAorAn(adj)+" "+Wearable.CODES.USUAL(wornCode).toLowerCase());
-				A.setDisplayText(A.name()+" sits here");
+				A.setDisplayText(L("@x1 sits here",A.name()));
 				A.basePhyStats().setLevel(level);
 				A.basePhyStats().setWeight(8);
 				A.recoverPhyStats();
@@ -1057,7 +1057,7 @@ public class CharGen extends StdCommand
 			aborted[0]=true;
 			return;
 		}
-		mob.tell(L(""));
+		mob.tell("");
 		if(fileExp!=null)
 		{
 			final CMFile file=new CMFile(fileExp,mob);
@@ -1226,7 +1226,7 @@ public class CharGen extends StdCommand
 		case 6:
 			if(!CMParms.contains(RawMaterial.CODES.NAMES(), val.toUpperCase().trim()))
 			{
-				mob.tell(L("Illegal material/resource type '@x1', values are: "+CMParms.toListString(RawMaterial.CODES.NAMES()),val));
+				mob.tell(L("Illegal material/resource type '@x1', values are: @x2",val,CMParms.toListString(RawMaterial.CODES.NAMES())));
 				return false;
 			}
 			break;
@@ -1236,18 +1236,27 @@ public class CharGen extends StdCommand
 
 	protected void weaponRun(final MOB mob, final List<String> commands)
 	{
-		final String[] fields=new String[]{"class","type","level","hands","reach","weight","material"};
+		final String[] fields=new String[]
+		{
+				L("class"),
+				L("type"),
+				L("level"),
+				L("hands"),
+				L("reach"),
+				L("weight"),
+				L("material")
+		};
 		final String[] defaults=new String[]{"BLUNT","BASHING","1","1","0","6","IRON"};
-		final StringBuilder str=new StringBuilder("\n\rInputs:\n\r");
-		str.append("\n\r");
+		final StringBuilder listOfFieldsStr=new StringBuilder("\n\rInputs:\n\r");
+		listOfFieldsStr.append("\n\r");
 		for(int x=0;x<fields.length;x++)
-			str.append("\"").append(fields[x]).append("=").append(defaults[x]).append("\"\n\r");
-		str.append("\n\r")
-		   .append("Put numbers BEFORE field name to add more items like the base item.\n\r")
+			listOfFieldsStr.append("\"").append(fields[x]).append("=").append(defaults[x]).append("\"\n\r");
+		listOfFieldsStr.append("\n\r")
+		   .append(L("Put numbers BEFORE field name to add more items like the base item.\n\r"))
 		   .append("\n\r");
 		if(commands.size()==0)
 		{
-			mob.tell(L(str.toString()));
+			mob.tell(listOfFieldsStr.toString());
 			return;
 		}
 		final List<Map<String,String>> map=new ArrayList<Map<String,String>>();

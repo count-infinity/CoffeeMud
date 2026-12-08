@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -176,7 +176,10 @@ public class Fighter_Stance extends FighterSkill
 			if(lastVictimM != mob.getVictim())
 			{
 				lastVictimM=mob.getVictim();
-				lastVictimStancerA=(Fighter_Stance)lastVictimM.fetchEffect(ID());
+				if(lastVictimM != null)
+					lastVictimStancerA=(Fighter_Stance)lastVictimM.fetchEffect(ID());
+				else
+					lastVictimStancerA=null;
 				mob.recoverPhyStats();
 				mob.recoverMaxState();
 			}
@@ -194,6 +197,12 @@ public class Fighter_Stance extends FighterSkill
 				stance=newStance;
 		}
 		super.setMiscText(newMiscText);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([CHOICES(choices=None,Defensive,Offensive,Wild/prompt=Stance/colh=Stance)])";
 	}
 
 	@Override

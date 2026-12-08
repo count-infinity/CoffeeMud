@@ -31,7 +31,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CommonCommands.LookView;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -58,12 +58,12 @@ public class GenCaravan extends GenNavigableBoardable
 		super();
 		setName("a caravan [NEWNAME]");
 		setDisplayText("a caravan [NEWNAME] is here.");
-		this.verb_sail = "drive";
-		this.verb_sailing = "driving";
-		this.noun_word = "drive";
-		this.anchor_name= "brake";
-		this.anchor_verbed = "set";
-		this.head_offTheDeck = "^HOff the side you see: ^N";
+		this.verb_sail = L("drive");
+		this.verb_sailing = L("driving");
+		this.noun_word = L("drive");
+		this.anchor_name= L("brake");
+		this.anchor_verbed = L("set");
+		this.head_offTheDeck = L("^HOff the side you see: ^N");
 		this.setRideBasis(Basis.WAGON);
 		super.setRiderCapacity(0);
 		setMaterial(RawMaterial.RESOURCE_OAK);
@@ -96,11 +96,10 @@ public class GenCaravan extends GenNavigableBoardable
 	private final static Map<String, NavigatingCommand> navCommandWords = new Hashtable<String, NavigatingCommand>();
 
 	@Override
-	protected NavigatingCommand findNavCommand(final String word, final String secondWord)
+	protected Pair<NavigatingCommand, Integer> findNavCommand(final String word, final String secondWord)
 	{
 		if(word == null)
 			return null;
-		NavigatingCommand cmd=null;
 		if(navCommandWords.size()==0)
 		{
 			for(final NavigatingCommand N : NavigatingCommand.values())
@@ -109,6 +108,10 @@ public class GenCaravan extends GenNavigableBoardable
 				{
 				case NAVIGATE:
 					navCommandWords.put("DRIVE", N);
+					break;
+				case RISE:
+					break;
+				case DIVE:
 					break;
 				case RAISE_ANCHOR:
 					navCommandWords.put("RELEASE_BRAKE", N);
@@ -126,34 +129,11 @@ public class GenCaravan extends GenNavigableBoardable
 			}
 		}
 
-		if((secondWord!=null)&&(secondWord.length()>0))
-			cmd = navCommandWords.get((word+"_"+secondWord).toUpperCase().trim());
-		if(cmd == null)
-			cmd = navCommandWords.get(word.toUpperCase().trim());
-		return cmd;
-	}
-
-	protected boolean isDrivableRoom(final Room R)
-	{
-		if(R==null)
-			return false;
-		switch(R.domainType())
-		{
-		case Room.DOMAIN_OUTDOORS_SEAPORT:
-		case Room.DOMAIN_OUTDOORS_SPACEPORT:
-		case Room.DOMAIN_INDOORS_CAVE_SEAPORT:
-		case Room.DOMAIN_INDOORS_SEAPORT:
-		case Room.DOMAIN_OUTDOORS_CITY:
-		case Room.DOMAIN_OUTDOORS_PLAINS:
-			return true;
-		case Room.DOMAIN_INDOORS_CAVE:
-			return R.basePhyStats().weight()>3;
-		case Room.DOMAIN_INDOORS_STONE: // underground city street
-			return R.basePhyStats().weight()<=2
-				&& R.basePhyStats().weight()>0
-				&& R.basePhyStats().height()>=5;
-		}
-		return false;
+		if((secondWord!=null)&&(secondWord.length()>0)&&(navCommandWords.containsKey((word+"_"+secondWord).toUpperCase().trim())))
+			return new Pair<NavigatingCommand, Integer>(navCommandWords.get((word+"_"+secondWord).toUpperCase().trim()),Integer.valueOf(2));
+		if (navCommandWords.containsKey(word.toUpperCase().trim()))
+			return new Pair<NavigatingCommand, Integer>(navCommandWords.get(word.toUpperCase().trim()), Integer.valueOf(1));
+		return null;
 	}
 
 	@Override
@@ -161,7 +141,7 @@ public class GenCaravan extends GenNavigableBoardable
 	{
 		if(R!=null)
 		{
-			if(isDrivableRoom(R))
+			if(CMLib.flags().isDrivableRoom(R))
 				return R;
 			TrackingLibrary.TrackingFlags flags;
 			flags = CMLib.tracking().newFlags()
@@ -173,7 +153,7 @@ public class GenCaravan extends GenNavigableBoardable
 			final List<Room> rooms=CMLib.tracking().getRadiantRooms(R, flags, 25);
 			for(final Room R2 : rooms)
 			{
-				if(isDrivableRoom(R2))
+				if(CMLib.flags().isDrivableRoom(R2))
 					return R2;
 			}
 		}
@@ -185,27 +165,26 @@ public class GenCaravan extends GenNavigableBoardable
 	{
 		if (riding() != null)
 		{
-			final StringBuilder sendBack = new StringBuilder(name(viewerMob));
-			sendBack.append(" ");
-			sendBack.append(L(CMLib.flags().getPresentDispositionVerb(this, CMFlagLibrary.ComingOrGoing.IS) + " here"));
-			if (riding() != null)
+			final String rideState = riding().stateString(this);
+			final String whoRiding;
+			if (riding() == viewerMob)
+				whoRiding = L("YOU");
+			else
+			if (!CMLib.flags().canBeSeenBy(riding(), viewerMob))
 			{
-				sendBack.append(" " + riding().stateString(this) + " ");
-				if (riding() == viewerMob)
-					sendBack.append(L("YOU"));
+				if (riding() instanceof Item)
+					whoRiding = L("something");
 				else
-				if (!CMLib.flags().canBeSeenBy(riding(), viewerMob))
-				{
-					if (riding() instanceof Item)
-						sendBack.append(L("something"));
-					else
-						sendBack.append(L("someone"));
-				}
-				else
-					sendBack.append(riding().name());
-				sendBack.append(".");
-				return sendBack.toString();
+					whoRiding = L("someone");
 			}
+			else
+				whoRiding = riding().name();
+			return L("@x1 @x2 here @x3 @x4.",
+					name(viewerMob),
+					CMLib.flags().getPresentDispositionVerb(this, CMFlagLibrary.ComingOrGoing.IS),
+					rideState,
+					whoRiding
+					);
 		}
 		return super.displayText(viewerMob);
 	}
@@ -224,7 +203,7 @@ public class GenCaravan extends GenNavigableBoardable
 		for(final Enumeration<Room> r=A.getProperMap();r.hasMoreElements();)
 		{
 			final Room R=r.nextElement();
-			if((R!=null)&& (isDrivableRoom(R)) &&(CMLib.map().getExtendedRoomID(R).length()>0))
+			if((R!=null)&& (CMLib.flags().isDrivableRoom(R)) &&(CMLib.map().getExtendedRoomID(R).length()>0))
 				return R;
 		}
 		return null;
@@ -242,7 +221,7 @@ public class GenCaravan extends GenNavigableBoardable
 		final Room R=CMLib.map().roomLocation(this);
 		if((R==null)
 		|| R.amDestroyed()
-		|| (!isDrivableRoom(R))
+		|| (!CMLib.flags().isDrivableRoom(R))
 		|| ((!CMLib.flags().isFalling(this)) && (getAnyExitDir(R)<0)))
 			return true;
 		return false;
@@ -277,9 +256,9 @@ public class GenCaravan extends GenNavigableBoardable
 	@Override
 	protected boolean preNavigateCheck(final Room thisRoom, final int direction, final Room destRoom)
 	{
-		if(!isDrivableRoom(destRoom))
+		if(!CMLib.flags().isDrivableRoom(destRoom))
 		{
-			announceToAllAboard(L("As there is no where to "+verb_sail+" @x1, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction)));
+			announceToAllAboard(L("As there is no where to @x2 @x1, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction),verb_sail));
 			courseDirections.clear();
 			return false;
 		}
@@ -301,13 +280,13 @@ public class GenCaravan extends GenNavigableBoardable
 		final long totalPullWeight = (rideLeader==null)?0:CMLib.utensils().getPullWeight(rideLeader);
 		if(totalPullWeight <= 0)
 		{
-			announceToAllAboard(L("You can't seem to "+verb_sail+" @x1 due to a lack of team to pull it, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction)));
+			announceToAllAboard(L("You can't seem to @x2 @x1 due to a lack of team to pull it, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction),verb_sail));
 			courseDirections.clear();
 			return false;
 		}
 		if(totalPullWeight < phyStats().weight())
 		{
-			announceToAllAboard(L("You can't seem to "+verb_sail+" @x1 due to weight, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction)));
+			announceToAllAboard(L("You can't seem to @x2 @x1 due to weight, <S-NAME> go(es) nowhere.",CMLib.directions().getInDirectionName(direction),verb_sail));
 			courseDirections.clear();
 			return false;
 		}
@@ -320,7 +299,7 @@ public class GenCaravan extends GenNavigableBoardable
 				if((leadM.location() != destRoom)
 				&&(!CMLib.tracking().walk(leadM, direction, false, false, false)))
 				{
-					announceToAllAboard(L("@x1 can't seem to "+verb_sail+" you @x2, <S-NAME> go(es) nowhere.",rideLeader.name(), CMLib.directions().getInDirectionName(direction)));
+					announceToAllAboard(L("@x1 can't seem to @x3 you @x2, <S-NAME> go(es) nowhere.",rideLeader.name(), CMLib.directions().getInDirectionName(direction),verb_sail));
 					courseDirections.clear();
 					return false;
 				}
@@ -330,7 +309,7 @@ public class GenCaravan extends GenNavigableBoardable
 					final Room R=CMLib.map().roomLocation(P);
 					if(R!=destRoom)
 					{
-						announceToAllAboard(L("@x1 can't seem to "+verb_sail+" you @x2, <S-NAME> go(es) nowhere.",P.name(), CMLib.directions().getInDirectionName(direction)));
+						announceToAllAboard(L("@x1 can't seem to @x3 you @x2, <S-NAME> go(es) nowhere.",P.name(), CMLib.directions().getInDirectionName(direction),verb_sail));
 						courseDirections.clear();
 						return false;
 					}

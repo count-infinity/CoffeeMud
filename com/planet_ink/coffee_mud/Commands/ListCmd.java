@@ -1,7 +1,9 @@
 package com.planet_ink.coffee_mud.Commands;
 import com.planet_ink.coffee_mud.core.interfaces.*;
-import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ShopPrice;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.SecFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.exceptions.MQLException;
@@ -21,16 +23,19 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Ability
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achievement;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.AmountAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Award;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.CatalogAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.CurrencyAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.ExpertiseAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.StatAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.TattooAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.TitleAward;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AutoAwardsLibrary.AutoProperties;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ExpertiseLibrary.ExpertiseDefinition;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.CommandJournalFlags;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerSortCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import com.planet_ink.coffee_mud.Tests.interfaces.CMTest;
@@ -39,12 +44,14 @@ import com.planet_ink.coffee_web.interfaces.HTTPRequest;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.PrintStream;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,31 +85,55 @@ public class ListCmd extends StdCommand
 	private static final char[] GOOD_WIKI_CHARS = "\"\"()()!".toCharArray();
 	private static final char[] UNDER_WIKI_CHARS = "______!".toCharArray();
 
-	private enum WikiFlag
+	private enum ListFmtFlag
 	{
 		NO,
 		WIKILIST,
-		WIKIHELP
+		WIKIHELP,
+		JSONLIST,
+		JSONHELP,
+		JSONHELPL,
+		JSONHELPL4000
 	}
 
-	private WikiFlag getWikiFlagRemoved(final List<String> commands)
+	private ListFmtFlag getListFmtFlagRemoved(final List<String> commands)
 	{
 		if(commands == null)
-			return WikiFlag.NO;
+			return ListFmtFlag.NO;
 		for(final String s : commands)
 		{
 			if(s.equalsIgnoreCase("wiki"))
 			{
 				commands.remove(s);
-				return WikiFlag.WIKILIST;
+				return ListFmtFlag.WIKILIST;
 			}
 			if(s.equalsIgnoreCase("wikihelp"))
 			{
 				commands.remove(s);
-				return WikiFlag.WIKIHELP;
+				return ListFmtFlag.WIKIHELP;
+			}
+			if(s.equalsIgnoreCase("json"))
+			{
+				commands.remove(s);
+				return ListFmtFlag.JSONLIST;
+			}
+			if(s.equalsIgnoreCase("jsonhelp"))
+			{
+				commands.remove(s);
+				return ListFmtFlag.JSONHELP;
+			}
+			if(s.equalsIgnoreCase("jsonhelpl"))
+			{
+				commands.remove(s);
+				return ListFmtFlag.JSONHELPL;
+			}
+			if(s.equalsIgnoreCase("jsonhelpl4000"))
+			{
+				commands.remove(s);
+				return ListFmtFlag.JSONHELPL4000;
 			}
 		}
-		return WikiFlag.NO;
+		return ListFmtFlag.NO;
 	}
 
 	private static class WorldFilter implements Filterer<Area>
@@ -110,10 +141,7 @@ public class ListCmd extends StdCommand
 		private final TimeClock to;
 		public WorldFilter(final Room R)
 		{
-			if((R!=null)&&(R.getArea()!=null))
-				to=R.getArea().getTimeObj();
-			else
-				to=CMLib.time().globalClock();
+			to = CMLib.time().homeClock(R);
 		}
 
 		@Override
@@ -179,7 +207,31 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public StringBuilder listAllQualifies(final Session viewerS, final List<String> cmds)
+	protected StringBuilder listHosts(final Session viewerS, final List<String> cmds)
+	{
+		final StringBuilder str=new StringBuilder("");
+		final int[] colWidths = new int[] {
+			CMLib.lister().fixColWidth(10.0,viewerS),
+			CMLib.lister().fixColWidth(10.0,viewerS),
+			CMLib.lister().fixColWidth(30.0,viewerS)
+		};
+		str.append("^H");
+		str.append(CMStrings.padRight(L("Host ID"), colWidths[0]));
+		str.append(CMStrings.padRight(L("Port"), colWidths[1]));
+		str.append(CMStrings.padRight(L("Name"), colWidths[1]));
+		str.append("^?\n\r^w");
+		for(final MudHost host : CMLib.hosts())
+		{
+			str.append(CMStrings.padRight(host.threadGroup().getName(), colWidths[0]));
+			str.append(CMStrings.padRight(host.getPort()+"", colWidths[1]));
+			final String name = CMProps.instance(host.threadGroup().getName().charAt(0)).getStr(Str.MUD_NAME);
+			str.append(CMStrings.padRight(name, colWidths[2]));
+			str.append("^?\n\r"); // this is brilliant, at is swaps colors!
+		}
+		return str;
+	}
+
+	protected StringBuilder listAllQualifies(final Session viewerS, final List<String> cmds)
 	{
 		final StringBuilder str=new StringBuilder("");
 		final Map<String,Map<String,AbilityMapper.AbilityMapping>> map=CMLib.ableMapper().getAllQualifiesMap(null);
@@ -228,12 +280,12 @@ public class ListCmd extends StdCommand
 		return str;
 	}
 
-	public StringBuilder roomDetails(final Session viewerS, final List<Room> these, final Room likeRoom, final String rest)
+	protected StringBuilder roomDetails(final Session viewerS, final List<Room> these, final Room likeRoom, final String rest)
 	{
 		return roomDetails(viewerS, new IteratorEnumeration<Room>(these.iterator()), likeRoom, rest);
 	}
 
-	public StringBuilder roomDetails(final Session viewerS, final Enumeration<Room> these, final Room likeRoom, final String rest)
+	protected StringBuilder roomDetails(final Session viewerS, final Enumeration<Room> these, final Room likeRoom, final String rest)
 	{
 		final StringBuilder lines=new StringBuilder("");
 		if(!these.hasMoreElements())
@@ -258,7 +310,7 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder roomExpires(final Session viewerS, final Enumeration<Room> these, final Room likeRoom)
+	protected StringBuilder roomExpires(final Session viewerS, final Enumeration<Room> these, final Room likeRoom)
 	{
 		final StringBuilder lines=new StringBuilder("The time is: "+CMLib.time().date2String(System.currentTimeMillis())+"\n\r\n\r");
 		if(!these.hasMoreElements())
@@ -285,7 +337,7 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder roomPropertyDetails(final Session viewerS, final Enumeration<Room> these, final String owner, final boolean taxes)
+	protected StringBuilder roomPropertyDetails(final Session viewerS, final Enumeration<Room> these, final String owner, final boolean taxes)
 	{
 		final StringBuilder lines=new StringBuilder("");
 		if(!these.hasMoreElements())
@@ -356,10 +408,11 @@ public class ListCmd extends StdCommand
 						uniqueID = uniqueID.substring(14);
 					if(uniqueID.startsWith("ROOM_PROPERTY_"))
 						uniqueID = uniqueID.substring(14);
+					final String owedStr = (owed==0.0)?"0":("-$"+owed);
 					lines.append(CMStrings.padRight(ownr, colWidths[0])+": "+
 								CMStrings.padRightPreserve("("+rooms+")",colWidths[1])+": "+
 								 "^N^<LSTROOMID^>"+CMStrings.padRight(uniqueID,colWidths[2])+"^</LSTROOMID^>"+": "+
-								 "^.^N"+CMStrings.limit("($"+totalValue+", -$"+owed+")",colWidths[3])+
+								 "^.^N"+CMStrings.limit("($"+totalValue+", "+owedStr+")",colWidths[3])+
 								 "\n\r");
 				}
 			}
@@ -385,7 +438,7 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder roomPropertyDetails(final Session viewerS, final Area A, String rest)
+	protected StringBuilder roomPropertyDetails(final Session viewerS, final Area A, String rest)
 	{
 		rest = rest.trim();
 		final int x = rest.lastIndexOf(' ');
@@ -423,7 +476,7 @@ public class ListCmd extends StdCommand
 		return roomPropertyDetails(viewerS, e, who, taxes);
 	}
 
-	public String cataMark(final Environmental E)
+	protected String cataMark(final Environmental E)
 	{
 		if(E==null)
 			return "";
@@ -432,7 +485,7 @@ public class ListCmd extends StdCommand
 		return "";
 	}
 
-	public boolean canShowTo(final MOB showTo, final MOB show)
+	protected boolean canShowTo(final MOB showTo, final MOB show)
 	{
 		if((show!=null)
 		&&(show.session()!=null)
@@ -444,7 +497,7 @@ public class ListCmd extends StdCommand
 		return false;
 	}
 
-	private String getShopPrice(final Room R, final MOB buyer, final ShopKeeper SK, final Environmental E)
+	protected String getShopPrice(final Room R, final MOB buyer, final ShopKeeper SK, final Environmental E)
 	{
 		MOB seller = null;
 		boolean destroySeller = false;
@@ -463,17 +516,17 @@ public class ListCmd extends StdCommand
 				seller=CMClass.getFactoryMOB("the shop", 1, R);
 				destroySeller=true;
 			}
-			final ShopPrice p = CMLib.coffeeShops().sellingPrice(seller, buyer, E, SK, SK.getShop(), false);
+			final Cost p = CMLib.coffeeShops().sellingPrice(seller, buyer, E, SK, SK.getShop(), false);
 			if(p!=null)
 			{
-				if(p.experiencePrice>0)
-					return p.experiencePrice+"xp";
+				if(p.type()==CostType.XP)
+					return p.priceI()+"xp";
 				else
-				if(p.questPointPrice>0)
-					return p.questPointPrice+"qp";
+				if(p.type()==CostType.QP)
+					return p.priceI()+"qp";
 				else
-				if(p.absoluteGoldPrice>0)
-					return CMLib.beanCounter().abbreviatedPrice(seller, p.absoluteGoldPrice);
+				if(p.priceD()>0)
+					return CMLib.beanCounter().abbreviatedPrice(seller, p.priceD());
 			}
 		}
 		finally
@@ -495,7 +548,7 @@ public class ListCmd extends StdCommand
 		if(I instanceof Container)
 		{
 			if(((Container)I).capacity()>=I.phyStats().weight())
-				xml.append("|Capacity="+(((Container)I).capacity() - ((Container)I).basePhyStats().weight()));
+				xml.append("|Capacity="+(((Container)I).capacity() - I.basePhyStats().weight()));
 			if(((Container)I).capacity()>=I.phyStats().weight())
 				xml.append("|Contains="+CMLib.commands().makeContainerTypes((Container)I));
 		}
@@ -556,7 +609,81 @@ public class ListCmd extends StdCommand
 		return xml.toString();
 	}
 
-	public String wikiFix(String s, final char[] newChars, final boolean noSpaces)
+	protected MiniJSON.JSONObject getSpecialItemTagsJSON(final Item I)
+	{
+		final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+		obj.put("Weight", Integer.valueOf(I.phyStats().weight()));
+		if((I instanceof RawMaterial)&&(((RawMaterial)I).getSubType().length()>0))
+			obj.put("Material", ((RawMaterial)I).getSubType().toLowerCase());
+		else
+			obj.put("Material", RawMaterial.CODES.NAME(I.material()).toLowerCase());
+		if(I instanceof Container)
+		{
+			if(((Container)I).capacity()>=I.phyStats().weight())
+				obj.put("Capacity", Integer.valueOf(((Container)I).capacity() - I.basePhyStats().weight()));
+			if(((Container)I).capacity()>=I.phyStats().weight())
+				obj.put("Contains", CMLib.commands().makeContainerTypes((Container)I));
+		}
+		if((I instanceof Drink)
+		&&(!CMath.bset(I.material(), RawMaterial.MATERIAL_LIQUID))
+		&&(!CMath.bset(I.material(), RawMaterial.MATERIAL_GAS)))
+		{
+			obj.put("LiquidRemaining", Integer.valueOf(((Drink)I).liquidRemaining()));
+			obj.put("Quench", Integer.valueOf(((Drink)I).thirstQuenched()));
+		}
+		if((I instanceof Food)
+		&&(((Food)I).nourishment()>0))
+		{
+			obj.put("Nourishment", Integer.valueOf(((Food)I).nourishment()));
+			obj.put("BiteSize", Integer.valueOf(((Food)I).bite()));
+		}
+		if(I instanceof Ammunition)
+			obj.put("AmmoType", ((Ammunition)I).ammunitionType());
+		if(I instanceof Weapon)
+		{
+			if((I.rawLogicalAnd())&&CMath.bset(I.rawProperLocationBitmap(),Wearable.WORN_WIELD|Wearable.WORN_HELD))
+				obj.put("WeaponHands", "TWO");
+			else
+				obj.put("WeaponHands", "ONE");
+			obj.put("WeaponClass", CMStrings.capitalizeAndLower(Weapon.CLASS_DESCS[((Weapon)I).weaponClassification()]));
+			obj.put("DamageType", CMStrings.capitalizeAndLower(Weapon.TYPE_DESCS[((Weapon)I).weaponDamageType()]));
+			if((I instanceof AmmunitionWeapon)
+			&&((AmmunitionWeapon)I).requiresAmmunition())
+				obj.put("AmmoType", ((AmmunitionWeapon)I).ammunitionType());
+		}
+		if(I instanceof Armor)
+		{
+			if(I.phyStats().height()>0)
+				obj.put("Size", Integer.valueOf(I.phyStats().height()));
+			if((I.rawProperLocationBitmap()!=Wearable.WORN_HELD)&&(I.rawProperLocationBitmap()!=(Wearable.WORN_HELD|Wearable.WORN_WIELD)))
+			{
+				final StringBuilder wornOn = new StringBuilder("");
+				final Wearable.CODES codes = Wearable.CODES.instance();
+				for(final long wornCode : codes.all())
+				{
+					if((wornCode != Wearable.IN_INVENTORY)
+					&&(CMath.bset(I.rawProperLocationBitmap(),wornCode)))
+					{
+						if(wornOn.length() > 0)
+							wornOn.append(",");
+						wornOn.append(codes.name(wornCode));
+					}
+				}
+				obj.put("WornOn", wornOn.toString());
+				final short layer=((Armor)I).getClothingLayer();
+				if(layer < 0)
+					obj.put("Layer", "BELOW");
+				else
+				if(layer > 0)
+					obj.put("Layer", "OVER");
+				else
+					obj.put("Layer", "");
+			}
+		}
+		return obj;
+	}
+
+	protected String wikiFix(String s, final char[] newChars, final boolean noSpaces)
 	{
 		if(s!=null)
 		{
@@ -569,9 +696,103 @@ public class ListCmd extends StdCommand
 		return s;
 	}
 
-	public String getAreaStuffLine(final Room R, final MOB mob, final Environmental E, final Environmental cE,
-								   final WikiFlag wiki, final int col1, final int roomNameCol, final Set<String> uniq,
-								   final ShopKeeper SK, final boolean shopOnly)
+	private String toWikiTemplate(final String templateName, final MiniJSON.JSONObject fields, final String... wikiFix)
+	{
+		final StringBuilder sb = new StringBuilder("{{").append(templateName);
+		int star = CMParms.indexOfStartsWith(wikiFix, "*");
+		for(final java.util.Map.Entry<String,Object> e : fields.entrySet())
+		{
+			sb.append("|").append(e.getKey()).append("=");
+			Object val = e.getValue();
+			if(val == null)
+				continue;
+			val = val.toString();
+			if(wikiFix == null)
+				sb.append(val);
+			else
+			{
+				int x = star >= 0 ? star : CMParms.indexOfStartsWith(wikiFix, e.getKey());
+				if(x<0)
+					sb.append(val);
+				else
+				{
+					int len = star >= 0 ? 1 : e.getKey().length();
+					String args = wikiFix[x].substring(len);
+					char[] set = GOOD_WIKI_CHARS;
+					if(args.startsWith("U"))
+						set = UNDER_WIKI_CHARS;
+					boolean nospace=args.endsWith("T");
+					sb.append(wikiFix((String)val, set, nospace));
+				}
+				
+			}
+		}
+		sb.append("}}");
+		return sb.toString();
+	}
+
+	private String buildJSONArray(final List<MiniJSON.JSONObject> items)
+	{
+		final StringBuilder sb = new StringBuilder("[");
+		for(int i = 0; i < items.size(); i++)
+		{
+			if(i > 0)
+				sb.append(",");
+			sb.append(items.get(i).toString());
+		}
+		sb.append("]");
+		return sb.toString();
+	}
+
+	private String buildJSONLines(final List<MiniJSON.JSONObject> items)
+	{
+		final StringBuilder sb = new StringBuilder();
+		for(final MiniJSON.JSONObject item : items)
+			sb.append(item.toString()).append("\n");
+		return sb.toString();
+	}
+
+	private MiniJSON.JSONObject truncateLongestField(final MiniJSON.JSONObject obj, final int maxBytes)
+	{
+		String longestKey = null;
+		for(final java.util.Map.Entry<String,Object> e : obj.entrySet())
+		{
+			final Object val = e.getValue();
+			if(val == null)
+				continue;
+			final int len = MiniJSON.toJSONString(val.toString()).length();
+			if(len > maxBytes-3)
+				longestKey = e.getKey();
+		}
+		if(longestKey != null)
+		{
+			String rawStr = obj.get(longestKey).toString();
+			while(MiniJSON.toJSONString(rawStr).length() > maxBytes-3)
+			{
+				if(rawStr.length()>maxBytes-3)
+					rawStr = rawStr.substring(0,maxBytes-3);
+				else
+					rawStr = rawStr.substring(0, (int)Math.round(rawStr.length() * 0.9));
+			}
+			final MiniJSON.JSONObject copy = new MiniJSON.JSONObject();
+			copy.putAll(obj);
+			copy.put(longestKey, rawStr + "...");
+			return copy;
+		}
+		return obj;
+	}
+
+	private String buildJSONLines(final List<MiniJSON.JSONObject> items, final int maxFieldBytes)
+	{
+		final StringBuilder sb = new StringBuilder();
+		for(MiniJSON.JSONObject item : items)
+			sb.append(truncateLongestField(item, maxFieldBytes).toString()).append("\n");
+		return sb.toString();
+	}
+
+	protected String getAreaStuffLine(final Room R, final MOB mob, final Environmental E, final Environmental cE,
+									  final ListFmtFlag wiki, final int col1, final int roomNameCol, final Set<String> uniq,
+									  final ShopKeeper SK, final boolean shopOnly)
 	{
 		final StringBuilder line = new StringBuilder("");
 		if(uniq != null)
@@ -585,7 +806,7 @@ public class ListCmd extends StdCommand
 				return "";
 			uniq.add(chkName);
 		}
-		if(wiki == WikiFlag.WIKILIST)
+		if(wiki == ListFmtFlag.WIKILIST)
 		{
 			final String anam=((R!=null)&&(R.getArea() != null))?R.getArea().name():"";
 			line.append("*[["+wikiFix(E.name(),UNDER_WIKI_CHARS,true));
@@ -595,21 +816,39 @@ public class ListCmd extends StdCommand
 			return line.toString();
 		}
 		else
-		if(wiki == WikiFlag.WIKIHELP)
+		if(wiki == ListFmtFlag.JSONLIST)
 		{
-			line.append("==="+CMStrings.removeColors(E.name())+"===\n\r");
-			line.append("{{"+E.ID()+"Template");
-			line.append("|Name="+wikiFix(E.name(),GOOD_WIKI_CHARS,false));
-			line.append("|Display="+wikiFix(E.displayText(),GOOD_WIKI_CHARS,false));
-			line.append("|Description="+wikiFix(E.description(),GOOD_WIKI_CHARS,false));
+			final String anam=((R!=null)&&(R.getArea() != null))?R.getArea().name():"";
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			obj.put("Name", E.name().replace(' ','_'));
+			obj.put("Context", anam);
+			obj.put("Display", E.name());
+			return obj.toString()+",";
+		}
+		else
+		if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
+		{
+			final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+			fields.put("Name", E.name());
+			fields.put("Display", E.displayText());
+			fields.put("Description", E.description());
 			if(E instanceof Physical)
-				line.append("|Level="+((Physical)E).phyStats().level());
+				fields.put("Level", Integer.valueOf(((Physical)E).phyStats().level()));
 			if(E instanceof Item)
-				line.append(this.getSpecialItemTags((Item)E));
-			//for(final String stat : E.getStatCodes())
-			//	line.append("|"+stat+"="+wikiFix(E.getStat(stat),GOOD_WIKI_CHARS,false));
-			line.append("}}\n\r");
-			return line.toString();
+			{
+				final MiniJSON.JSONObject itemFields = getSpecialItemTagsJSON((Item)E);
+				for(final java.util.Map.Entry<String,Object> entry : itemFields.entrySet())
+					fields.put(entry.getKey(), entry.getValue());
+			}
+			if(wiki == ListFmtFlag.WIKIHELP)
+			{
+				line.append("==="+E.name()+"===\n\r");
+				line.append(toWikiTemplate(E.ID()+"Template", fields,"*"));
+				line.append("\n\r");
+				return line.toString();
+			}
+			else
+				return fields.toString()+(wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000 ? "\n" : ",");
 		}
 		final String name;
 		if(E instanceof Exit)
@@ -644,7 +883,7 @@ public class ListCmd extends StdCommand
 		return line.toString();
 	}
 
-	public StringBuffer getAreaStuff(final MOB mob, final List<String> commands, final int start, final Enumeration<Room> r)
+	protected StringBuffer getAreaStuff(final MOB mob, final List<String> commands, final int start, final Enumeration<Room> r)
 	{
 		boolean mobOnly = false;
 		boolean itemOnly = false;
@@ -653,8 +892,8 @@ public class ListCmd extends StdCommand
 		boolean exitOnly = false;
 		boolean zapperMask = false;
 		boolean zapperMask2 = false;
-		final WikiFlag wiki = getWikiFlagRemoved(commands);
-		final Set<String> uniqNames = (wiki==WikiFlag.NO)?null:new HashSet<String>();
+		final ListFmtFlag wiki = getListFmtFlagRemoved(commands);
+		final Set<String> uniqNames = (wiki==ListFmtFlag.NO)?null:new HashSet<String>();
 		MaskingLibrary.CompiledZMask compiledZapperMask=null;
 		String who="";
 		if(commands.size()>start)
@@ -717,7 +956,7 @@ public class ListCmd extends StdCommand
 			mobOnly=true;
 			zapperMask=true;
 			commands.remove(start);
-			if(wiki == WikiFlag.NO)
+			if(wiki == ListFmtFlag.NO)
 				lines.append("^xMask used:^?^.^N "+CMLib.masking().maskDesc(who)+"\n\r");
 			compiledZapperMask=CMLib.masking().maskCompile(CMParms.combine(commands,start));
 			rest="";
@@ -729,7 +968,7 @@ public class ListCmd extends StdCommand
 			itemOnly=true;
 			zapperMask=true;
 			commands.remove(start);
-			if(wiki == WikiFlag.NO)
+			if(wiki == ListFmtFlag.NO)
 				lines.append("^xMask used:^?^.^N "+CMLib.masking().maskDesc(who)+"\n\r");
 			compiledZapperMask=CMLib.masking().maskCompile(CMParms.combine(commands,start));
 			rest="";
@@ -742,7 +981,7 @@ public class ListCmd extends StdCommand
 			zapperMask2=true;
 			commands.remove(start);
 			rest=CMParms.combine(commands,start);
-			if(wiki == WikiFlag.NO)
+			if(wiki == ListFmtFlag.NO)
 				lines.append("^xMask used:^?^.^N "+CMLib.masking().maskDesc(rest)+"\n\r");
 		}
 		else
@@ -753,7 +992,7 @@ public class ListCmd extends StdCommand
 			zapperMask2=true;
 			commands.remove(start);
 			rest=CMParms.combine(commands,start);
-			if(wiki == WikiFlag.NO)
+			if(wiki == ListFmtFlag.NO)
 				lines.append("^xMask used:^?^.^N "+CMLib.masking().maskDesc(rest)+"\n\r");
 		}
 		Room R = null;
@@ -926,10 +1165,65 @@ public class ListCmd extends StdCommand
 		catch(final NoSuchElementException nse)
 		{
 		}
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+		{
+			String content = lines.toString().trim();
+			if(content.endsWith(","))
+				content = content.substring(0, content.length()-1);
+			return new StringBuffer("["+content+"]");
+		}
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
+		{
+			String content = lines.toString().trim();
+			if(content.endsWith(","))
+				content = content.substring(0, content.length()-1);
+			if(wiki == ListFmtFlag.JSONHELPL4000)
+			{
+				final String[] parts = content.split("(?<=\\}),");
+				final StringBuilder jsonl = new StringBuilder();
+				for(final String part : parts)
+				{
+					final String trimmed = part.trim();
+					if(trimmed.length() == 0)
+						continue;
+					try
+					{
+						final MiniJSON.JSONObject obj = new MiniJSON().parseObject(trimmed);
+						jsonl.append(truncateLongestField(obj, 4000).toString()).append("\n");
+					}
+					catch(final Exception ex)
+					{
+						jsonl.append(trimmed).append("\n");
+					}
+				}
+				return new StringBuffer(jsonl.toString());
+			}
+			return new StringBuffer(content.replace(",{", "\n{") + "\n");
+		}
 		return lines;
 	}
 
-	public StringBuilder roomTypes(final MOB mob, final Enumeration<Room> these, final Room likeRoom, final List<String> commands)
+	protected StringBuilder taggedObjects(final Session viewerS, final Enumeration<Taggable> t)
+	{
+		final int COL_LEN1=CMLib.lister().fixColWidth(10.0,viewerS);
+		final int COL_LEN2=CMLib.lister().fixColWidth(25.0,viewerS);
+		final StringBuilder lines=new StringBuilder("^X"+CMStrings.padRight(L("ID"),COL_LEN1)+"|"
+										   +CMStrings.padRight(L("Name"),COL_LEN2)+"|"
+										   +"Location^?^.\n\r");
+		for(;t.hasMoreElements();)
+		{
+			final Taggable T=t.nextElement();
+			lines.append(CMStrings.padRight(T.ID(), COL_LEN1)+" ")
+				.append(CMStrings.padRight(T.name(), COL_LEN2)+" ")
+				.append((T instanceof Environmental)?(CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation((Environmental)T))+" "):"")
+				.append("\n\r");
+		}
+
+		return lines;
+	}
+
+	protected StringBuilder roomTypes(final MOB mob, final Enumeration<Room> these, final Room likeRoom, final List<String> commands)
 	{
 		final StringBuilder lines=new StringBuilder("");
 		if(!these.hasMoreElements())
@@ -958,12 +1252,12 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder roomResources(final Session viewerS, final Vector<Room> these, final Room likeRoom)
+	protected StringBuilder roomResources(final Session viewerS, final Vector<Room> these, final Room likeRoom)
 	{
 		return roomResources(viewerS, these.elements(),likeRoom);
 	}
 
-	public StringBuilder roomResources(final Session viewerS, final Enumeration<Room> these, final Room likeRoom)
+	protected StringBuilder roomResources(final Session viewerS, final Enumeration<Room> these, final Room likeRoom)
 	{
 		final int COL_LEN1=CMLib.lister().fixColWidth(30.0,viewerS);
 		final int COL_LEN2=CMLib.lister().fixColWidth(15.0,viewerS);
@@ -994,7 +1288,7 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder areaConquests(final Session viewerS, final Enumeration<Area> these)
+	protected StringBuilder areaConquests(final Session viewerS, final Enumeration<Area> these)
 	{
 		final int COL_LEN1=CMLib.lister().fixColWidth(26.0,viewerS);
 		final int COL_LEN2=CMLib.lister().fixColWidth(36.0,viewerS);
@@ -1059,6 +1353,10 @@ public class ListCmd extends StdCommand
 							&&(element.getClassName().equalsIgnoreCase("sun.misc.Unsafe")))
 								isAlive=false;
 							else
+							if(element.getMethodName().equalsIgnoreCase("park")
+							&&(element.getClassName().equalsIgnoreCase("jdk.internal.misc.Unsafe")))
+								isAlive=false;
+							else
 							if(element.getMethodName().equalsIgnoreCase("wait")
 							&&(element.getClassName().equalsIgnoreCase("java.lang.Object")))
 								isAlive=false;
@@ -1084,7 +1382,10 @@ public class ListCmd extends StdCommand
 						final Session S=(Session)R;
 						final MOB mob=S.mob();
 						final String mobName=(mob==null)?"null":mob.Name();
-						summary="session "+mobName+": "+S.getStatus().toString()+": "+CMParms.combineQuoted(S.getPreviousCMD(),0);
+						final LinkedList<List<String>> pcmds = S.getHistory();
+						final String prev = (pcmds.size()==0)?"":
+							CMParms.combineQuoted(pcmds.getLast(),0);
+						summary="session "+mobName+": "+S.getStatus().toString()+": "+prev;
 					}
 					else
 					if(R instanceof CMRunnable)
@@ -1124,9 +1425,9 @@ public class ListCmd extends StdCommand
 		tGroup.enumerate(tArray,false);
 		tGroup.enumerate(tgArray,false);
 
-		for (int i = 0; i<ac; ++i)
+		for(int i=0; i<ac; ++i)
 		{
-			if (tArray[i] != null)
+			if(tArray[i] != null)
 			{
 				if((ignoreZeroTickThreads)&&(!tArray[i].isAlive()))
 					continue;
@@ -1135,11 +1436,11 @@ public class ListCmd extends StdCommand
 			}
 		}
 
-		if (agc > 0)
+		if(agc > 0)
 		{
-			for (int i = 0; i<agc; ++i)
+			for(int i = 0; i<agc; ++i)
 			{
-				if (tgArray[i] != null)
+				if(tgArray[i] != null)
 				{
 					final Thread T=findThread(name,tgArray[i],ignoreZeroTickThreads);
 					if(T!=null)
@@ -1150,7 +1451,7 @@ public class ListCmd extends StdCommand
 		return null;
 	}
 
-	public StringBuilder listThreads(final Session viewerS, final MOB mob, final boolean ignoreZeroTickThreads, final boolean extend)
+	protected StringBuilder listThreads(final Session viewerS, final MOB mob, final boolean ignoreZeroTickThreads, final boolean extend)
 	{
 		final StringBuilder lines=new StringBuilder("^xStatus|Name                 ^.^?\n\r");
 		try
@@ -1169,7 +1470,17 @@ public class ListCmd extends StdCommand
 
 	}
 
-	public StringBuilder listThread(final Session viewerS, final MOB mob, final String threadname)
+	protected String listDB(final MOB mob, final List<String> cmds)
+	{
+		final StringBuilder str = new StringBuilder("");
+		final ByteArrayOutputStream bout = new ByteArrayOutputStream();
+		final PrintStream ps = new PrintStream(bout);
+		CMLib.database().getConnector().listConnections(ps,CMParms.indexOfIgnoreCase(cmds, "LONG")>=0);
+		str.append(new String(bout.toByteArray()));
+		return str.toString();
+	}
+
+	protected StringBuilder listThread(final Session viewerS, final MOB mob, final String threadname)
 	{
 		final StringBuilder lines=new StringBuilder("^xStatus|Name                 ^.^?\n\r");
 		try
@@ -1199,7 +1510,7 @@ public class ListCmd extends StdCommand
 
 	}
 
-	public void addScripts(final DVector DV, final Room R, final ShopKeeper SK, final MOB M, final Item I, final PhysicalAgent E)
+	protected void addScripts(final DVector DV, final Room R, final ShopKeeper SK, final MOB M, final Item I, final PhysicalAgent E)
 	{
 		if(E==null)
 			return;
@@ -1234,7 +1545,7 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void addShopScripts(final DVector DV, final Room R, final MOB M, final Item I, final Environmental E)
+	protected void addShopScripts(final DVector DV, final Room R, final MOB M, final Item I, final Environmental E)
 	{
 		if(E==null)
 			return;
@@ -1251,7 +1562,7 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public StringBuilder listScripts(final Session viewerS, final MOB mob, final List<String> cmds)
+	protected StringBuilder listScripts(final Session viewerS, final MOB mob, final List<String> cmds)
 	{
 		if(cmds.size()==0)
 			return new StringBuilder("");
@@ -1263,8 +1574,24 @@ public class ListCmd extends StdCommand
 			cmds.remove(0);
 		}
 		if(cmds.size()==0)
-			return new StringBuilder("List what script details? Try LIST SCRIPTS (AREA) (COUNT/DETAILS/CUSTOM)");
+			return new StringBuilder("List what script details? Try LIST SCRIPTS (AREA) (COUNT/DETAILS/CUSTOM/ERRORS)");
 		final String rest=CMParms.combine(cmds,0);
+		if(rest.equalsIgnoreCase("errors"))
+		{
+			final StringBuilder logStr = new StringBuilder("");
+			int lineNum=0;
+			final Log.LogReader log=Log.instance().getLogReader();
+			String line=log.nextLine();
+			while((line!=null)&&(mob.session()!=null)&&(!mob.session().isStopped()))
+			{
+				line = line.trim();
+				if((line.length()>16)&&(line.substring(16).startsWith(" error Scripting ")))
+					logStr.append((++lineNum)+line.substring(0,16)+": "+line.substring(38)+"\n\r");
+				line=log.nextLine();
+			}
+			log.close();
+			return logStr;
+		}
 		final DVector scriptTree=new DVector(6);
 		Area A=null;
 		Room R=null;
@@ -1417,7 +1744,7 @@ public class ListCmd extends StdCommand
 		return lines;
 	}
 
-	public StringBuilder listLinkages(final Session viewerS, final MOB mob, final String rest)
+	protected StringBuilder listLinkages(final Session viewerS, final MOB mob, final String rest)
 	{
 		final StringBuilder buf=new StringBuilder("Links: \n\r");
 		final List<List<Area>> areaLinkGroups=new ArrayList<List<Area>>();
@@ -1598,7 +1925,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder journalList(final MOB mob, final Session viewerS, final String partialjournal, final String rest)
+	protected StringBuilder journalList(final MOB mob, final Session viewerS, final String partialjournal, final String rest)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		String journal=null;
@@ -1665,7 +1992,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listReports(final Session viewerS, final MOB mob)
+	protected StringBuilder listReports(final Session viewerS, final MOB mob)
 	{
 		mob.tell(L("\n\r^xCoffeeMud System Report:^.^N"));
 		try
@@ -1682,6 +2009,7 @@ public class ListCmd extends StdCommand
 		final long free=Runtime.getRuntime().freeMemory()/1024;
 		final long total=Runtime.getRuntime().totalMemory()/1024;
 		buf.append(L("The system is utilizing ^H@x1^?kb out of ^H@x2^?kb.\n\r",""+(total-free),""+total));
+		buf.append(L("There are ^H@x1^? active out of ^H@x2^? live worker threads.\n\r",CMLib.threads().getSystemReport("numactivethreads"),CMLib.threads().getSystemReport("numthreads")));
 		buf.append(L("\n\r^xTickables report:^.^N\n\r"));
 		final String totalTickers=CMLib.threads().getSystemReport("totalTickers");
 		final String tickGroupSize=CMLib.threads().getSystemReport("TICKGROUPSIZE");
@@ -1706,7 +2034,6 @@ public class ListCmd extends StdCommand
 		*/
 		buf.append("\n\r");
 		buf.append(L("^xServices report:^.^N\n\r"));
-		buf.append(L("There are ^H@x1^? active out of ^H@x2^? live worker threads.\n\r",CMLib.threads().getSystemReport("numactivethreads"),CMLib.threads().getSystemReport("numthreads")));
 		int threadNum=0;
 		String threadName=CMLib.threads().getSystemReport("Thread"+threadNum+"name");
 		while(threadName.trim().length()>0)
@@ -1737,7 +2064,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public void listUsers(final Session viewerS, final MOB mob, final List<String> commands)
+	protected void listUsers(final Session viewerS, final MOB mob, final List<String> commands)
 	{
 		if(commands.size()==0)
 			return;
@@ -1773,7 +2100,7 @@ public class ListCmd extends StdCommand
 		final int COL_LEN6=CMLib.lister().fixColWidth(18.0,viewerS);
 		final int COL_LEN7=CMLib.lister().fixColWidth(15.0,viewerS);
 		final StringBuilder head=new StringBuilder("");
-		head.append("[");
+		head.append("^N[^H");
 		head.append(CMStrings.padRight(L("Race"),COL_LEN1)+" ");
 		head.append(CMStrings.padRight(L("Class"),COL_LEN2)+" ");
 		head.append(CMStrings.padRight(L("Lvl"),COL_LEN3)+" ");
@@ -1794,7 +2121,7 @@ public class ListCmd extends StdCommand
 			break;
 		}
 
-		head.append("] Character name\n\r");
+		head.append("^N]^H Character name^N\n\r");
 		final java.util.List<PlayerLibrary.ThinPlayer> allUsers=CMLib.database().getExtendedUserList();
 		final PlayerSortCode showBy=sortBy;
 		final PlayerLibrary lib=CMLib.players();
@@ -1820,11 +2147,12 @@ public class ListCmd extends StdCommand
 			});
 		}
 
+		boolean toggle = false;
 		for(int u=0;u<allUsers.size();u++)
 		{
 			final PlayerLibrary.ThinPlayer U=allUsers.get(u);
-
-			head.append("[");
+			toggle = !toggle;
+			head.append("^H["+(toggle?"^w":"^W"));
 			head.append(CMStrings.padRight(U.race(),COL_LEN1)+" ");
 			head.append(CMStrings.padRight(U.charClass(),COL_LEN2)+" ");
 			head.append(CMStrings.padRight(""+U.level(),COL_LEN3)+" ");
@@ -1845,13 +2173,13 @@ public class ListCmd extends StdCommand
 				head.append(CMStrings.padRight(CMLib.time().date2String(U.last()), COL_LEN6) + " ");
 				break;
 			}
-			head.append("] "+CMStrings.padRight("^<LSTUSER^>"+U.name()+"^</LSTUSER^>",COL_LEN7));
+			head.append("^H] "+(toggle?"^w":"^W")+CMStrings.padRight("^<LSTUSER^>"+U.name()+"^</LSTUSER^>",COL_LEN7));
 			head.append("\n\r");
 		}
 		mob.tell(head.toString());
 	}
 
-	public void listLoadedUsers(final Session viewerS, final MOB mob, final List<String> commands)
+	protected void listLoadedUsers(final Session viewerS, final MOB mob, final List<String> commands)
 	{
 		if(commands.size()==0)
 			return;
@@ -1969,7 +2297,7 @@ public class ListCmd extends StdCommand
 		mob.tell(head.toString());
 	}
 
-	public void listAccounts(final Session viewerS, final MOB mob, final List<String> commands)
+	protected void listAccounts(final Session viewerS, final MOB mob, final List<String> commands)
 	{
 		if(commands.size()==0)
 			return;
@@ -2179,13 +2507,14 @@ public class ListCmd extends StdCommand
 		mob.tell(head.toString());
 	}
 
-	public StringBuilder listRaces(final Session viewerS, final Enumeration<Race> these, final String rest)
+	protected StringBuilder listRaces(final Session viewerS, final Enumeration<Race> these, final String rest)
 	{
 		final List<String> parms=CMParms.parse(rest.toUpperCase());
 		final boolean shortList=parms.contains("SHORT");
 		if(shortList)
 			parms.remove("SHORT");
-		final WikiFlag wiki = getWikiFlagRemoved(parms);
+		final ListFmtFlag wiki = getListFmtFlagRemoved(parms);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		final String restRest=CMParms.combine(parms).trim();
 		final StringBuilder lines=new StringBuilder("");
 		if(!these.hasMoreElements())
@@ -2215,10 +2544,18 @@ public class ListCmd extends StdCommand
 			||(CMLib.english().containsString(R.name(), restRest))
 			||(CMLib.english().containsString(R.racialCategory(), restRest)))
 			{
-				if(wiki == WikiFlag.WIKILIST)
+				if(wiki == ListFmtFlag.WIKILIST)
 					lines.append("*[["+R.name()+"|"+R.name()+"]]\n\r");
 				else
-				if(wiki == WikiFlag.WIKIHELP)
+				if(wiki == ListFmtFlag.JSONLIST)
+				{
+					final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+					obj.put("Name", R.name());
+					obj.put("Display", R.name());
+					jsonItems.add(obj);
+				}
+				else
+				if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
 				{
 					String statAdj=R.getStatAdjDesc();
 					if(R.getTrainAdjDesc().length()>0)
@@ -2237,16 +2574,28 @@ public class ListCmd extends StdCommand
 						for(final Ability A : R.racialAbilities(null))
 						{
 							if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
-								langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+							{
+								if(wiki==ListFmtFlag.WIKIHELP) langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+								else langStr+=((langStr.length()>0)?", ":"")+A.name();
+							}
 							else
-								rableStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+							{
+								if(wiki==ListFmtFlag.WIKIHELP) rableStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+								else rableStr+=((rableStr.length()>0)?", ":"")+A.name();
+							}
 						}
 						for(final Ability A : R.racialEffects(null))
 						{
 							if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
-								langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+							{
+								if(wiki==ListFmtFlag.WIKIHELP) langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+								else langStr+=((langStr.length()>0)?", ":"")+A.name();
+							}
 							else
-								effStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+							{
+								if(wiki==ListFmtFlag.WIKIHELP) effStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+								else effStr+=((effStr.length()>0)?", ":"")+A.name();
+							}
 						}
 						final QuintVector<String,Integer,Integer,Boolean,String> cables=R.culturalAbilities();
 						if(cables != null)
@@ -2257,9 +2606,15 @@ public class ListCmd extends StdCommand
 								if(A!=null)
 								{
 									if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
-										langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+									{
+										if(wiki==ListFmtFlag.WIKIHELP) langStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+										else langStr+=((langStr.length()>0)?", ":"")+A.name();
+									}
 									else
-										cultStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+									{
+										if(wiki==ListFmtFlag.WIKIHELP) cultStr+=("[["+A.ID()+"|"+A.name()+"]] ");
+										else cultStr+=((cultStr.length()>0)?", ":"")+A.name();
+									}
 								}
 							}
 						}
@@ -2304,7 +2659,10 @@ public class ListCmd extends StdCommand
 							if(((CMProps.isTheme(C.availabilityCode())))
 							&&(C.isAllowedRace(R)))
 							{
-								qualClassesStr+="[["+C.name()+"("+C.baseClass()+")|"+C.name()+"]] ";
+								if(wiki==ListFmtFlag.WIKIHELP)
+									qualClassesStr+="[["+C.name()+"("+C.baseClass()+")|"+C.name()+"]] ";
+								else
+									qualClassesStr+=((qualClassesStr.length()>0)?", ":"")+C.name();
 							}
 						}
 					}
@@ -2320,24 +2678,29 @@ public class ListCmd extends StdCommand
 						if((wearLoc!=0)&&((R.forbiddenWornBits()&wearLoc)==0))
 							wearLocs += " " + Wearable.CODES.NAME(wearLoc);
 					}
-					final String helpEOL=CMStrings.getEOL((help!=null)?help.toString():"","\n\r");
-					lines.append("\n\r=="+R.name()+"==\n\r");
-					lines.append("{{RaceTemplate"
-							+ "|Name="+R.name()
-							+ "|Description="+CMStrings.replaceAll((help!=null)?help.toString():"",helpEOL,helpEOL+helpEOL)
-							+ "|Statadj="+statAdj
-							+ "|RacialAbilities="+rableStr
-							+ "|CulturalAbilities="+cultStr
-							+ "|RacialEffects="+effStr
-							+ "|BonusAbilities="+ableStr
-							+ "|BonusLanguages="+langStr
-							+ "|Immunities="+immunoStr
-							+ "|LifeExpectancy="+lifeExpStr
-							+ "|Startingequipment="+eqStr
-							+ "|WearLocs="+wearLocs
-							+ "|ExpMod="+R.getXPAdjustment()+"%"
-							+ "|Qualifyingclasses="+qualClassesStr
-							+ "}}\n\r");
+					final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+					fields.put("Name", R.name());
+					fields.put("Description", CMStrings.replaceAll(help, CMStrings.getEOL(help,"\n\r"), "\n"));
+					fields.put("Statadj", statAdj);
+					fields.put("RacialAbilities", rableStr);
+					fields.put("CulturalAbilities", cultStr);
+					fields.put("RacialEffects", effStr);
+					fields.put("BonusAbilities", ableStr);
+					fields.put("BonusLanguages", langStr);
+					fields.put("Immunities", immunoStr);
+					fields.put("LifeExpectancy", lifeExpStr);
+					fields.put("Startingequipment", eqStr);
+					fields.put("WearLocs", wearLocs.trim());
+					fields.put("ExpMod", R.getXPAdjustment()+"%");
+					fields.put("Qualifyingclasses", qualClassesStr);
+					if(wiki == ListFmtFlag.WIKIHELP)
+					{
+						lines.append("\n\r=="+R.name()+"==\n\r");
+						lines.append(toWikiTemplate("RaceTemplate", fields));
+						lines.append("\n\r");
+					}
+					else
+						jsonItems.add(fields);
 				}
 				else
 				{
@@ -2352,14 +2715,22 @@ public class ListCmd extends StdCommand
 				}
 			}
 		}
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+			lines.append(buildJSONArray(jsonItems));
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+			lines.append(buildJSONLines(jsonItems));
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+			lines.append(buildJSONLines(jsonItems, 4000));
 		lines.append("\n\r");
 		return lines;
 	}
 
-	public StringBuilder listCharClasses(final Session viewerS, Enumeration<CharClass> these, final List<String> commands)
+	protected StringBuilder listCharClasses(final Session viewerS, Enumeration<CharClass> these, final List<String> commands)
 	{
 		boolean shortList=false;
-		final WikiFlag wiki=this.getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki=this.getListFmtFlagRemoved(commands);
 		for(final String c : commands)
 		{
 			if(c.equalsIgnoreCase("SHORT"))
@@ -2367,6 +2738,7 @@ public class ListCmd extends StdCommand
 		}
 		these = new FilteredEnumeration<CharClass>(CMClass.charClasses(),new NameIdFilter<CharClass>(CMParms.combine(commands,1)));
 		final StringBuilder lines=new StringBuilder("");
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		if(!these.hasMoreElements())
 			return lines;
 		int column=0;
@@ -2382,12 +2754,21 @@ public class ListCmd extends StdCommand
 		for(final Enumeration<CharClass> e=these;e.hasMoreElements();)
 		{
 			final CharClass C=e.nextElement();
-			if(wiki==WikiFlag.WIKILIST)
+			if(wiki==ListFmtFlag.WIKILIST)
 			{
 				lines.append("*[["+C.name()+"("+C.baseClass()+")|"+C.name()+"]]\n\r");
 			}
 			else
-			if(wiki==WikiFlag.WIKIHELP)
+			if(wiki==ListFmtFlag.JSONLIST)
+			{
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("Name", C.name());
+				obj.put("Context", C.baseClass());
+				obj.put("Display", C.name());
+				jsonItems.add(obj);
+			}
+			else
+			if(wiki==ListFmtFlag.WIKIHELP || wiki==ListFmtFlag.JSONHELP || wiki==ListFmtFlag.JSONHELPL || wiki==ListFmtFlag.JSONHELPL4000)
 			{
 				final Set<Integer> types=new STreeSet<Integer>(new Integer[]{
 					Integer.valueOf(Ability.ACODE_CHANT),
@@ -2431,7 +2812,12 @@ public class ListCmd extends StdCommand
 					final Race R=r.nextElement();
 					if(CMLib.login().isAvailableRace(R)
 					&&(C.isAllowedRace(R)))
-						raceStr.append("[["+R.name()+"|"+R.name()+"]] ");
+					{
+						if(wiki==ListFmtFlag.WIKIHELP)
+							raceStr.append("[["+R.name()+"|"+R.name()+"]] ");
+						else
+							raceStr.append((raceStr.length()>0)?", ":"").append(R.name());
+					}
 				}
 				final StringBuilder langStr=new StringBuilder("");
 				for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
@@ -2440,33 +2826,37 @@ public class ListCmd extends StdCommand
 					if(((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE)
 					&&(CMLib.ableMapper().getQualifyingLevel(C.ID(),true,A.ID())>=0)
 					&&(CMLib.ableMapper().getSecretSkill(C.ID(),false,A.ID())!=SecretFlag.PUBLIC))
-						langStr.append("[["+A.ID()+"|"+A.name()+"]] ");
+					{
+						if(wiki==ListFmtFlag.WIKIHELP)
+							langStr.append("[["+A.ID()+"|"+A.name()+"]] ");
+						else
+							langStr.append((langStr.length()>0)?", ":"").append(A.name());
+					}
 				}
-				final String helpEOL=CMStrings.getEOL((help!=null)?help.toString():"","\n\r");
-				lines.append("\n\r=="+C.name()+"==\n\r");
-				lines.append("{{ClassTemplate"
-						+ "|Name="+C.name()
-						+ "|Description="+CMStrings.replaceAll((help!=null)?help.toString():"",helpEOL,helpEOL+helpEOL)
-						+ "|PrimeStat="+C.getPrimeStatDesc()
-						+ "|Qualifications="+C.getStatQualDesc()
-						+ "|Practices="+C.getPracticeDesc()
-						+ "|Trains="+C.getTrainDesc()
-						+ "|Hitpoints="+C.getHitPointDesc()
-						+ "|Mana="+C.getManaDesc()
-						+ "|Movement="+C.getMovementDesc()
-						+ "|Attack="+C.getAttackDesc()
-						+ "|Damage="+C.getDamageDesc()
-						+ "|MaxStat="+C.getMaxStatDesc()
-						+ "|Bonuses="+C.getOtherBonusDesc()
-						+ "|Weapons="+C.getWeaponLimitDesc()
-						+ "|Armor="+C.getArmorLimitDesc()
-						+ "|Limitations="+C.getOtherLimitsDesc()
-						+ "|StartingEq="+outfit.toString()
-						+ "|Races="+raceStr.toString()
-						+ "|Languages="+langStr.toString());
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("Name", C.name());
+				fields.put("Description", (help!=null)?help.toString():"");
+				fields.put("PrimeStat", C.getPrimeStatDesc());
+				fields.put("Qualifications", C.getStatQualDesc());
+				fields.put("Practices", C.getPracticeDesc());
+				fields.put("Trains", C.getTrainDesc());
+				fields.put("Hitpoints", C.getHitPointDesc());
+				fields.put("Mana", C.getManaDesc());
+				fields.put("Movement", C.getMovementDesc());
+				fields.put("Attack", C.getAttackDesc());
+				fields.put("Damage", C.getDamageDesc());
+				fields.put("MaxStat", C.getMaxStatDesc());
+				fields.put("Bonuses", C.getOtherBonusDesc());
+				fields.put("Weapons", C.getWeaponLimitDesc());
+				fields.put("Armor", C.getArmorLimitDesc());
+				fields.put("Limitations", C.getOtherLimitsDesc());
+				fields.put("StartingEq", outfit.toString());
+				fields.put("Races", raceStr.toString());
+				fields.put("Languages", langStr.toString());
 				for(int l=1;l<=CMProps.getIntVar(CMProps.Int.LASTPLAYERLEVEL);l++)
 				{
-					final StringBuilder levelList=new StringBuilder("");
+					final StringBuilder levelListWiki=new StringBuilder("");
+					final StringBuilder levelListJSON=new StringBuilder("");
 					final List<Ability> autoGains=new ArrayList<Ability>(3);
 					final List<Ability> qualifies=new ArrayList<Ability>(3);
 					for (final Enumeration<AbilityMapper.AbilityMapping> a = CMLib.ableMapper().getClassAbles(C.ID(),true); a.hasMoreElements(); )
@@ -2487,13 +2877,28 @@ public class ListCmd extends StdCommand
 						}
 					}
 					for(final Ability A : autoGains)
-						levelList.append("[["+A.ID()+"|"+A.name()+"]]&nbsp;&nbsp;&nbsp;&nbsp;");
+					{
+						levelListWiki.append("[["+A.ID()+"|"+A.name()+"]]&nbsp;&nbsp;&nbsp;&nbsp;");
+						levelListJSON.append((levelListJSON.length()>0)?", ":"").append(A.name()).append("*");
+					}
 					for(final Ability A : qualifies)
-						levelList.append("([["+A.ID()+"|"+A.name()+"]])&nbsp;&nbsp;&nbsp;&nbsp;");
-
-					lines.append("|level"+l+"="+levelList.toString());
+					{
+						levelListWiki.append("([["+A.ID()+"|"+A.name()+"]])&nbsp;&nbsp;&nbsp;&nbsp;");
+						levelListJSON.append((levelListJSON.length()>0)?", ":"").append(A.name());
+					}
+					if(wiki==ListFmtFlag.WIKIHELP)
+						fields.put("level"+l, levelListWiki.toString());
+					else
+					if(levelListJSON.length()>0)
+						fields.put("level"+l, levelListJSON.toString());
 				}
-				lines.append("}}");
+				if(wiki == ListFmtFlag.WIKIHELP)
+				{
+					lines.append("\n\r=="+C.name()+"==\n\r");
+					lines.append(toWikiTemplate("ClassTemplate", fields));
+				}
+				else
+					jsonItems.add(fields);
 			}
 			else
 			{
@@ -2507,11 +2912,19 @@ public class ListCmd extends StdCommand
 							+" ("+C.baseClass()+")",COL_LEN));
 			}
 		}
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+			lines.append(buildJSONArray(jsonItems));
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+			lines.append(buildJSONLines(jsonItems));
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+			lines.append(buildJSONLines(jsonItems, 4000));
 		lines.append("\n\r");
 		return lines;
 	}
 
-	public StringBuilder listRaceCats(final Session viewerS, final Enumeration<Race> these, final List<String> commands)
+	protected StringBuilder listRaceCats(final Session viewerS, final Enumeration<Race> these, final List<String> commands)
 	{
 		final StringBuilder lines=new StringBuilder("");
 		if(!these.hasMoreElements())
@@ -2522,7 +2935,7 @@ public class ListCmd extends StdCommand
 			if(c.equalsIgnoreCase("SHORT"))
 				shortList=true;
 		}
-		final WikiFlag wiki=this.getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki=this.getListFmtFlagRemoved(commands);
 		int column=0;
 		final List<String> raceCats=new ArrayList<String>();
 		Race R=null;
@@ -2542,32 +2955,50 @@ public class ListCmd extends StdCommand
 			lines.append(CMParms.toListString(sortedC));
 		}
 		else
-		if((wiki==WikiFlag.WIKILIST)||(wiki==WikiFlag.WIKIHELP))
 		{
-			for (final Object element : sortedB)
+			final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
+			if((wiki==ListFmtFlag.WIKILIST)||(wiki==ListFmtFlag.WIKIHELP))
 			{
-				final String raceCat=(String)element;
-				lines.append("*[["+raceCat+"(RacialCategory)|"+raceCat+"]]\n\r");
-			}
-		}
-		else
-		{
-			for (final Object element : sortedB)
-			{
-				final String raceCat=(String)element;
-				if(++column>3)
+				for (final Object element : sortedB)
 				{
-					lines.append("\n\r");
-					column=1;
+					final String raceCat=(String)element;
+					lines.append("*[["+raceCat+"(RacialCategory)|"+raceCat+"]]\n\r");
 				}
-				lines.append(CMStrings.padRight(raceCat,COL_LEN));
 			}
+			else
+			if(wiki==ListFmtFlag.JSONLIST || wiki==ListFmtFlag.JSONHELP)
+			{
+				for (final Object element : sortedB)
+				{
+					final String raceCat=(String)element;
+					final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+					obj.put("Name", raceCat);
+					obj.put("Context", "RacialCategory");
+					obj.put("Display", raceCat);
+					jsonItems.add(obj);
+				}
+			}
+			else
+			{
+				for (final Object element : sortedB)
+				{
+					final String raceCat=(String)element;
+					if(++column>3)
+					{
+						lines.append("\n\r");
+						column=1;
+					}
+					lines.append(CMStrings.padRight(raceCat,COL_LEN));
+				}
+			}
+			if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+				lines.append(buildJSONArray(jsonItems));
 		}
 		lines.append("\n\r");
 		return lines;
 	}
 
-	public StringBuilder listPostOffices(final MOB mob, final Session viewerS, final List<String> commands)
+	protected StringBuilder listPostOffices(final MOB mob, final Session viewerS, final List<String> commands)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		if(!CMLib.city().postOffices().hasMoreElements())
@@ -2590,7 +3021,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listBanks(final MOB mob, final Session viewerS, final List<String> commands)
+	protected StringBuilder listBanks(final MOB mob, final Session viewerS, final List<String> commands)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		if(!CMLib.city().banks().hasMoreElements())
@@ -2614,7 +3045,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listLibraries(final MOB mob, final Session viewerS, final List<String> commands)
+	protected StringBuilder listLibraries(final MOB mob, final Session viewerS, final List<String> commands)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		if(!CMLib.city().libraries().hasMoreElements())
@@ -2638,7 +3069,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listQuests(final Session viewerS, String rest)
+	protected StringBuilder listQuests(final Session viewerS, String rest)
 	{
 		rest = (rest == null) ? null : rest.toLowerCase().trim();
 		final StringBuilder buf=new StringBuilder("");
@@ -2649,7 +3080,7 @@ public class ListCmd extends StdCommand
 			buf.append("\n\r^xQuest Report:^.^N\n\r");
 			final int COL_LEN1=CMLib.lister().fixColWidth(5.0,viewerS);
 			final int COL_LEN2=CMLib.lister().fixColWidth(30.0,viewerS);
-			buf.append("\n\r^x"+CMStrings.padRight("#",COL_LEN1)+CMStrings.padRight(L("Name"),COL_LEN2)+" Status^.^N\n\r");
+			buf.append("\n\r^x"+CMStrings.padRight("#",COL_LEN1)+CMStrings.padRight(L("Name"),COL_LEN2)+L(" Status")+"^.^N\n\r");
 			for(int i=0;i<CMLib.quests().numQuests();i++)
 			{
 				final Quest Q=CMLib.quests().fetchQuest(i);
@@ -2661,17 +3092,19 @@ public class ListCmd extends StdCommand
 					buf.append(CMStrings.padRight(""+(i+1),COL_LEN1)+CMStrings.padRight("^<LSTQUEST^>"+Q.name()+"^</LSTQUEST^>",COL_LEN2)+" ");
 					if(Q.running())
 					{
-						String minsLeft="("+Q.minsRemaining()+" mins left)";
+						final String str;
 						if(Q.duration()==0)
-							minsLeft="(Eternal)";
-						if(Q.isCopy())
-							buf.append(L("copy running @x1",minsLeft));
+							str=L("*Eternal*");
 						else
-							buf.append("running "+minsLeft);
+							str = CMLib.time().date2EllapsedTime(Q.minsRemaining()*60000, TimeUnit.SECONDS, true)+" remain";
+						if(Q.isCopy())
+							buf.append(L("copy running (@x1)",str));
+						else
+							buf.append(L("running (@x1)",str));
 					}
 					else
 					if(Q.suspended())
-						buf.append("disabled");
+						buf.append(L("disabled"));
 					else
 					if(Q.waiting())
 					{
@@ -2680,7 +3113,10 @@ public class ListCmd extends StdCommand
 						{
 							min=min*CMProps.getTickMillis();
 							if(min>60000)
-								buf.append(L("waiting (@x1 minutes left)",""+(min/60000)));
+							{
+								final String str = CMLib.time().date2EllapsedTime(min, TimeUnit.SECONDS, true);
+								buf.append(L("waiting (@x1)",str));
+							}
 							else
 								buf.append(L("waiting (@x1 seconds left)",""+(min/1000)));
 						}
@@ -2688,7 +3124,7 @@ public class ListCmd extends StdCommand
 							buf.append(L("waiting (@x1 minutes left)",""+min));
 					}
 					else
-						buf.append("loaded");
+						buf.append(L("loaded"));
 					buf.append("^N\n\r");
 				}
 			}
@@ -2696,7 +3132,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listQuestNames(final Session viewerS, String rest)
+	protected StringBuilder listQuestNames(final Session viewerS, String rest)
 	{
 		rest = (rest == null) ? null : rest.toLowerCase().trim();
 		final StringBuilder buf=new StringBuilder("");
@@ -2704,7 +3140,7 @@ public class ListCmd extends StdCommand
 			buf.append(L("No quests loaded."));
 		else
 		{
-			buf.append("\n\r^xQuest Names Report:^.^N\n\r");
+			buf.append(L("\n\r^xQuest Names Report:^.^N\n\r"));
 			final int COL_LEN1=CMLib.lister().fixColWidth(5.0,viewerS);
 			final int COL_LEN2=CMLib.lister().fixColWidth(30.0,viewerS);
 			buf.append("\n\r^x"+CMStrings.padRight("#",COL_LEN1)+CMStrings.padRight(L("Name"),COL_LEN2)+" Display Name^.^N\n\r");
@@ -2725,14 +3161,14 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listQuestWinners(final Session viewerS, final String rest)
+	protected StringBuilder listQuestWinners(final Session viewerS, final String rest)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		if(CMLib.quests().numQuests()==0)
 			buf.append(L("No quests loaded."));
 		else
 		{
-			buf.append("\n\r^xQuest Winners Report:^.^N\n\r");
+			buf.append(L("\n\r^xQuest Winners Report:^.^N\n\r"));
 			final int COL_LEN1=CMLib.lister().fixColWidth(5.0,viewerS);
 			final int COL_LEN2=CMLib.lister().fixColWidth(30.0,viewerS);
 			final int COL_LEN3=CMLib.lister().fixColWidth(40.0,viewerS);
@@ -2770,7 +3206,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listJournals(final Session viewerS)
+	protected StringBuilder listJournals(final Session viewerS)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		final List<String> journals=CMLib.database().DBReadJournals();
@@ -2794,7 +3230,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public StringBuilder listCommandJournals(final Session viewerS)
+	protected StringBuilder listCommandJournals(final Session viewerS)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		final Enumeration<JournalsLibrary.CommandJournal> enumJ=CMLib.journals().commandJournals();
@@ -2806,7 +3242,7 @@ public class ListCmd extends StdCommand
 		{
 			final int COL_LEN1=CMLib.lister().fixColWidth(5.0,viewerS);
 			final int COL_LEN2=CMLib.lister().fixColWidth(30.0,viewerS);
-			buf.append("\n\r^xCommand Journals List:^.^N\n\r");
+			buf.append(L("\n\r^xCommand Journals List:^.^N\n\r"));
 			buf.append("\n\r^x"+CMStrings.padRight("#",COL_LEN1)+CMStrings.padRight(L("Name"),COL_LEN2)+" Messages^.^N\n\r");
 			for(int i=0;i<journals.size();i++)
 			{
@@ -2837,8 +3273,8 @@ public class ListCmd extends StdCommand
 					id=Integer.toString(idx & 255);
 				}
 				String finalVal=CMLib.threads().getTickInfoReport(finalCol+group+"-"+tick);
-				final boolean suspended=CMath.s_bool(CMLib.threads().getTickInfoReport("tickerSuspended"+group+"-"+tick));
-				final int realCol4Len=COL[3]-(suspended?2:1);
+				final char statusChar = CMath.s_bool(CMLib.threads().getTickInfoReport("tickerSuspended"+group+"-"+tick))?'_':' ';
+				final int realCol4Len=COL[3]-2;
 				if(finalVal.length()>realCol4Len)
 				{
 					if(CMath.isLong(finalVal))
@@ -2860,14 +3296,14 @@ public class ListCmd extends StdCommand
 				final String chunk=CMStrings.padRight(""+group,COL[0])
 								   +" "+CMStrings.padRight(id+"",COL[2])
 								   +CMStrings.padRight(name,COL[1])+"^N"
-								   +" "+CMStrings.padRight((activeOnly?(finalVal+(suspended?"*":"")):finalVal+(suspended?"*":"")),COL[3]);
+								   +" "+CMStrings.padRight(finalVal+statusChar,COL[3]);
 				msg.append(chunk);
 			}
 		}
 		return msg;
 	}
 
-	public StringBuilder listTicks(final Session viewerS, String whichGroupStr)
+	protected StringBuilder listTicks(final Session viewerS, String whichGroupStr)
 	{
 		final StringBuilder msg=new StringBuilder("\n\r");
 		boolean activeOnly=false;
@@ -2937,9 +3373,9 @@ public class ListCmd extends StdCommand
 			}
 			else
 			{
-				msg.append("\n\r^HProblems by total time used:^N\n\r");
+				msg.append(L("\n\r^HProblems by total time used:^N\n\r"));
 				msg.append(listTicks(viewerS,"problems"+ (lastNum>0?(" "+lastNum):"")+" tickermillitotal"));
-				msg.append("\n\r\n\r^HProblems by average time used:^N\n\r\n\r");
+				msg.append(L("\n\r\n\r^HProblems by average time used:^N\n\r\n\r"));
 			}
 			whichTicks=new LinkedHashSet<Pair<Integer,Integer>>();
 			final String problemSets=CMLib.threads().getSystemReport(probType);
@@ -2971,8 +3407,8 @@ public class ListCmd extends StdCommand
 		final int COL_LEN4=CMLib.lister().fixColWidth(longer?23.0:8.0,viewerS);
 		msg.append("^w");
 		if(!activeOnly)
-			msg.append(CMStrings.padRight(L("G#"),COL_LEN1)+" "+CMStrings.padRight(L("ID"),COL_LEN3)+CMStrings.padRight(L("Client"),COL_LEN2)+" "+CMStrings.padRight(finalColName,COL_LEN4));
-		msg.append(CMStrings.padRight(L("G#"),COL_LEN1)+" "+CMStrings.padRight(L("ID"),COL_LEN3)+CMStrings.padRight(L("Client"),COL_LEN2)+" "+CMStrings.padRight(finalColName,COL_LEN4)+"\n\r");
+			msg.append(CMStrings.padRight(("G#"),COL_LEN1)+" "+CMStrings.padRight(L("ID"),COL_LEN3)+CMStrings.padRight(L("Client"),COL_LEN2)+" "+CMStrings.padRight(finalColName,COL_LEN4));
+		msg.append(CMStrings.padRight(("G#"),COL_LEN1)+" "+CMStrings.padRight(L("ID"),COL_LEN3)+CMStrings.padRight(L("Client"),COL_LEN2)+" "+CMStrings.padRight(finalColName,COL_LEN4)+"\n\r");
 		msg.append("^N");
 		final int numGroups=CMath.s_int(CMLib.threads().getTickInfoReport("tickGroupSize"));
 		if((mask!=null)&&(mask.length()==0))
@@ -3003,7 +3439,7 @@ public class ListCmd extends StdCommand
 		return msg;
 	}
 
-	public StringBuilder listSubOps(final Session viewerS)
+	protected StringBuilder listSubOps(final Session viewerS)
 	{
 		final StringBuilder msg=new StringBuilder("");
 		final int COL_LEN=CMLib.lister().fixColWidth(25.0,viewerS);
@@ -3221,7 +3657,7 @@ public class ListCmd extends StdCommand
 		return str.toString()+"\n\r";
 	}
 
-	public String listResources(final MOB mob, final String parm)
+	protected String listResources(final MOB mob, final String parm)
 	{
 		final Iterator<String> keyIter=Resources.findResourceKeys(parm);
 		if(!keyIter.hasNext())
@@ -3236,7 +3672,7 @@ public class ListCmd extends StdCommand
 		return CMLib.lister().build2ColTable(mob,keys).toString();
 	}
 
-	public String listHelpFileRequests(final MOB mob, final String rest)
+	protected String listHelpFileRequests(final MOB mob, final String rest)
 	{
 		final String fileName=Log.instance().getLogFilename(Log.Type.help);
 		if(fileName==null)
@@ -3287,7 +3723,136 @@ public class ListCmd extends StdCommand
 		return str.toString()+"^N";
 	}
 
-	public String listRecipes(final MOB mob, final String rest)
+	protected String listMiscHelp(final MOB mob, final List<String> commands)
+	{
+		return listMiscHelp(mob, commands, false);
+	}
+
+	protected String listMiscHelp(final MOB mob, final List<String> commands, final boolean archon)
+	{
+		final ListFmtFlag wiki=getListFmtFlagRemoved(commands);
+		final String filter=(commands.size()>1)?CMParms.combine(commands,1).toUpperCase().trim():"";
+		final Properties helpFile=archon?CMLib.help().getArcHelpFile():CMLib.help().getHelpFile();
+		final HashSet<String> covered=new HashSet<String>();
+		for(final Enumeration<Command> e=CMClass.commands();e.hasMoreElements();)
+		{
+			final Command C=e.nextElement();
+			final String[] access=C.getAccessWords();
+			if(access!=null)
+			{
+				for(final String word : access)
+				{
+					if(word.length()>0)
+						covered.add(word.toUpperCase().trim());
+				}
+			}
+		}
+		for(final Enumeration<Ability> e=CMClass.abilities();e.hasMoreElements();)
+			covered.add(e.nextElement().ID().toUpperCase().trim());
+		for(final Enumeration<CharClass> e=CMClass.charClasses();e.hasMoreElements();)
+			covered.add(e.nextElement().ID().toUpperCase().trim());
+		for(final Enumeration<Race> e=CMClass.races();e.hasMoreElements();)
+			covered.add(e.nextElement().ID().toUpperCase().trim());
+		for(final Enumeration<Behavior> e=CMClass.behaviors();e.hasMoreElements();)
+			covered.add(e.nextElement().ID().toUpperCase().trim());
+		final List<String> misc=new ArrayList<String>();
+		for(final Enumeration<Object> e=helpFile.keys();e.hasMoreElements();)
+		{
+			final String rawKey=(String)e.nextElement();
+			if(rawKey.length()==0)
+				continue;
+			final String key=rawKey.toUpperCase().trim();
+			if(covered.contains(key))
+				continue;
+			if(CMLib.help().isPlayerSkill(rawKey))
+				continue;
+			String value=helpFile.getProperty(rawKey);
+			if((value!=null)&&(value.length()>0)&&(value.length()<50))
+			{
+				if(covered.contains(value.toUpperCase().trim()))
+					continue;
+				if(CMLib.help().isPlayerSkill(value))
+					continue;
+				while(helpFile.containsKey(value) && (helpFile.getProperty(value).length()<50))
+					value=helpFile.getProperty(value);
+				if(covered.contains(value.toUpperCase().trim()))
+					continue;
+				if(CMLib.help().isPlayerSkill(value))
+					continue;
+				value=helpFile.getProperty(value);
+			}
+			if((value!=null)&&(value.startsWith("<ABILITY>")
+			||value.startsWith("<EXPERTISE>")
+			||value.startsWith("<RACE>")
+			||value.startsWith("<CHARCLASS>")))
+				continue;
+			if((filter.length()>0)&&(!key.contains(filter)))
+				continue;
+			misc.add(rawKey);
+		}
+		Collections.sort(misc);
+		if(misc.isEmpty())
+			return "No miscellaneous help entries found.\n\r";
+		if(wiki==ListFmtFlag.NO)
+		{
+			return "^HMiscellaneous Help Entries:^N\n\r"
+				+CMLib.lister().build3ColTable(mob,new IteratorEnumeration<String>(misc.iterator())).toString();
+		}
+		final List<MiniJSON.JSONObject> jsonItems=new ArrayList<MiniJSON.JSONObject>();
+		final StringBuilder str=new StringBuilder("");
+		for(final String rawKey : misc)
+		{
+			if(wiki==ListFmtFlag.WIKILIST)
+			{
+				str.append("*[[").append(rawKey).append("|").append(rawKey).append("]]\n\r");
+			}
+			else
+			if(wiki==ListFmtFlag.JSONLIST)
+			{
+				final MiniJSON.JSONObject obj=new MiniJSON.JSONObject();
+				obj.put("Key",rawKey);
+				obj.put("Display",rawKey);
+				obj.put("Name",CMStrings.capitalizeAllFirstLettersAndLower(rawKey.replace('_',' ')));
+				jsonItems.add(obj);
+			}
+			else
+			{
+				String help=CMLib.help().getHelpText(rawKey,null,archon,true);
+				if(help==null)
+					continue;
+				try
+				{
+					if(help.indexOf('@')>=0)
+						help=CMLib.webMacroFilter().virtualPageFilter(help);
+				}
+				catch(final com.planet_ink.coffee_mud.core.exceptions.HTTPRedirectException x)
+				{
+				}
+				final MiniJSON.JSONObject fields=new MiniJSON.JSONObject();
+				fields.put("Key",rawKey);
+				fields.put("Name",CMStrings.capitalizeAllFirstLettersAndLower(rawKey.replace('_',' ')));
+				fields.put("Description",help);
+				if(wiki==ListFmtFlag.WIKIHELP)
+				{
+					str.append("\n\r==").append(rawKey).append("==\n\r");
+					str.append(toWikiTemplate("MiscHelpTemplate",fields));
+					str.append("\n\r");
+				}
+				else
+					jsonItems.add(fields);
+			}
+		}
+		if(wiki==ListFmtFlag.JSONLIST||wiki==ListFmtFlag.JSONHELP)
+			return buildJSONArray(jsonItems);
+		if(wiki==ListFmtFlag.JSONHELPL)
+			return buildJSONLines(jsonItems);
+		else 
+		if(wiki==ListFmtFlag.JSONHELPL4000)
+			return buildJSONLines(jsonItems, 4000);
+		return str.toString();
+	}
+
+	protected String listRecipes(final MOB mob, final String rest)
 	{
 		final StringBuilder str = new StringBuilder("");
 		if(rest.trim().length()==0)
@@ -3333,14 +3898,14 @@ public class ListCmd extends StdCommand
 		return str.toString();
 	}
 
-	public String listMaterials()
+	protected String listMaterials()
 	{
 		return CMParms.toListString(RawMaterial.Material.values());
 	}
 
 	private enum SpaceFilterCode {SPACE, BODIES, MOONS, STARS, SHIPS}
 
-	public String getSpaceObjectType(final SpaceObject obj)
+	protected String getSpaceObjectType(final SpaceObject obj)
 	{
 		final String type;
 		if((obj instanceof Physical) && (!(obj instanceof SpaceShip)) && CMLib.flags().isLightSource(((Physical)obj)))
@@ -3389,7 +3954,7 @@ public class ListCmd extends StdCommand
 		return s;
 	}
 
-	public String listSpace(final MOB mob, final List<String> commands)
+	protected String listSpace(final MOB mob, final List<String> commands)
 	{
 		final Session viewerS=mob.session();
 		if(viewerS==null)
@@ -3437,14 +4002,14 @@ public class ListCmd extends StdCommand
 		||commands.get(1).toString().equals("?")
 		||commands.get(1).toString().equals(L("help")))
 		{
-			str.append(L("List what in space? Try one of the following:\n\r"));
-			str.append(L("LIST SPACE ALL - List everything in space everywhere!!\n\r"));
-			str.append(L("LIST SPACE WITHIN [DISTANCE] - List within distance of current planet.\n\r"));
-			str.append(L("LIST SPACE AROUND [X],[Y],[Z] - List all within 1 solar system of coords.\n\r"));
-			str.append(L("LIST SPACE AROUND [NAME] - List all within 1 solar system of named object.\n\r"));
-			str.append(L("LIST SPACE AROUND [NAME] WITHIN [DISTANCE] - List all within [distance] of named object.\n\r"));
-			str.append(L("\n\r[DISTANCE] can be in DM (decameters), KM (kilometers), AU (astro units), or SU (solar system units.\n\r"));
-			str.append(L("Instead of LIST SPACE you can also specify BODIES, MOONS, STARS, or SPACESHIPS.\n\r"));
+			str.append(L("List what in space? Try one of the following:\n\r"
+						+"LIST SPACE ALL - List everything in space everywhere!!\n\r"
+						+"LIST SPACE WITHIN [DISTANCE] - List within distance of current planet.\n\r"
+						+"LIST SPACE AROUND [X],[Y],[Z] - List all within 1 solar system of coords.\n\r"
+						+"LIST SPACE AROUND [NAME] - List all within 1 solar system of named object.\n\r"
+						+"LIST SPACE AROUND [NAME] WITHIN [DISTANCE] - List all within [distance] of named object.\n\r"
+						+"\n\r[DISTANCE] can be in DM (decameters), KM (kilometers), AU (astro units), or SU (solar system units.\n\r"
+						+"Instead of LIST SPACE you can also specify BODIES, MOONS, STARS, or SPACESHIPS.\n\r"));
 			return str.toString();
 		}
 		final List<SpaceObject> objs=new ArrayList<SpaceObject>();
@@ -3455,10 +4020,10 @@ public class ListCmd extends StdCommand
 				continue;
 			objs.add(obj);
 		}
-		final String[] keywords=CMLib.lang().sessionTranslation(new String[]{"ALL","WITHIN","DISTANCE"});
-		final String[] sortcols=CMLib.lang().sessionTranslation(new String[]{"TYPE","RADIUS","COORDINATES","SPEED","MASS","NAME","COORDSX","COORDSY","COORDSZ"});
-		Long withinDistance=null;
-		long[] centerPoint=null;
+		final String[] keywords=new String[]{"ALL","WITHIN","DISTANCE"};
+		final String[] sortcols=new String[]{"TYPE","RADIUS","COORDINATES","SPEED","MASS","NAME","COORDSX","COORDSY","COORDSZ"};
+		BigDecimal withinDistance=null;
+		Coord3D centerPoint=null;
 		final SpaceObject SO=CMLib.space().getSpaceObject(mob, false);
 		for(int i=1;i<commands.size();i++)
 		{
@@ -3482,20 +4047,20 @@ public class ListCmd extends StdCommand
 					{
 						final String around=CMParms.combine(commands,i,end);
 						final List<String> listStr=CMParms.parseCommas(around,true);
-						long[] coords=null;
+						Coord3D coords=null;
 						if(listStr.size()==3)
 						{
 							final long[] valL=new long[3];
 							for(int x=0;x<3;x++)
 							{
-								final Long newValue=CMLib.english().parseSpaceDistance(listStr.get(x));
+								final BigDecimal newValue=CMLib.english().parseSpaceDistance(listStr.get(x));
 								if(newValue==null)
 									break;
 								else
 								{
 									valL[i]=newValue.longValue();
 									if(i==2)
-										coords=valL;
+										coords=new Coord3D(valL);
 								}
 							}
 						}
@@ -3536,7 +4101,7 @@ public class ListCmd extends StdCommand
 					else
 					{
 						final String within=CMParms.combine(commands,i,end);
-						final Long distance=CMLib.english().parseSpaceDistance(within);
+						final BigDecimal distance=CMLib.english().parseSpaceDistance(within);
 						if(distance==null)
 						{
 							return L("\n\rBad WITHIN parm: '@x1' -- no valid distance specified.\n\r",within);
@@ -3635,17 +4200,17 @@ public class ListCmd extends StdCommand
 								@Override
 								public int compare(final SpaceObject o1, final SpaceObject o2)
 								{
-									int i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates()[b[0][0]])
-											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates()[b[0][0]]));
+									int i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates().getl(b[0][0]))
+											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates().getl(b[0][0])));
 									if (i != 0)
 									{
-										i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates()[b[0][1]])
-											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates()[b[0][1]]));
+										i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates().getl(b[0][1]))
+											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates().getl(b[0][1])));
 									}
 									if (i != 0)
 									{
-										i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates()[b[0][2]])
-											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates()[b[0][2]]));
+										i = Long.valueOf(o1 == null ? Long.MIN_VALUE : o1.coordinates().getl(b[0][2]))
+											.compareTo(Long.valueOf(o2 == null ? Long.MIN_VALUE : o2.coordinates().getl(b[0][2])));
 									}
 									return i;
 								}
@@ -3669,10 +4234,10 @@ public class ListCmd extends StdCommand
 				if(SO!=null)
 					centerPoint=SO.coordinates();
 				else
-					centerPoint=new long[]{0,0,0};
+					centerPoint=new Coord3D(new long[]{0,0,0});
 			}
 			if(withinDistance==null)
-				withinDistance=Long.valueOf(SpaceObject.Distance.SolarSystemRadius.dm+1000000);
+				withinDistance=BigDecimal.valueOf(SpaceObject.Distance.SolarSystemRadius.dm+1000000);
 			final List<SpaceObject> objs2=CMLib.space().getSpaceObjectsByCenterpointWithin(centerPoint, 0, withinDistance.longValue());
 			for(final Iterator<SpaceObject> i=objs.iterator();i.hasNext();)
 			{
@@ -3693,7 +4258,7 @@ public class ListCmd extends StdCommand
 		{
 			str.append(CMStrings.padRight(getSpaceObjectType(obj),COL_LEN1)+" ");
 			str.append(CMStrings.padRight(CMLib.english().sizeDescShort(obj.radius()),COL_LEN2)+" ");
-			str.append(CMStrings.padRight(CMLib.english().coordDescShort(obj.coordinates()),COL_LEN3)+" ");
+			str.append(CMStrings.padRight(CMLib.english().coordDescShort(obj.coordinates().toLongs()),COL_LEN3)+" ");
 			str.append(CMStrings.padRight(CMLib.english().speedDescShort(obj.speed()),COL_LEN4)+" ");
 			str.append(CMStrings.padRight(shortenNumber(obj.getMass(),COL_LEN5),COL_LEN5)+" ");
 			str.append(obj.name()+"\n\r");
@@ -3701,7 +4266,7 @@ public class ListCmd extends StdCommand
 		return str.toString();
 	}
 
-	public String listExpired(final MOB mob)
+	protected String listExpired(final MOB mob)
 	{
 		final StringBuilder buf=new StringBuilder("");
 		if(CMProps.getBoolVar(CMProps.Bool.ACCOUNTEXPIRATION))
@@ -3722,7 +4287,7 @@ public class ListCmd extends StdCommand
 		return buf.toString();
 	}
 
-	public String listEnvResources(final Session viewerS, final String rest)
+	protected String listEnvResources(final Session viewerS, final String rest)
 	{
 		final List<String> parms=CMParms.parse(rest.toUpperCase());
 		final boolean shortList=parms.contains("SHORT");
@@ -3777,7 +4342,7 @@ public class ListCmd extends StdCommand
 		return str.toString();
 	}
 
-	public String listMQL(final MOB mob, final boolean areaFlag, final List<String> commands)
+	protected String listMQL(final MOB mob, final boolean areaFlag, final List<String> commands)
 	{
 		final StringBuilder lines = new StringBuilder("");
 		try
@@ -3832,7 +4397,7 @@ public class ListCmd extends StdCommand
 		return lines.toString();
 	}
 
-	public String listCron(final Session viewerS, final String rest)
+	protected String listCron(final Session viewerS, final String rest)
 	{
 		final StringBuilder str=new StringBuilder("");
 		final int COL_LEN1=CMLib.lister().fixColWidth(5.0,viewerS);
@@ -3843,24 +4408,37 @@ public class ListCmd extends StdCommand
 		{
 			final JournalEntry E = jobs.get(CMath.s_int(rest)-1);
 			str.append(L("^HNAME      ^N: @x1\n\r",E.subj()));
-			final long interval = CMParms.getParmLong(E.data(), "INTERVAL", CMProps.getMillisPerMudHour());
-			str.append(L("^HINTERVAL  ^N: @x1\n\r",CMLib.time().date2EllapsedTime(interval, TimeUnit.SECONDS, false)));
+			final String intervalStr = CMParms.getParmStr(E.data(), "INTERVAL", ""+System.currentTimeMillis());
+			if(CMath.isLong(intervalStr))
+			{
+				final long interval = CMath.s_long(intervalStr);
+				str.append(L("^HINTERVAL  ^N: @x1\n\r",CMLib.time().date2EllapsedTime(interval, TimeUnit.SECONDS, false)));
+			}
+			else
+				str.append(L("^HINTERVAL  ^N: @x1\n\r",intervalStr));
+			str.append(L("^HNEXT ACT  ^N: @x1\n\r",CMLib.time().date2String(E.update())));
 			str.append(L("^HSCRIPT    ^N: \n\r"));
 			str.append(E.msg());
 			str.append("^N\n\r");
 		}
 		else
 		{
-			str.append(CMStrings.padRight(L("##"),COL_LEN1)+" ");
+			str.append(CMStrings.padRight(("##"),COL_LEN1)+" ");
 			str.append(CMStrings.padRight(L("Name"),COL_LEN2)+" ");
 			str.append(L("Interval\n\r"));
 			for(int i=0;i<jobs.size();i++)
 			{
 				final JournalEntry E = jobs.get(i);
-				final long interval = CMParms.getParmLong(E.data(), "INTERVAL", CMProps.getMillisPerMudHour());
 				str.append(CMStrings.padRight(""+(i+1),COL_LEN1+1));
 				str.append(CMStrings.padRight(E.subj(),COL_LEN2+1));
-				str.append(CMLib.time().date2EllapsedTime(interval, TimeUnit.SECONDS, false));
+				final String intervalStr = CMParms.getParmStr(E.data(), "INTERVAL", ""+System.currentTimeMillis());
+				if(CMath.isLong(intervalStr))
+				{
+					final long interval = CMath.s_long(intervalStr);
+					str.append(CMLib.time().date2EllapsedTime(interval, TimeUnit.SECONDS, false));
+				}
+				else
+					str.append(intervalStr);
 				str.append("\n\r");
 			}
 		}
@@ -3890,6 +4468,11 @@ public class ListCmd extends StdCommand
 	public ListCmdEntry getMyCmd(final MOB mob, String s)
 	{
 		s=s.toUpperCase().trim();
+		final ListCmdEntry foundCmd = (ListCmdEntry)CMath.s_valueOf(ListCmdEntry.class, s);
+		if((foundCmd!=null)
+		&&((CMSecurity.isAllowedAnywhereContainsAny(mob, foundCmd.flags))
+			||CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.LISTADMIN)))
+				return foundCmd;
 		for(final ListCmdEntry cmd : ListCmdEntry.values())
 		{
 			for(int i2=0;i2<cmd.cmd.length;i2++)
@@ -3935,7 +4518,7 @@ public class ListCmd extends StdCommand
 		return null;
 	}
 
-	public String listComponents(final Session viewerS)
+	protected String listComponents(final Session viewerS)
 	{
 		final StringBuilder buf=new StringBuilder("^xAbility IDs and their required components: ^N\n\r");
 		for(final String ID : CMLib.ableComponents().getAbilityComponentMap().keySet())
@@ -3948,7 +4531,7 @@ public class ListCmd extends StdCommand
 					buf.append(CMStrings.padRight(ID,20)+": "+s1.trim()+"\n\r");
 			}
 		}
-		buf.append("\n\r^xSpecial component socials: ^N\n\r");
+		buf.append(L("\n\r^xSpecial component socials: ^N\n\r"));
 		if(CMLib.ableComponents().getComponentSocials().size()==0)
 			buf.append("   None.\n\r");
 		else
@@ -3973,13 +4556,14 @@ public class ListCmd extends StdCommand
 		return mask;
 	}
 
-	public String listExpertises(final Session viewerS, final List<String> commands)
+	protected String listExpertises(final Session viewerS, final List<String> commands)
 	{
-		final WikiFlag wiki = getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki = getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		final StringBuilder buf=new StringBuilder("^xAll Defined Expertise Codes: ^N\n\r");
 		final String rest=(commands.size()<2)?"":CMParms.combine(commands,1).toUpperCase();
 		final int COL_LEN=CMLib.lister().fixColWidth(20.0,viewerS);
-		if(wiki==WikiFlag.WIKILIST)
+		if(wiki==ListFmtFlag.WIKILIST)
 		{
 			final Set<String> doneBases=new TreeSet<String>();
 			for(final Enumeration<ExpertiseLibrary.ExpertiseDefinition> e=CMLib.expertises().definitions();e.hasMoreElements();)
@@ -3997,7 +4581,29 @@ public class ListCmd extends StdCommand
 			}
 		}
 		else
-		if(wiki==WikiFlag.WIKIHELP)
+		if(wiki==ListFmtFlag.JSONLIST)
+		{
+			final Set<String> doneBases=new TreeSet<String>();
+			for(final Enumeration<ExpertiseLibrary.ExpertiseDefinition> e=CMLib.expertises().definitions();e.hasMoreElements();)
+			{
+				final ExpertiseLibrary.ExpertiseDefinition def=e.nextElement();
+				if(!doneBases.contains(def.getBaseName()))
+				{
+					doneBases.add(def.getBaseName());
+					String name=def.name();
+					final int x=name.lastIndexOf(' ');
+					if(CMath.isRomanNumeral(name.substring(x+1).trim()))
+						name=name.substring(0, x).trim();
+					final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+					obj.put("Name", name);
+					obj.put("Context", "Expertise");
+					obj.put("Display", name);
+					jsonItems.add(obj);
+				}
+			}
+		}
+		else
+		if(wiki==ListFmtFlag.WIKIHELP || wiki==ListFmtFlag.JSONHELP || wiki==ListFmtFlag.JSONHELPL || wiki==ListFmtFlag.JSONHELPL4000)
 		{
 			final Set<String> doneBases=new TreeSet<String>();
 			for(final Enumeration<ExpertiseLibrary.ExpertiseDefinition> e=CMLib.expertises().definitions();e.hasMoreElements();)
@@ -4020,19 +4626,24 @@ public class ListCmd extends StdCommand
 						desc=desc.substring(11);
 					else
 						desc="";
-					final String helpEOL=CMStrings.getEOL(desc.toString(),"\n\r");
-					buf.append("\n\r=="+name+"==\n\r");
-					buf.append("{{ExpertiseTemplate"
-							+ "|Name="+name
-							+ "|Requires="+CMLib.masking().maskDesc(def.allRequirements(),true)
-							+ "|Description="+CMStrings.replaceAll(desc,helpEOL,helpEOL+helpEOL)
-							+ "|Cost="+def.costDescription()
-							+ "|Level="+def.getMinimumLevel()
-							+ "|ListMask="+CMLib.masking().maskDesc(fixDisplayMask(def.rawListMask()),true)
-							+ "|FinalMask="+CMLib.masking().maskDesc(fixDisplayMask(def.rawFinalMask()),true)
-							+ "|Ranks="+CMLib.expertises().numStages(def.getBaseName())
-							+ "|Flags="+CMStrings.capitalizeAllFirstLettersAndLower(CMParms.toListString(def.getFlagTypes()))
-							+ "}}\n\r");
+					final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+					fields.put("Name", name);
+					fields.put("Requires", CMLib.masking().maskDesc(def.allRequirements(),true));
+					fields.put("Description", desc);
+					fields.put("Cost", def.costDescription());
+					fields.put("Level", Integer.valueOf(def.getMinimumLevel()));
+					fields.put("ListMask", CMLib.masking().maskDesc(fixDisplayMask(def.rawListMask()),true));
+					fields.put("FinalMask", CMLib.masking().maskDesc(fixDisplayMask(def.rawFinalMask()),true));
+					fields.put("Ranks", Integer.valueOf(CMLib.expertises().numStages(def.getBaseName())));
+					fields.put("Flags", CMStrings.capitalizeAllFirstLettersAndLower(CMParms.toListString(def.getFlagTypes())));
+					if(wiki == ListFmtFlag.WIKIHELP)
+					{
+						buf.append("\n\r=="+name+"==\n\r");
+						buf.append(toWikiTemplate("ExpertiseTemplate", fields));
+						buf.append("\n\r");
+					}
+					else
+						jsonItems.add(fields);
 				}
 			}
 		}
@@ -4077,24 +4688,41 @@ public class ListCmd extends StdCommand
 				}
 			}
 		}
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+			return buildJSONArray(jsonItems);
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+			return buildJSONLines(jsonItems);
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+			return buildJSONLines(jsonItems, 4000);
 		if(buf.length()==0)
 			return "None defined.";
 		return buf.toString();
 	}
 
-	public String listSocials(final Session viewerS, final List<String> commands)
+	protected String listSocials(final Session viewerS, final List<String> commands)
 	{
-		final WikiFlag wiki = getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki = getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		final StringBuilder buf=new StringBuilder("^xAll Defined Socials: ^N\n\r");
 		final int COL_LEN=CMLib.lister().fixColWidth(18.0,viewerS);
 		int col=0;
 		for(final String social : CMLib.socials().getSocialsBaseList())
 		{
 			final Social soc=CMLib.socials().fetchSocial(social,false);
-			if(wiki == WikiFlag.WIKILIST)
+			if(wiki == ListFmtFlag.WIKILIST)
 				buf.append("*[["+social+"|"+social+"]]\n\r");
 			else
-			if(wiki == WikiFlag.WIKIHELP)
+			if(wiki == ListFmtFlag.JSONLIST)
+			{
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("Name", social);
+				obj.put("Display", social);
+				jsonItems.add(obj);
+			}
+			else
+			if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
 			{
 				final String targetNoneYouSee;
 				final String targetNoneOthersSee;
@@ -4141,20 +4769,26 @@ public class ListCmd extends StdCommand
 					targetSelfYouSee = "";
 					targetSelfOthersSee = "";
 				}
-				buf.append("\n\r=="+CMStrings.capitalizeAndLower(soc.baseName())+"==\n\r");
-				buf.append("{{SocialTemplate"
-						+ "|Name="+CMStrings.capitalizeAndLower(soc.baseName())
-						+ "|Target="+soc.targetName()
-						+ "|OptArg="+soc.argumentName()
-						+ "|TargetNoneUSee="+targetNoneYouSee
-						+ "|TargetNoneTheySee="+targetNoneOthersSee
-						+ "|TargetSomeoneNoTarget="+targetSomeoneNoTarget
-						+ "|TargetSomeoneUSee="+targetSomeoneYouSee
-						+ "|TargetSomeoneTargetSees="+targetSomeoneTargetSees
-						+ "|TargetSomeoneOthersSee="+targetSomeoneOthersSee
-						+ "|TargetSelfUSee="+targetSelfYouSee
-						+ "|TargetSelfOthersSee="+targetSelfOthersSee
-						+ "}}\n\r");
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("Name", CMStrings.capitalizeAndLower(soc.baseName()));
+				fields.put("Target", soc.targetName());
+				fields.put("OptArg", soc.argumentName());
+				fields.put("TargetNoneUSee", targetNoneYouSee);
+				fields.put("TargetNoneTheySee", targetNoneOthersSee);
+				fields.put("TargetSomeoneNoTarget", targetSomeoneNoTarget);
+				fields.put("TargetSomeoneUSee", targetSomeoneYouSee);
+				fields.put("TargetSomeoneTargetSees", targetSomeoneTargetSees);
+				fields.put("TargetSomeoneOthersSee", targetSomeoneOthersSee);
+				fields.put("TargetSelfUSee", targetSelfYouSee);
+				fields.put("TargetSelfOthersSee", targetSelfOthersSee);
+				if(wiki == ListFmtFlag.WIKIHELP)
+				{
+					buf.append("\n\r=="+CMStrings.capitalizeAndLower(soc.baseName())+"==\n\r");
+					buf.append(toWikiTemplate("SocialTemplate", fields));
+					buf.append("\n\r");
+				}
+				else
+					jsonItems.add(fields);
 			}
 			else
 			{
@@ -4167,12 +4801,20 @@ public class ListCmd extends StdCommand
 				}
 			}
 		}
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+			return buildJSONArray(jsonItems);
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+			return buildJSONLines(jsonItems);
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+			return buildJSONLines(jsonItems, 4000);
 		if(buf.length()==0)
 			return "None defined.";
 		return buf.toString();
 	}
 
-	public String listTitles(final Session viewerS)
+	protected String listTitles(final Session viewerS)
 	{
 		final StringBuilder buf=new StringBuilder("^xAll Defined Auto-Titles: ^N\n\r");
 		for(final Enumeration<String> e=CMLib.awards().autoTitles();e.hasMoreElements();)
@@ -4186,21 +4828,21 @@ public class ListCmd extends StdCommand
 		return buf.toString();
 	}
 
-	public String listAutoAwards(final Session viewerS)
+	protected String listAutoAwards(final Session viewerS)
 	{
 		final StringBuilder buf=new StringBuilder("^xAll Auto-Award Rules: ^N\n\r");
 		int i=1;
 		final int COL_LEN1=CMLib.lister().fixColWidth(17.0,viewerS);
 		final int COL_LEN2=CMLib.lister().fixColWidth(17.0,viewerS);
-		final int COL_LEN3=CMLib.lister().fixColWidth(79-18-18-3,viewerS);
-		buf.append("## ");
+		final int COL_LEN3=CMLib.lister().fixColWidth(79-18-18-4,viewerS);
+		buf.append("### ");
 		buf.append(CMStrings.padRight(L("Player Mask"), COL_LEN1)).append(" ");
 		buf.append(CMStrings.padRight(L("Date Mask"), COL_LEN2)).append(" ");
 		buf.append(L("Properties")).append("\n\r");
 		for(final Enumeration<AutoProperties> ap = CMLib.awards().getAutoProperties();ap.hasMoreElements();)
 		{
 			final AutoProperties AP = ap.nextElement();
-			buf.append(CMStrings.padRight(""+i, 3));
+			buf.append(CMStrings.padRight(""+i, 4));
 			buf.append(CMStrings.padRight(AP.getPlayerMask(), COL_LEN1)).append(" ");
 			buf.append(CMStrings.padRight(AP.getDateMask(), COL_LEN2)).append(" ");
 			final StringBuilder p1 = new StringBuilder("");
@@ -4219,7 +4861,7 @@ public class ListCmd extends StdCommand
 		return buf.toString();
 	}
 
-	public String listAchievements(final Session viewerS)
+	protected String listAchievements(final Session viewerS)
 	{
 		final StringBuilder str=new StringBuilder();
 		final int COL_LEN1=CMLib.lister().fixColWidth(17.0,viewerS);
@@ -4301,6 +4943,16 @@ public class ListCmd extends StdCommand
 					case CLANXP:
 						rewardDisplay.append(((AmountAward)award).getAmount()+" Clan XP ");
 						break;
+					case ITEM:
+					case MOB:
+					{
+						final CatalogAward itm = (CatalogAward)award;
+						if(itm.getAmount() == 1)
+							rewardDisplay.append(itm.getItemName());
+						else
+							rewardDisplay.append(itm.getAmount()+" "+CMLib.english().removeArticleLead(itm.getItemName())+"s");
+						break;
+					}
 					default:
 						break;
 					}
@@ -4330,7 +4982,7 @@ public class ListCmd extends StdCommand
 		return str.toString();
 	}
 
-	public String listClanGovernments(final Session viewerS, final List<String> commands)
+	protected String listClanGovernments(final Session viewerS, final List<String> commands)
 	{
 		final StringBuilder buf=new StringBuilder("^xAll Clan Governments: ^N\n\r");
 		int glen=0;
@@ -4345,7 +4997,7 @@ public class ListCmd extends StdCommand
 		return buf.toString();
 	}
 
-	public String listClans(final Session viewerS, final List<String> commands)
+	protected String listClans(final Session viewerS, final List<String> commands)
 	{
 		final StringBuilder buf=new StringBuilder("^xAll Clans: ^N\n\r");
 		int clen=0;
@@ -4367,7 +5019,7 @@ public class ListCmd extends StdCommand
 		return buf.toString();
 	}
 
-	public StringBuilder listContent(final MOB mob, final List<String> commands)
+	protected StringBuilder listContent(final MOB mob, final List<String> commands)
 	{
 		commands.remove(0);
 		Enumeration<Room> roomsToDo=null;
@@ -4398,8 +5050,8 @@ public class ListCmd extends StdCommand
 		final int SCREEN_LEN2=CMLib.lister().fixColWidth(35.0,mob);
 		final int SCREEN_LEN3=CMLib.lister().fixColWidth(3.0,mob);
 		final int SCREEN_LIMIT=CMLib.lister().fixColWidth(22.0 - (2*3),mob);
-		buf.append("^N"+CMStrings.padRight("Class",SCREEN_LEN1)+": "+CMStrings.padRight("Display/Name",SCREEN_LEN2)+": "
-				+CMStrings.padRight("Lvl",SCREEN_LEN3)+": "
+		buf.append("^N"+CMStrings.padRight(L("Class"),SCREEN_LEN1)+": "+CMStrings.padRight(L("Display/Name"),SCREEN_LEN2)+": "
+				+CMStrings.padRight(L("Lvl"),SCREEN_LEN3)+": "
 				+CMStrings.limit("Align/Container",SCREEN_LIMIT)
 				+"^N\n\r");
 		buf.append("^N"+CMStrings.repeat('-',SCREEN_LEN1)+": "+CMStrings.repeat('-',SCREEN_LEN2)+": "
@@ -4459,7 +5111,7 @@ public class ListCmd extends StdCommand
 		return buf;
 	}
 
-	public void listPolls(final MOB mob, final List<String> commands)
+	protected void listPolls(final MOB mob, final List<String> commands)
 	{
 		final Iterator<Poll> i=CMLib.polls().getPollList();
 		if(!i.hasNext())
@@ -4483,19 +5135,8 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void listFileUse(final MOB mob, final Session S, String fileName)
+	protected void listFileUse(final MOB mob, final Session S, String fileName)
 	{
-		CMFile F = new CMFile(fileName,mob,CMFile.FLAG_LOGERRORS);
-		if((!F.exists())||(!F.canRead()))
-		{
-			F = new CMFile(Resources.makeFileResourceName(fileName),mob,CMFile.FLAG_LOGERRORS);
-			if((!F.exists())||(!F.canRead()))
-			{
-				if(S!=null)
-					S.safeRawPrintln(L("File not found: @x1",fileName));
-				return;
-			}
-		}
 		if(S!=null)
 			S.safeRawPrintln(L("Searching..."));
 
@@ -4510,7 +5151,7 @@ public class ListCmd extends StdCommand
 				for(final String foundPath : found.keySet())
 				{
 					final String lfoundPath = foundPath.toLowerCase();
-					if(lfoundPath.endsWith(fileName) || fileName.endsWith(lfoundPath))
+					if(lfoundPath.indexOf(fileName)>=0)
 					{
 						if(S!=null)
 							S.println(L("Found '@x1' on @x2 in room @x3.",foundPath,found.get(foundPath).iterator().next().Name(),CMLib.map().getExtendedRoomID(R)));
@@ -4523,7 +5164,7 @@ public class ListCmd extends StdCommand
 			S.safeRawPrintln(L("Done."));
 	}
 
-	public void listLog(final MOB mob, final List<String> commands)
+	protected void listLog(final MOB mob, final List<String> commands)
 	{
 		final int pageBreak=((mob.playerStats()!=null)?mob.playerStats().getPageBreak():0);
 		int lineNum=0;
@@ -4551,6 +5192,7 @@ public class ListCmd extends StdCommand
 		int start = 0;
 		final int logSize = Log.instance().numLines();
 		int end = logSize;
+		String mask="";
 		final Log.LogReader log = Log.instance().getLogReader();
 
 		for(int i=1;i<commands.size();i++)
@@ -4603,6 +5245,8 @@ public class ListCmd extends StdCommand
 					return;
 				}
 			}
+			else
+				mask=(mask+" "+s).trim();
 		}
 		if(end>=logSize)
 			end=logSize;
@@ -4613,7 +5257,9 @@ public class ListCmd extends StdCommand
 		int shownLineNum=0;
 		while((line!=null)&&(mob.session()!=null)&&(!mob.session().isStopped()))
 		{
-			if((lineNum>start)&&(lineNum<=end))
+			if((lineNum>start)
+			&&(lineNum<=end)
+			&&((mask.length()==0)||(line.indexOf(mask)>=0)))
 			{
 				mob.session().safeRawPrintln(line);
 				if((pageBreak>0)&&(shownLineNum>=pageBreak))
@@ -4709,7 +5355,13 @@ public class ListCmd extends StdCommand
 		GOVERNMENTS("GOVERNMENTS",new SecFlag[]{SecFlag.CMDCLANS}),
 		CLANS("CLANS",new SecFlag[]{SecFlag.CMDCLANS}),
 		DEBUGFLAG("DEBUGFLAG",new SecFlag[]{SecFlag.LISTADMIN}),
+		DEBUGFLAGS("DEBUGFLAGS",new SecFlag[]{SecFlag.LISTADMIN}),
+		DEBUGS("DEBUGS",new SecFlag[]{SecFlag.LISTADMIN}),
 		DISABLEFLAG("DISABLEFLAG",new SecFlag[]{SecFlag.LISTADMIN}),
+		DISABLEFLAGS("DISABLEFLAGS",new SecFlag[]{SecFlag.LISTADMIN}),
+		DISABLEDS("DISABLEDS",new SecFlag[]{SecFlag.LISTADMIN}),
+		DISABLES("DISABLES",new SecFlag[]{SecFlag.LISTADMIN}),
+		HOSTS("HOSTS",new SecFlag[]{SecFlag.LISTADMIN}),
 		ENABLEFLAG("ENABLEFLAG",new SecFlag[]{SecFlag.LISTADMIN}),
 		ALLQUALIFYS("ALLQUALIFYS",new SecFlag[]{SecFlag.CMDABILITIES,SecFlag.LISTADMIN}),
 		NEWS("NEWS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.JOURNALS,SecFlag.NEWS}),
@@ -4727,7 +5379,7 @@ public class ListCmd extends StdCommand
 		EXPIRED("EXPIRED",new SecFlag[]{SecFlag.CMDPLAYERS}),
 		SQL("SQL",new SecFlag[]{SecFlag.CMDDATABASE}),
 		SHIPS("SHIPS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDAREAS,SecFlag.CMDPLAYERS}),
-		COMMANDS("COMMANDS",new SecFlag[]{SecFlag.LISTADMIN}),
+		COMMANDS("COMMANDS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDCOMMANDS}),
 		FILEUSE("FILEUSE",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDAREAS}),
 		SOCIALS("SOCIALS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDSOCIALS,SecFlag.AREA_CMDSOCIALS}),
 		AREATYPES("AREATYPES",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDAREAS}),
@@ -4740,6 +5392,15 @@ public class ListCmd extends StdCommand
 		CRON("CRON",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDCRON}),
 		SELECT("SELECT:",new SecFlag[]{SecFlag.LISTADMIN}),
 		TRACKINGFLAGS("TRACKINGFLAGS", new SecFlag[] {SecFlag.LISTADMIN}),
+		DBCONNECTIONS("DBCONNECTIONS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDDATABASE}),
+		MSGTYPES("MSGTYPES", new SecFlag[] {SecFlag.LISTADMIN}),
+		MSGMASKS("MSGMASKS", new SecFlag[] {SecFlag.LISTADMIN}),
+		HELP("HELP", new SecFlag[] {SecFlag.LISTADMIN}),
+		LIST("LIST", new SecFlag[] {SecFlag.LISTADMIN}),
+		TAGS("TAGS", new SecFlag[] {SecFlag.LISTADMIN}),
+		STOCKS("STOCKS",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDAREAS}),
+		MISCHELP("MISCHELP",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDHELP}),
+		MISCAHELP("MISCAHELP",new SecFlag[]{SecFlag.LISTADMIN,SecFlag.CMDHELP}),
 		;
 		public String[]			   cmd;
 		public CMSecurity.SecGroup flags;
@@ -4778,7 +5439,7 @@ public class ListCmd extends StdCommand
 		return !sess.isStopped();
 	}
 
-	public void listNews(final MOB mob, final List<String> commands)
+	protected void listNews(final MOB mob, final List<String> commands)
 	{
 		final String theRest=CMParms.combine(commands,1);
 		final Item I=CMClass.getItem("StdJournal");
@@ -4792,7 +5453,7 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void listSql(final MOB mob, final String rest)
+	protected void listSql(final MOB mob, final String rest)
 	{
 		mob.tell(L("SQL Query: @x1",rest));
 		try
@@ -4820,7 +5481,8 @@ public class ListCmd extends StdCommand
 		STATE("State", 10),
 		HIDDEN("Hiddn", 6),
 		PIETY("Piety",50),
-		CACHED("Cached", 6)
+		CACHED("Cached", 6),
+		RACE("Race", 15)
 		;
 
 		public String	shortName;
@@ -4875,6 +5537,14 @@ public class ListCmd extends StdCommand
 					}
 					return piety.toString();
 				}
+			case RACE:
+				if(A.isAreaStatsLoaded())
+				{
+					final Race R = A.getAreaRace();
+					if(R != null)
+						return R.ID();
+				}
+				return "";
 			default:
 				return "";
 			}
@@ -4900,12 +5570,12 @@ public class ListCmd extends StdCommand
 			return null;
 	}
 
-	public void listCommands(final MOB mob, final List<String> commands)
+	protected void listCommands(final MOB mob, final List<String> commands)
 	{
-
 		String rest="";
 		MOB whoM=mob;
-		final WikiFlag wiki = getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki = getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		boolean time=false;
 		if(commands.size()>1)
 		{
@@ -4917,7 +5587,7 @@ public class ListCmd extends StdCommand
 				whoM=CMLib.players().getLoadPlayer(rest);
 				if(whoM==null)
 				{
-					mob.tell("No '"+rest+"'");
+					mob.tell(L("No '@x1'",rest));
 					return;
 				}
 			}
@@ -4933,26 +5603,15 @@ public class ListCmd extends StdCommand
 			final String[] access=C.getAccessWords();
 			if((access!=null)
 			&&(access.length>0)
-			&&(access[0].length()>0)
-			&&(!done.contains(access[0]))
-			&&(C.securityCheck(whoM)))
+			&&(access[0].length()>0))
 			{
-				done.add(access[0]);
-				if(time)
-					commandSet.add(access[0] + "("+C.actionsCost(mob, commandSet)+", "+C.combatActionsCost(mob, commandSet)+")");
-				else
-					commandSet.add(access[0]);
-			}
-		}
-		if(!time)
-		{
-			for(final Enumeration<Ability> a=whoM.allAbilities();a.hasMoreElements();)
-			{
-				final Ability A=a.nextElement();
-				if((A!=null)&&(A.triggerStrings()!=null)&&(A.triggerStrings().length>0)&&(!done.contains(A.triggerStrings()[0])))
+				if(!done.contains(access[0]))
 				{
-					done.add(A.triggerStrings()[0]);
-					commandSet.add(A.triggerStrings()[0]);
+					done.add(access[0]);
+					if(time)
+						commandSet.add(access[0] + (C.isGeneric()?"^y*^?":"") + "("+C.actionsCost(mob, commandSet)+", "+C.combatActionsCost(mob, commandSet)+")");
+					else
+						commandSet.add(access[0] + (C.isGeneric()?"^y*^?":""));
 				}
 			}
 		}
@@ -4961,12 +5620,20 @@ public class ListCmd extends StdCommand
 		for(final Iterator<String> i=commandSet.iterator();i.hasNext();)
 		{
 			final String s=i.next();
-			if(wiki == WikiFlag.WIKILIST)
+			if(wiki == ListFmtFlag.WIKILIST)
 			{
 				commandList.append("*[["+s+"|"+s+"]]\n\r");
 			}
 			else
-			if(wiki == WikiFlag.WIKIHELP)
+			if(wiki == ListFmtFlag.JSONLIST)
+			{
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("Name", s);
+				obj.put("Display", s);
+				jsonItems.add(obj);
+			}
+			else
+			if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
 			{
 				String help=CMLib.help().getHelpText(s,null,false,true);
 				if(help==null)
@@ -5020,16 +5687,20 @@ public class ListCmd extends StdCommand
 					helpStr=helpStr.substring(end+1).trim();
 				}
 
-				final String helpEOL=CMStrings.getEOL(helpStr,"\n\r");
-				helpStr = CMStrings.replaceAll(helpStr,helpEOL,helpEOL+helpEOL);
-				commandList.append("\n\r=="+s+"==\n\r");
-				commandList.append("{{CommandTemplate"
-								+ "|Name="+s
-								+ "|Usage="+wikiFix(usage,GOOD_WIKI_CHARS,false)
-								+ "|Examples="+wikiFix(example,GOOD_WIKI_CHARS,false)
-								+ "|Shorts="+wikiFix(shorts,GOOD_WIKI_CHARS,false)
-								+ "|Description="+wikiFix(helpStr,GOOD_WIKI_CHARS,false)
-								+ "}}\n\r");
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("Name", s);
+				fields.put("Usage", usage);
+				fields.put("Examples", example);
+				fields.put("Shorts", shorts);
+				fields.put("Description", helpStr);
+				if(wiki == ListFmtFlag.WIKIHELP)
+				{
+					commandList.append("\n\r=="+s+"==\n\r");
+					commandList.append(toWikiTemplate("CommandTemplate", fields,"*"));
+					commandList.append("\n\r");
+				}
+				else
+					jsonItems.add(fields);
 			}
 			else
 			{
@@ -5048,10 +5719,27 @@ public class ListCmd extends StdCommand
 			}
 		}
 		if(mob.session()!=null)
-			mob.session().rawPrint(commandList.toString());
+			mob.session().colorOnlyPrint(commandList.toString());
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+		{
+			if(mob.session()!=null)
+				mob.session().wraplessPrint(buildJSONArray(jsonItems));
+		}
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+		{
+			if(mob.session()!=null)
+				mob.session().wraplessPrint(buildJSONLines(jsonItems));
+		}
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+		{
+			if(mob.session()!=null)
+				mob.session().wraplessPrint(buildJSONLines(jsonItems, 4000));
+		}
 	}
 
-	public void listManufacturers(final MOB mob, final List<String> commands)
+	protected void listManufacturers(final MOB mob, final List<String> commands)
 	{
 		final StringBuffer str=new StringBuffer("");
 		str.append(CMStrings.padRight(L("Name"), 20)).append(" ");
@@ -5097,7 +5785,7 @@ public class ListCmd extends StdCommand
 			mob.session().rawPrint(str.toString());
 	}
 
-	public void addEnumeratedStatCodes(final Enumeration<? extends Modifiable> e, final Set<String> allKnownFields, final StringBuffer allFieldsMsg)
+	protected void addEnumeratedStatCodes(final Enumeration<? extends Modifiable> e, final Set<String> allKnownFields, final StringBuffer allFieldsMsg)
 	{
 		for(;e.hasMoreElements();)
 		{
@@ -5114,7 +5802,7 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void listStats(final MOB mob, final List<String> commands)
+	protected void listStats(final MOB mob, final List<String> commands)
 	{
 		final String wd=CMParms.combine(commands,1);
 		if(wd.length()==0)
@@ -5152,6 +5840,14 @@ public class ListCmd extends StdCommand
 					allFieldsMsg.append(stat.toString()+" ");
 				}
 			}
+			for(final Area.Stats stat : Area.Stats.values() )
+			{
+				if(!allKnownFields.contains(stat.toString()))
+				{
+					allKnownFields.add(stat.toString());
+					allFieldsMsg.append(stat.toString()+" ");
+				}
+			}
 			mob.tell(L("All Generic Stats: @x1",allFieldsMsg.toString()));
 			return;
 		}
@@ -5160,9 +5856,11 @@ public class ListCmd extends StdCommand
 		if(o instanceof Modifiable)
 		{
 			if(o instanceof CMObject)
-				mob.tell("Stats for '"+((CMObject)o).ID()+"': "+CMParms.toListString(((Modifiable)o).getStatCodes()));
+				mob.tell(L("Stats for '@x1': @x2",((CMObject)o).ID(),CMParms.toListString(((Modifiable)o).getStatCodes())));
 			else
-				mob.tell("Stats for '"+o.toString()+"': "+CMParms.toListString(((Modifiable)o).getStatCodes()));
+				mob.tell(L("Stats for '@x1': @x2",o.toString(),CMParms.toListString(((Modifiable)o).getStatCodes())));
+			if(o instanceof Area)
+				mob.tell(L("Also': @x1",CMParms.toListString(Area.Stats.values())));
 		}
 		else
 		{
@@ -5180,13 +5878,13 @@ public class ListCmd extends StdCommand
 					P=CMLib.map().getArea(wd);
 			}
 			if(P!=null)
-				mob.tell("Stats for '"+P.ID()+"': "+CMParms.toListString(P.getStatCodes()));
+				mob.tell(L("Stats for '@x1': @x2",P.ID(),CMParms.toListString(P.getStatCodes())));
 			else
-				mob.tell("Don't know about any stats for '"+wd+"'.");
+				mob.tell(L("Don't know about any stats for '@x1'.",wd));
 		}
 	}
 
-	public void listCurrents(final MOB mob, final List<String> commands)
+	protected void listCurrents(final MOB mob, final List<String> commands)
 	{
 		final StringBuffer str=new StringBuffer("");
 		for(final String key : CMLib.tech().getMakeRegisteredKeys())
@@ -5210,7 +5908,7 @@ public class ListCmd extends StdCommand
 			mob.session().rawPrint(str.toString());
 	}
 
-	public void listShips(final MOB mob, final List<String> commands)
+	protected void listShips(final MOB mob, final List<String> commands)
 	{
 		final Session viewerS = mob.session();
 		final StringBuffer str=new StringBuffer("");
@@ -5223,8 +5921,8 @@ public class ListCmd extends StdCommand
 		{
 			final Boardable S=s.nextElement();
 			str.append(CMStrings.padRight(S.Name(), CMLib.lister().fixColWidth(30.0,viewerS))).append(" ");
-			if((S instanceof SpaceObject)&&(((SpaceShip)S).getIsDocked()==null))
-				str.append(CMStrings.padRight(CMParms.toListString(((SpaceObject)S).coordinates()), CMLib.lister().fixColWidth(30.0,viewerS))).append(" ");
+			if((S instanceof SpaceObject)&&(S.getIsDocked()==null))
+				str.append(CMStrings.padRight(CMParms.toListString(((SpaceObject)S).coordinates().toLongs()), CMLib.lister().fixColWidth(30.0,viewerS))).append(" ");
 			else
 				str.append(CMStrings.padRight(CMLib.map().getExtendedRoomID(CMLib.map().roomLocation(S)), CMLib.lister().fixColWidth(30.0,viewerS))).append(" ");
 			if(S instanceof SpaceObject)
@@ -5240,11 +5938,12 @@ public class ListCmd extends StdCommand
 			mob.session().rawPrint(str.toString());
 	}
 
-	public void listAbilities(final MOB mob, final Session s, final List<String> commands, String title, int ofType)
+	protected void listAbilities(final MOB mob, final Session s, final List<String> commands, String title, int ofType)
 	{
 		int domain=0;
 		Enumeration<Ability> enumA = CMClass.abilities();
-		final WikiFlag wiki = this.getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki = this.getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		for(int i=1;i<commands.size();i++)
 		{
 			final String str=commands.get(i);
@@ -5308,7 +6007,7 @@ public class ListCmd extends StdCommand
 				}
 			}
 		}
-		if(wiki == WikiFlag.WIKILIST)
+		if(wiki == ListFmtFlag.WIKILIST)
 		{
 			if(title.length()==0)
 				s.println("===Abilities===");
@@ -5322,7 +6021,33 @@ public class ListCmd extends StdCommand
 			s.wraplessPrintln(CMLib.lister().buildWikiList(sortedAs.elements(), ofType|domain).toString());
 		}
 		else
-		if(wiki == WikiFlag.WIKIHELP)
+		if(wiki == ListFmtFlag.JSONLIST)
+		{
+			final XVector<Ability> sortedAs = new XVector<Ability>(enumA);
+			CMClass.sortEnvironmentalsByName(sortedAs);
+			for(final Enumeration<Ability> e=sortedAs.elements();e.hasMoreElements();)
+			{
+				final Ability A=e.nextElement();
+				if((ofType>=0)&&(ofType!=Ability.ALL_ACODES))
+				{
+					if((A.classificationCode()&Ability.ALL_ACODES)!=ofType)
+						continue;
+				}
+				if(domain>0)
+				{
+					if((A.classificationCode()&Ability.ALL_DOMAINS)!=domain)
+						continue;
+				}
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("ID", A.ID());
+				obj.put("Name", A.name());
+				jsonItems.add(obj);
+			}
+			if(s!=null)
+				s.wraplessPrint(buildJSONArray(jsonItems));
+		}
+		else
+		if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
 		{
 			final StringBuilder str=new StringBuilder("");
 			final XVector<Ability> sortedAs = new XVector<Ability>(enumA);
@@ -5348,7 +6073,10 @@ public class ListCmd extends StdCommand
 				{
 					final CharClass C=CMClass.getCharClass(avail.getFirst(c));
 					final Integer I=avail.getSecond(c);
-					availStr.append("[["+C.name()+"("+C.baseClass()+")|"+C.name(I.intValue())+"("+I.intValue()+")]] ");
+					if(wiki==ListFmtFlag.WIKIHELP)
+						availStr.append("[["+C.name()+"("+C.baseClass()+")|"+C.name(I.intValue())+"("+I.intValue()+")]] ");
+					else
+						availStr.append((availStr.length()>0)?", ":"").append(C.name(I.intValue())).append("(").append(I.intValue()).append(")");
 				}
 				final StringBuilder allowsStr=new StringBuilder("");
 				for(final Iterator<String> i=CMLib.expertises().filterUniqueExpertiseIDList(CMLib.ableMapper().getAbilityAllowsList(A.ID()));i.hasNext();)
@@ -5361,15 +6089,23 @@ public class ListCmd extends StdCommand
 						final int x=name.lastIndexOf(' ');
 						if(CMath.isRomanNumeral(name.substring(x+1).trim()))
 							name=name.substring(0, x).trim();
-						allowsStr.append("[["+name+"(Expertise)|"+name+"]]").append(" ");
+						if(wiki==ListFmtFlag.WIKIHELP)
+							allowsStr.append("[["+name+"(Expertise)|"+name+"]]").append(" ");
+						else
+							allowsStr.append((allowsStr.length()>0)?", ":"").append(name);
 					}
 					else
 					{
 						final Ability A2=CMClass.getAbilityPrototype(ID);
 						if(A2!=null)
-							allowsStr.append("[["+A2.ID()+"|"+A2.name()+"]]").append(" ");
+						{
+							if(wiki==ListFmtFlag.WIKIHELP)
+								allowsStr.append("[["+A2.ID()+"|"+A2.name()+"]]").append(" ");
+							else
+								allowsStr.append((allowsStr.length()>0)?", ":"").append(A2.name());
+						}
 						else
-							allowsStr.append(ID).append(" ");
+							allowsStr.append((allowsStr.length()>0)?", ":"").append(ID);
 					}
 				}
 				final String cost=CMLib.help().getAbilityCostDesc(A, null);
@@ -5470,26 +6206,40 @@ public class ListCmd extends StdCommand
 					prereqs="";
 				else
 					prereqs=CMLib.ableMapper().formatPreRequisites(DV);
-				str.append("\n\r==="+A.name()+"===\n\r");
-				str.append("{{"+templateName
-						+ "|ID="+A.ID()
-						+ "|Name="+A.name()
-						+ "|Domain=[["+domainID+"(Domain)|"+domainName+"]]"
-						+ "|Available="+availStr.toString()
-						+ "|Allows="+allowsStr.toString()
-						+ "|Requires="+prereqs
-						+ "|Align="+alignment
-						+ "|UseCost="+cost
-						+ "|Quality="+quality
-						+ "|Targets="+targets
-						+ "|Range="+range
-						+ "|Commands="+CMParms.toListString(A.triggerStrings())
-						+ "|Usage="+wikiFix(usage,GOOD_WIKI_CHARS,false)
-						+ "|Examples="+example
-						+ "|Description="+wikiFix(helpStr,GOOD_WIKI_CHARS,false)
-						+ "}}\n\r");
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("ID", A.ID());
+				fields.put("Name", A.name());
+				fields.put("Domain", wiki==ListFmtFlag.WIKIHELP ? "[["+domainID+"(Domain)|"+domainName+"]]" : domainName);
+				fields.put("Available", availStr.toString());
+				fields.put("Allows", allowsStr.toString());
+				fields.put("Requires", prereqs);
+				fields.put("Align", alignment);
+				fields.put("UseCost", cost);
+				fields.put("Quality", quality);
+				fields.put("Targets", targets);
+				fields.put("Range", range);
+				fields.put("Commands", CMParms.toListString(A.triggerStrings()));
+				fields.put("Usage", usage);
+				fields.put("Examples", example);
+				fields.put("Description", helpStr);
+				if(wiki == ListFmtFlag.WIKIHELP)
+				{
+					str.append("\n\r==="+A.name()+"===\n\r");
+					str.append(toWikiTemplate(templateName, fields,"Usage","Description"));
+					str.append("\n\r");
+				}
+				else
+					jsonItems.add(fields);
 			}
 			s.wraplessPrintln(str.toString());
+			if(wiki == ListFmtFlag.JSONHELP)
+				s.wraplessPrint(buildJSONArray(jsonItems));
+			else 
+			if(wiki == ListFmtFlag.JSONHELPL)
+				s.wraplessPrint(buildJSONLines(jsonItems));
+			else 
+			if(wiki == ListFmtFlag.JSONHELPL4000)
+				s.wraplessPrint(buildJSONLines(jsonItems, 4000));
 		}
 		else
 		{
@@ -5498,10 +6248,11 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void listBehaviors(final MOB mob, final Session s, final List<String> commands, String title)
+	protected void listBehaviors(final MOB mob, final Session s, final List<String> commands, String title)
 	{
-		final WikiFlag wiki = this.getWikiFlagRemoved(commands);
-		if(wiki == WikiFlag.WIKILIST)
+		final ListFmtFlag wiki = this.getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
+		if(wiki == ListFmtFlag.WIKILIST)
 		{
 			if(title.length()==0)
 				title="Behaviors";
@@ -5509,7 +6260,21 @@ public class ListCmd extends StdCommand
 			s.wraplessPrintln(CMLib.lister().buildWikiList(CMClass.behaviors(), 0).toString());
 		}
 		else
-		if(wiki == WikiFlag.WIKIHELP)
+		if(wiki == ListFmtFlag.JSONLIST)
+		{
+			for(final Enumeration<Behavior> e=CMClass.behaviors();e.hasMoreElements();)
+			{
+				final Behavior B=e.nextElement();
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("ID", B.ID());
+				obj.put("Name", B.name());
+				jsonItems.add(obj);
+			}
+			if(s!=null)
+				s.wraplessPrint(buildJSONArray(jsonItems));
+		}
+		else
+		if(wiki == ListFmtFlag.WIKIHELP || wiki == ListFmtFlag.JSONHELP || wiki == ListFmtFlag.JSONHELPL || wiki == ListFmtFlag.JSONHELPL4000)
 		{
 			final StringBuilder str=new StringBuilder("");
 			for(final Enumeration<Behavior> e=CMClass.behaviors();e.hasMoreElements();)
@@ -5570,16 +6335,30 @@ public class ListCmd extends StdCommand
 				}
 				final String helpEOL=CMStrings.getEOL(helpStr,"\n\r");
 				helpStr = CMStrings.replaceAll(helpStr,helpEOL,helpEOL+helpEOL);
-				str.append("\n\r=="+B.name()+"==\n\r");
-				str.append("{{BehaviorTemplate"
-						+ "|Name="+B.name()
-						+ "|Targets="+wikiFix(targets,GOOD_WIKI_CHARS,false)
-						+ "|Usage="+wikiFix(usage,GOOD_WIKI_CHARS,false)
-						+ "|Examples="+wikiFix(example,GOOD_WIKI_CHARS,false)
-						+ "|Description="+wikiFix(helpStr,GOOD_WIKI_CHARS,false)
-						+ "}}\n\r");
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("Name", B.name());
+				fields.put("Targets", targets);
+				fields.put("Usage", usage);
+				fields.put("Examples", example);
+				fields.put("Description", helpStr);
+				if(wiki == ListFmtFlag.WIKIHELP)
+				{
+					str.append("\n\r=="+B.name()+"==\n\r");
+					str.append(toWikiTemplate("BehaviorTemplate", fields,"*"));
+					str.append("\n\r");
+				}
+				else
+					jsonItems.add(fields);
 			}
 			s.wraplessPrintln(str.toString());
+			if(wiki == ListFmtFlag.JSONHELP)
+				s.wraplessPrint(buildJSONArray(jsonItems));
+			else 
+			if(wiki == ListFmtFlag.JSONHELPL)
+				s.wraplessPrint(buildJSONLines(jsonItems));
+			else 
+			if(wiki == ListFmtFlag.JSONHELPL4000)
+				s.wraplessPrint(buildJSONLines(jsonItems, 4000));
 		}
 		else
 		{
@@ -5590,7 +6369,7 @@ public class ListCmd extends StdCommand
 		}
 	}
 
-	public void listTimeZones(final MOB mob, final List<String> commands, final Filterer<Area> filter)
+	protected void listTimeZones(final MOB mob, final List<String> commands, final Filterer<Area> filter)
 	{
 		if(mob==null)
 			return;
@@ -5663,7 +6442,56 @@ public class ListCmd extends StdCommand
 			S.colorOnlyPrint(str.toString(), true);
 	}
 
-	public void listAreas(final MOB mob, final List<String> commands, final Filterer<Area> filter)
+	protected void listStocks(final MOB mob, final List<String> commands)
+	{
+		if(mob==null)
+			return;
+		final Session S = mob.session();
+		if(S==null)
+			return;
+		final StringBuilder str = new StringBuilder("");
+		final int[] colWidths = new int[] {50, 8, 15};
+		CMLib.lister().fixColWidths(colWidths, S);
+		str.append(L("Stocks (@x1)\n\r",""));
+		str.append("^H!^w")
+			.append(CMStrings.padRight(L("Stock ID"),colWidths[0])).append("^H!^w")
+			.append(CMStrings.padRight(L("Price"),colWidths[1])).append("^H!^w")
+			.append(CMStrings.padRight(L("Area"),colWidths[2])).append("^H!^w")
+			.append("\n\r");
+		str.append("^H!")
+			.append(CMStrings.repeat('-',colWidths[0])).append("!")
+			.append(CMStrings.repeat('-',colWidths[1])).append("!")
+			.append(CMStrings.repeat('-',colWidths[2])).append("!").append("\n\r");
+		final List<PAData> dat = CMLib.database().DBReadAreaSectionData("CMKTSTOCKS");
+		if((dat != null)&&(dat.size()>0))
+		{
+			for(final PAData pdat : dat)
+			{
+				final List<XMLTag> tags = CMLib.xml().parseAllXML(pdat.xml());
+				for(final XMLTag tag : tags)
+				{
+					if(tag.tag().equals("S"))
+					{
+						final String bankruptUntil = tag.getParmValue("U");
+						if((bankruptUntil != null)&&(bankruptUntil.trim().length()>0))
+							continue;
+						//final String ID = tag.getParmValue("ID");
+						final String name  = CMLib.xml().restoreAngleBrackets(tag.getParmValue("NAME"));
+						final double price  = CMath.s_double(tag.getParmValue("PRICE"));
+						final String area = CMLib.xml().restoreAngleBrackets(tag.getParmValue("A"));
+						str.append("^H!^w")
+						.append(CMStrings.padRight(name,colWidths[0])).append("^H!^W")
+						.append(CMStrings.padRight(""+price,colWidths[1])).append("^H!^W")
+						.append(CMStrings.padRight(area,colWidths[2])).append("^H!^W")
+						.append("\n\r");
+					}
+				}
+			}
+		}
+		S.wraplessPrintln(str.toString());
+	}
+
+	protected void listAreas(final MOB mob, final List<String> commands, final Filterer<Area> filter)
 	{
 		if(mob==null)
 			return;
@@ -5672,7 +6500,8 @@ public class ListCmd extends StdCommand
 		commands.remove(0);
 		List<String> sortBys=null;
 		List<String> colNames=null;
-		final WikiFlag wiki=getWikiFlagRemoved(commands);
+		final ListFmtFlag wiki=getListFmtFlagRemoved(commands);
+		final List<MiniJSON.JSONObject> jsonItems = new ArrayList<MiniJSON.JSONObject>();
 		if(commands.size()>0)
 		{
 			List<String> addTos=null;
@@ -5831,37 +6660,46 @@ public class ListCmd extends StdCommand
 			if((filter!=null)&&(!filter.passesFilter(A)))
 				continue;
 			A.getIStat(Area.Stats.AVG_LEVEL); // kick off stat creation
-			if(wiki==WikiFlag.WIKILIST)
+			if(wiki==ListFmtFlag.WIKILIST)
 			{
 				str.append("*[["+A.name()+"|"+A.name()+"]]");
 			}
 			else
-			if(wiki==WikiFlag.WIKIHELP)
+			if(wiki==ListFmtFlag.JSONLIST)
+			{
+				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+				obj.put("Name", A.name());
+				obj.put("Display", A.name());
+				jsonItems.add(obj);
+			}
+			else
+			if(wiki==ListFmtFlag.WIKIHELP || wiki==ListFmtFlag.JSONHELP || wiki==ListFmtFlag.JSONHELPL || wiki==ListFmtFlag.JSONHELPL4000)
 			{
 				String currency = CMLib.beanCounter().getCurrency(A);
 				if((currency==null)||(currency.trim().length()==0))
 					currency="Gold coins (default)";
 				else
 					currency=CMStrings.capitalizeAndLower(currency);
-				final String helpEOL=CMStrings.getEOL(A.description(),"\n\r");
-				final String desc = CMStrings.replaceAll(A.description(),helpEOL,helpEOL+helpEOL);
-				str.append("{{AreaTemplate"
-						+ "|Name="+A.name()
-						+ "|Description="+desc
-						+ "|Author="+A.getAuthorID()
-						+ "|Rooms="+A.getIStat(Area.Stats.VISITABLE_ROOMS)
-						+ "|Population="+A.getIStat(Area.Stats.POPULATION)
-						+ "|Currency="+currency
-						+ "|LevelRange="+A.getIStat(Area.Stats.MIN_LEVEL)+"-"+A.getIStat(Area.Stats.MAX_LEVEL)
-						+ "|MedianLevel="+A.getIStat(Area.Stats.MED_LEVEL)
-						+ "|AvgAlign="+((theFaction!=null)?theFaction.fetchRangeName(A.getIStat(Area.Stats.AVG_ALIGNMENT)):"")
-						+ "|MedAlignment="+((theFaction!=null)?theFaction.fetchRangeName(A.getIStat(Area.Stats.MED_ALIGNMENT)):""));
+				final MiniJSON.JSONObject fields = new MiniJSON.JSONObject();
+				fields.put("Name", A.name());
+				fields.put("Description", A.description());
+				fields.put("Author", A.getAuthorID());
+				fields.put("Rooms", Integer.valueOf(A.getIStat(Area.Stats.VISITABLE_ROOMS)));
+				fields.put("Population", Integer.valueOf(A.getIStat(Area.Stats.POPULATION)));
+				fields.put("Currency", currency);
+				fields.put("LevelRange", A.getIStat(Area.Stats.MIN_LEVEL)+"-"+A.getIStat(Area.Stats.MAX_LEVEL));
+				fields.put("MedianLevel", Integer.valueOf(A.getIStat(Area.Stats.MED_LEVEL)));
+				fields.put("AvgAlign", (theFaction!=null)?theFaction.fetchRangeName(A.getIStat(Area.Stats.AVG_ALIGNMENT)):"");
+				fields.put("MedAlignment", (theFaction!=null)?theFaction.fetchRangeName(A.getIStat(Area.Stats.MED_ALIGNMENT)):"");
 				for(final Enumeration<String> f=A.areaBlurbFlags();f.hasMoreElements();)
 				{
 					final String flag=f.nextElement();
-					str.append("|"+flag+"="+A.getBlurbFlag(flag));
+					fields.put(flag, A.getBlurbFlag(flag));
 				}
-				str.append("}} ");
+				if(wiki == ListFmtFlag.WIKIHELP)
+					str.append(toWikiTemplate("AreaTemplate", fields)).append(" ");
+				else
+					jsonItems.add(fields);
 			}
 			else
 			{
@@ -5880,9 +6718,26 @@ public class ListCmd extends StdCommand
 		}
 		if(s!=null)
 			s.colorOnlyPrint(str.toString(), true);
+		if(wiki == ListFmtFlag.JSONLIST || wiki == ListFmtFlag.JSONHELP)
+		{
+			if(s!=null)
+				s.wraplessPrint(buildJSONArray(jsonItems));
+		}
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL)
+		{
+			if(s!=null)
+				s.wraplessPrint(buildJSONLines(jsonItems));
+		}
+		else 
+		if(wiki == ListFmtFlag.JSONHELPL4000)
+		{
+			if(s!=null)
+				s.wraplessPrint(buildJSONLines(jsonItems, 4000));
+		}
 	}
 
-	public void listSessions(final MOB mob, final List<String> commands)
+	protected void listSessions(final MOB mob, final List<String> commands)
 	{
 		String sort="";
 		if((commands!=null)&&(commands.size()>1))
@@ -5997,7 +6852,7 @@ public class ListCmd extends StdCommand
 			mob.session().colorOnlyPrintln(lines.toString());
 	}
 
-	public void archonlist(final MOB mob, final List<String> commands)
+	protected void archonlist(final MOB mob, final List<String> commands)
 	{
 		if(commands.size()==0)
 		{
@@ -6012,7 +6867,10 @@ public class ListCmd extends StdCommand
 		final String listWord=commands.get(0).toUpperCase();
 		String rest=(commands.size()>1)?rest=CMParms.combine(commands,1):"";
 		final ListCmdEntry code=getMyCmd(mob, listWord);
-		if((code==null)||(listWord.length()==0))
+		if((code==null)
+		||(code==ListCmdEntry.HELP)
+		||(code==ListCmdEntry.LIST)
+		||(listWord.length()==0))
 		{
 			final List<String> V=getMyCmdWords(mob);
 			if(V.size()==0)
@@ -6041,12 +6899,20 @@ public class ListCmd extends StdCommand
 							str.append(", ");
 					}
 				}
-				mob.tell(L("You cannot list '@x1'.  Try @x2.",listWord,str.toString()));
+				if(code == ListCmdEntry.LIST)
+					mob.tell(L("You can list: @x2.",listWord,str.toString()));
+				else
+				if(code == ListCmdEntry.HELP)
+					mob.tell(L("You cannot list '@x1', but heres a list LIST: @x2.",listWord,str.toString()));
+				else
+					mob.tell(L("You cannot list '@x1'.  Try @x2.",listWord,str.toString()));
 			}
 			return;
 		}
 		switch(code)
 		{
+		case HELP: case LIST:
+			break;
 		case COMMANDS:
 			listCommands(mob,commands);
 			break;
@@ -6074,11 +6940,22 @@ public class ListCmd extends StdCommand
 		case SELECT:
 			s.wraplessPrint(listMQL(mob, false, commands));
 			break;
+		case DBCONNECTIONS:
+			s.print(listDB(mob, commands));
+			break;
 		case WEAPONS:
 			s.println("^HWeapon Item IDs:^N");
 			s.wraplessPrintln(CMLib.lister().build3ColTable(mob,
 					new FilteredEnumeration<Weapon>(CMClass.weapons(),new NameIdFilter<Weapon>(CMParms.combine(commands,1)))
 					).toString());
+			break;
+		case MSGTYPES:
+			s.println("^HMessage Types:^N");
+			s.wraplessPrintln(CMLib.lister().build3ColTable(mob,Arrays.asList(CMMsg.TYPE_DESCS)).toString());
+			break;
+		case MSGMASKS:
+			s.println("^HMessage Masks:^N");
+			s.wraplessPrintln(CMLib.lister().build3ColTable(mob,Arrays.asList(CMMsg.MASK_DESCS)).toString());
 			break;
 		case MOBS:
 			s.println("^HMOB IDs:^N");
@@ -6257,10 +7134,8 @@ public class ListCmd extends StdCommand
 		{
 			final StringBuilder str=new StringBuilder("\n\rProtected players:\n\r");
 			final List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-			if((protectedOnes!=null)&&(protectedOnes.size()>0))
-			for(int b=0;b<protectedOnes.size();b++)
-				str.append((b+1)+") "+(protectedOnes.get(b))+"\n\r");
-			s.wraplessPrintln(str.toString());
+			Collections.sort(protectedOnes, String.CASE_INSENSITIVE_ORDER);
+			s.wraplessPrintln(str.toString()+CMLib.lister().build4ColTable(mob, protectedOnes));
 			break;
 		}
 		case BANNED:
@@ -6357,7 +7232,7 @@ public class ListCmd extends StdCommand
 		case HOLIDAYS:
 		{
 			String areaName=null;
-			if(!CMParms.combine(commands, 1).equalsIgnoreCase("ALL"))
+			if((commands.size()>1)&&(!CMParms.combine(commands, 1).equalsIgnoreCase("ALL")))
 				areaName=mob.location().getArea().Name().toUpperCase().trim();
 			s.wraplessPrintln(CMLib.quests().listHolidays(areaName));
 			break;
@@ -6380,17 +7255,36 @@ public class ListCmd extends StdCommand
 		case CLANS:
 			s.wraplessPrintln(listClans(mob.session(), commands));
 			break;
+		case DEBUGFLAGS:
+			s.println("\n\r^xDebug Flags: ^?^.^N\n\r" + CMParms.toListString(new XVector<CMSecurity.DbgFlag>(CMSecurity.DbgFlag.values())) + "\n\r");
+			break;
 		case DEBUGFLAG:
 			s.println("\n\r^xDebug Settings: ^?^.^N\n\r" + CMParms.toListString(new XVector<CMSecurity.DbgFlag>(CMSecurity.getDebugEnum())) + "\n\r");
 			break;
 		case DISABLEFLAG:
 			s.println("\n\r^xDisable Settings: ^?^.^N\n\r" + CMParms.toListString(new XVector<Object>(CMSecurity.getDisablesEnum())) + "\n\r");
 			break;
+		case DISABLEFLAGS:
+			s.println("\n\r^Disable Flags: ^?^.^N\n\r" + CMParms.toListString(new XVector<CMSecurity.DisFlag>(CMSecurity.DisFlag.values())) + "\n\r");
+			break;
 		case ENABLEFLAG:
 			s.println("\n\r^xEnable Settings: ^?^.^N\n\r" + CMParms.toListString(new XVector<Object>(CMSecurity.getEnablesEnum())) + "\n\r");
 			break;
+		case TAGS:
+			if ((commands.size() < 2) || (CMParms.combine(commands, 1).equalsIgnoreCase("ALL")))
+				s.wraplessPrintln(CMLib.lister().build3ColTable(mob, CMLib.map().getRegisteredTags()));
+			else
+			{
+				final String tag = CMParms.combine(commands, 1);
+				final Enumeration<Taggable> tagged = CMLib.map().getTaggedObjects(tag);
+				s.wraplessPrintln(taggedObjects(mob.session(), tagged).toString());
+			}
+			break;
 		case ALLQUALIFYS:
 			s.wraplessPrintln(listAllQualifies(mob.session(), commands).toString());
+			break;
+		case HOSTS:
+			s.wraplessPrintln(listHosts(mob.session(), commands).toString());
 			break;
 		case NEWS:
 			listNews(mob, commands);
@@ -6406,6 +7300,9 @@ public class ListCmd extends StdCommand
 			break;
 		case WORLD:
 			listAreas(mob, commands, new WorldFilter(mob.location()));
+			break;
+		case STOCKS:
+			listStocks(mob, commands);
 			break;
 		case PLANETS:
 			listAreas(mob, commands, planetsAreaFilter);
@@ -6450,8 +7347,8 @@ public class ListCmd extends StdCommand
 			break;
 		case ABILITYDOMAINS:
 		{
-			final WikiFlag wiki=getWikiFlagRemoved(commands);
-			if(wiki == WikiFlag.NO)
+			final ListFmtFlag wiki=getListFmtFlagRemoved(commands);
+			if(wiki == ListFmtFlag.NO)
 				s.wraplessPrintln(CMParms.toListString(Ability.DOMAIN.DESCS));
 			else
 			{
@@ -6469,6 +7366,21 @@ public class ListCmd extends StdCommand
 			break;
 		case ABILITYFLAGS:
 			s.wraplessPrintln(CMParms.toListString(Ability.FLAG_DESCS));
+			break;
+		case DISABLEDS:
+		case DISABLES:
+			s.println("\n\r^Disabled: ^?^.^N\n\r" + CMParms.toListString(CMSecurity.getDisablesEnum()) + "\n\r");
+			break;
+		case DEBUGS:
+			s.println("\n\r^Debug: ^?^.^N\n\r" + CMParms.toListString(CMSecurity.getDebugEnum()) + "\n\r");
+			break;
+		case MISCHELP:
+			s.wraplessPrintln(listMiscHelp(mob, commands));
+			break;
+		case MISCAHELP:
+			s.wraplessPrintln(listMiscHelp(mob, commands, true));
+			break;
+		default:
 			break;
 		}
 	}

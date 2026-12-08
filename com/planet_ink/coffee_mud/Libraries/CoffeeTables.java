@@ -18,7 +18,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,16 +49,19 @@ public class CoffeeTables extends StdLibrary implements StatisticsLibrary
 			return;
 		if(todays!=null)
 		{
-			final String data=todays.data();
-			if(data.length()>0)
-				CMLib.database().DBUpdateStat(todays.startTime(),data);
+			synchronized(this)
+			{
+				final String data=todays.data();
+				if(data.length()>0)
+					CMLib.database().DBUpdateStat(todays.startTime(),data);
+			}
 		}
 	}
 
 	@Override
 	public void bump(final CMObject E, final int type)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return;
 		if(CMSecurity.isDisabled(CMSecurity.DisFlag.STATS))
 			return;
@@ -81,11 +84,11 @@ public class CoffeeTables extends StdLibrary implements StatisticsLibrary
 						C.set(Calendar.MINUTE,59);
 						C.set(Calendar.SECOND,59);
 						C.set(Calendar.MILLISECOND,999);
-						final CoffeeTableRow todays=(CoffeeTableRow)CMClass.getCommon("DefaultCoffeeTableRow");
-						todays.setStartTime(S.getTimeInMillis());
-						todays.setEndTime(C.getTimeInMillis());
-						CMLib.database().DBCreateStat(todays.startTime(),todays.endTime(),todays.data());
-						this.todays=todays;
+						final CoffeeTableRow todaysRow=(CoffeeTableRow)CMClass.getCommon("DefaultCoffeeTableRow");
+						todaysRow.setStartTime(S.getTimeInMillis());
+						todaysRow.setEndTime(C.getTimeInMillis());
+						CMLib.database().DBCreateStat(todaysRow.startTime(),todaysRow.endTime(),todaysRow.data());
+						this.todays=todaysRow;
 					}
 				}
 			}
@@ -131,6 +134,8 @@ public class CoffeeTables extends StdLibrary implements StatisticsLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THStats"+Thread.currentThread().getThreadGroup().getName().charAt(0);

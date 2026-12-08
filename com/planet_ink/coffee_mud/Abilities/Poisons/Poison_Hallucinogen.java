@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,13 +80,13 @@ public class Poison_Hallucinogen extends Poison
 	@Override
 	protected String POISON_DONE()
 	{
-		return "The hallucinations subside.";
+		return L("The hallucinations subside.");
 	}
 
 	@Override
 	protected String POISON_START()
 	{
-		return "^G<S-NAME> start(s) hallucinating.^?";
+		return L("^G<S-NAME> start(s) hallucinating.^?");
 	}
 
 	@Override
@@ -98,13 +98,13 @@ public class Poison_Hallucinogen extends Poison
 	@Override
 	protected String POISON_CAST()
 	{
-		return "^F^<FIGHT^><S-NAME> poison(s) <T-NAMESELF>!^</FIGHT^>^?";
+		return L("^F^<FIGHT^><S-NAME> poison(s) <T-NAMESELF>!^</FIGHT^>^?");
 	}
 
 	@Override
 	protected String POISON_FAIL()
 	{
-		return "<S-NAME> attempt(s) to poison <T-NAMESELF>, but fail(s).";
+		return L("<S-NAME> attempt(s) to poison <T-NAMESELF>, but fail(s).");
 	}
 
 	@Override
@@ -120,6 +120,17 @@ public class Poison_Hallucinogen extends Poison
 	}
 
 	protected Map<Environmental, String> hallus = new Hashtable<Environmental, String>();
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Poison_Hallucinogen)
+		{
+			Poison_Hallucinogen A=(Poison_Hallucinogen)parentA;
+			hallus = new XHashtable<Environmental, String>(A.hallus);
+		}
+	}
 
 	protected String getHalluName(final Environmental E)
 	{

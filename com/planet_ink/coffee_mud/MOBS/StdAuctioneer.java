@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2007-2024 Bo Zimmerman
+   Copyright 2007-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,12 @@ public class StdAuctioneer extends StdMOB implements Auctioneer
 		resetToMaxState();
 		recoverPhyStats();
 		recoverCharStats();
+	}
+
+	@Override
+	public CoffeeShop getShop(final MOB mob)
+	{
+		return getShop();
 	}
 
 	@Override
@@ -192,9 +198,7 @@ public class StdAuctioneer extends StdMOB implements Auctioneer
 	{
 		if(!super.tick(ticking,tickID))
 			return false;
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
-			return true;
-		if(!CMLib.flags().isInTheGame(this,true))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return true;
 		//TODO: reconsider how this big this synchro block is, plz
 		synchronized(CMClass.getSync(("AUCTION_HOUSE_"+auctionHouse().toUpperCase().trim())))
@@ -202,6 +206,8 @@ public class StdAuctioneer extends StdMOB implements Auctioneer
 			final Long lastTime=StdAuctioneer.lastCheckTimes.get(auctionHouse().toUpperCase().trim());
 			if((lastTime==null)||(System.currentTimeMillis()-lastTime.longValue())>(CMProps.getMillisPerMudHour()-5))
 			{
+				if(!CMLib.flags().isInTheGame(this,true))
+					return true;
 				StdAuctioneer.lastCheckTimes.remove(auctionHouse().toUpperCase().trim());
 				final long thisTime=System.currentTimeMillis();
 				StdAuctioneer.lastCheckTimes.put(auctionHouse().toUpperCase().trim(),Long.valueOf(thisTime));
@@ -830,13 +836,13 @@ public class StdAuctioneer extends StdMOB implements Auctioneer
 	@Override
 	public String getRawPrejudiceFactors()
 	{
-		return CMStrings.bytesToStr(miscText);
+		return "";
 	}
 
 	@Override
 	public void setPrejudiceFactors(final String factors)
 	{
-		miscText = factors;
+		//misc text already being used
 	}
 
 	@Override

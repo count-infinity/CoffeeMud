@@ -1,10 +1,132 @@
-# Build 5.10.4 Release ??/??/2024
+# Build 5.11.1 Release ??/??/2026
+ * Database Changed! CMADAT table added 
+ 1. New Scriptable function: ISGROUP
+ 2. Prop_AddDamage supports source and target masks now 
+ 3. New command: PAY
+ 4. New disable flag: SHOWXPGAINS
+ 5. New prowess option: EXP-WORDS (for showing rp xp)
+ 6. SHOUT (+SHOUTAT) (+SHOUTTO) now commands like Yell.
+ 7. Items on mobs can now be marked as variable corpse drops (like variable eq, but only in corpse)
+ 8. Account command now shows total hours played across all characters.
+ 9. New behavior: StockMarket - buy and sell stocks in your shopkeepers!
+10. Prompt now supports showing room domain type.
+11. Hidden exits are now also hidden from gmcp and other mapping protocols unless the player can see them.
+12. New Scriptable triggers: AGE_PROG, FOLLOW_PROG, UNFOLLOW_PROG
+13. New skills: Thrown Weapon Specialization
+14. LLM settings now support categories, to disable or alter LLM subsystems.
+15. SHELL now has redirection > >>, and ability to run normal commands (for redirection)
+16. Can now LIST MISCHELP and LIST MISCAHELP to see your custom help entries not covered elsewhere.
+17. Remorting now removes permanent personal effects, unless remortretain is set to retain them.
+18. WILLQUALIFY can now list skills/expertises across all classes.  See HELP.
+19. Many Scriptable triggers now support Zappermasks for fine-tuned filtering.  See Scriptable guide. 
+20. MUDProxy will now take over connection-blocking duties at the request of a mud server.
+21. New CONFIG flag: LFG, which does nothing but flag the character in the WHO command ATM.
+22. WILLQUALIFY/SKILL commands now support level ranges.
+23. VFShell app can now issue commands from the CL to a live server.
+24. Identify Object spell and Lore skill alters apparent name temporarily 
+25. New optional CLASSSYSTEM rule: BASE-X, for base class requirements.  See INI file.
+26. Player Access web page now has a button to download player cmare file.
+27. New clan item: StdClanSignpost/GenClanSignpost
+28. FakeDB performance and safety improvements, and new optional V2 for large tables
+29. New common skills: Snake Oil Selling, MoneyChanging
+30. Ability/Property parameters/arguments validated in CL and the MUDGrinder + new editor.
+31. Proxy server and Prop_RoomRedirect now support temp player xfers to/from diff muds on proxy.
+... Prop_RoomRedirect supports the above proxy feature.
+
+
+# Build 5.11.0.1 Release 10/28/2025
+  1. Proxy server reconnects now bypass conn-spam blocks
+  2. New Save vs Polymorph saving throw, also applies to petrification
+  3. New Spell: Resist Polymorph
+  4. New thief skill: Garrote
+  5. Nasty bug fixed: LONGTEXT fields in MySQL DBs no longer created as TEXT.
+
+# Build 5.11.0 Release 10/23/2025
+  1. CoffeeMud now has an optional Proxy server.  See installation guide.
+  2. CoffeeMud now integrates with LLMs via LangChain4J.  See installation guide.
+  3. New admin command: LLM, for chatting with your AI, and Scriptable has MPLLM
+  4. Immunities and TemporaryImmunity can now include effects/behaviors.
+  5. NOCHANNEL can now be given an ellapsed time.
+  6. ! command can now match previous history.
+  7. Siplet can now do, as Sip does: have a input-boxless screen.
+  8. FLEE now prefers the previous room direction.
+  9. TRAINing now prompts the user to confirm.
+ 10. AWARDS/AutoProperties can now be modified from the CL.
+ 11. STAT command can be limited with FULSTATS disable flag and lists.ini file.
+ 12. Predict Tides gives a bit more information to Mer.
+ 13. RELOAD is now a synonym for the player LOAD command, as it should always have been.
+ 14. New fighter/ranger skills: Pistolwhip, AutoPistolwhip, Rapid Reload
+ 15. GMCP: new room.exits command, expanded char.effects and skills: see Protocols guide.
+ 16. FoodPrep now supports slicing all foods, and MasterFoodPrep lets you chop them up.
+ 17. AFFECT can now both filter and sort its results for you.
+ 18. New Locale type: AutoGrid, gets its rooms from the random areas files.
+ 19. New common skill: Embellishing
+ 20. New MOODs: passive, horny, queer, submissive, and lusty
+ 21. Tons of localization enhancements: see Installation Guide for details.
+ 22. New GenPoison for making your own global poisons, and UniPoison for unique ones.
+ 23. New prayers: Bolster Poison, Addicting Curse
+ 24. FasterRecovery can now slow recovery, including %.  See AHELP
+ 25. Prop_*Adjusters now support bumping casting costs.  See AHELP.
+ 26. CoffeeMud now supports the Grapevine network: see Installation Guide
+ 27. ICHANNELS ini entry is now deprecated, and its purpose folded into CHANNELS
+ 28. Lamp oil-filled bathtubs can now be set on fire, for what that's worth.
+ 29. The MUD will now validate the database version on boot, and auto-upgrade if needed.
+ 30. FakeDB: new v1.1 format that stores ver, schema hashes, and validates data files.
+ 31. FakeDB now supports ALTER, DROP, and CREATE TABLE commands.
+ 32. You can now LIST DEBUGS or LIST DISABLES to see active flags.
+ 33. Prop_ItemBinder can now bind to noone, but can mark an item as preserved over death.
+ 34. Smoke Rings is now recipe driven, and players can select their ring style. 
+ 35. *Emoters props and behaviors now support PUFF emotes and some other features.
+ 36. New Scriptable triggers: WEARING_PROG, RIDE_PROG, RIDING_PROG
+ 37. Room varies now supports varying the room description by entry direction.
+ 38. New Archon skill: LLMIFY, for making LLM-powered mobs, if you can.
+ 39. GenCraftingSkill now supports a fire requirement, and can skip mat. hardness bonus.
+ 40. New Endow Gemstones, Ioun Stones, and Jewelry recipes, Poisons list expanded.
+ 41. New large rideables: GenAirShip, GenBalloon
+ 42, AHELP can now be used by archons to get help on MP commands.
+ 43. Falling items can now hit and damage mobs below them, or boardables.
+ 44. Email Command now uses the message maker for longer messages.
+ 45. Many more editors now support the Siplet.Input pop-up box.
+ 46. GMCP now supports exit open/locked status
+ 47. Prop_LimitedEquip will now also act as Limited Get if flagged as such.
+ 48. Most objects can be TAGged for enhanced zapper-masking, MQL querying, GMODIFY, WHERE, and in scripts.
+ 49. Scriptable: FOR-NEXT can now loop over lists MQL query results, and tagged objects.
+ 50. The entire MUDGrinder and web system uses cookie-based auth now, and forum reads use GET instead of POST.
+ 51. When MXP is enabled, MUD will now wrap httpx:// urls into anchors for the client.
+ 52. The Installation Guide has been modified extensively.  It's worth a new look
+# Build 5.10.5 Release 07/12/2025
+  *  DATABASE CHANGED! (new CMCDAC table)
+  1. New Generic Commands!, see GameBuildersGuide for more information.
+  2. BodyPiercing is now recipe driven, and recipes are now split off by level.
+  3. New Skill: Diary
+  4. ColorSet now supports Exits, as well as explored/unexplored doors.
+  5. Mudborn kids get Prop_SafePet with auto-leiging and auto-follow
+  6. New prompt features: %h% %m% and %v% for percentages .. breaks MXP bars
+  7. New disable flags: CHARCRSTAT, CHARCRRACE, CHARCRCLASS, CHARCRGENDER
+  8. New archon LISTs: DEBUGFLAGS, DISABLEFLAGS
+  9. Three new WebSocket macros (WebSock, WebSockASCII, and WebSockJSON).  See WebServer.html
+ 10. Log viewer in the MUDGrinder now shows the log by pages, starting at the last one.
+ 11. Undead-based races are now immune to Bleeding.
+ 12. New property: Prop_AffectReTick for changing the tick time of effects
+ 13. Siplet has been replaced with a new ph@-client version.
+ 14. MudChat now supports switching/adding dbs based on responses.
+ 15. New Percolator layouts: mesh, spotted mesh, and branch
+ 16. Ignore now supports ignoring players by limited categories.
+ 17. CoffeeMud now supports MTTS, and will skip ANSI prompts at CC if set.
+ 18. CoffeeMud now supports True color ansi codes, see HELP TRUECOLORS
+ 19. GMCP now supports more auto-logins.
+ 20. Sprinking of new CM1 commands: MUDINFO who, port, hosts, and WHOIS -name-
+ 21. Prop_ReqEntry and Prop_*Zapper support accusing someone of a crime.
+ 22. New WebMacros: TellMessageNext, and TellFunction.
+ 23. Scriptable/MOBPROG: new CNCLMSG_PROG and EXECMSG_PROG filtering.
+ 24. CHARCREATIONSCRIPTS codes now includes CHARLOGIN, ALLCHARLOGIN
+# Build 5.10.4 Release 12/05/2024
   *  DATABASE CHANGED! (Bitmap field in CMCHAR table is now larger)
   1. Races/GenRaces support parameters for cultural abilities.
   2. Better MSSP/MSDP support.  New INI entry: MSXPVARS.
   3. Ability CODES & DOMAINS can now be added to via the INI file/control panel.
   4. Deity powers, curses, blessings all now support arguments
-  5. New skills: Improved Revoke, Hard to Starboard
+  5. New skills: Improved Revoke, Hard to Starboard, Staff Sweep, Staff Block
   6. GenAbilities: better argument parsing (see Game Builders Guide)
   7. New command: NOSPAM
   8. AutoGenInstances will now respect multiple entrances.  See RandomAreas guide.
@@ -16,7 +138,7 @@
  14. Can now modify GenAbility IDs, and create new ones based on existing ones.
  15. Regeneration property now has many finer controls
  16. GMCP now supports char.effects.get
- 17. New chants: breath color
+ 17. New chants: breath color, know animal, enhance potion, spark runes, inspect shard
  18. All Qualifies list now supports secret flag
  19. New formula: proficiency gain; see ini file
  20. Note:  Due to InterMud 3 changes, some will see a harmless one-time error at startup.
@@ -31,7 +153,55 @@
  29. Class Skills, including All Qualifys, now support expertises as requirements.
  30. New Command "AutoAttack" for toggling auto attack.   Also available in Config.
  31. Players can now drop, get, etc all weapons, armor, items, or money.
-
+ 32. TOP/Pride stats now preserves previous-period stats.
+ 33. CRON jobs now support new intervals and better formula support (HELP CRON)
+ 34. New example script playerBackups.js for making player backups as cmare xml.
+ 35. New example script topMonthlyRpt.js for making TOP player reports every month.
+ 36. New example script topMonthlyAwards.js for giving TOP player awards every month.
+ 37. New thief skills: Runecasting, Kidnapping, Urchinize, Tarot Reading, Find Runaway
+ 38. Prophecy prayer will now also use new random predictions file
+ 39. New property: ScriptLater for, well, scripting later
+ 40. Generate command now supports object type SCRIPTS
+ 41. StdPlanarAbility, etc now works on exits and portals
+ 42. Spell_Teleport can now generate random areas when places on exits and portals.
+ 43. The XML files feature from quest scripts can now be used in mobprog scripts also.
+ 44. New prayer: Divine Quest, mostly to use in blessings or curses.
+ 45. New spell: Tap Scroll, Mystic Task, mostly for use in scripts
+ 46. Achievements now supports LEVELUP, LEVELDOWN, CLASSLEVELUP, CLASSLEVELDOWN, EFFECTSHAD events.
+ 47. POSE command now supports HERE argument.
+ 48. New Achievement award types: ITEM, and MOB
+ 49. New chants: Release Magic, Tasseography, Curse Mood, Enhance Jewelry, Extend Fortune
+ 50. Areas now track several more stats and most common race, see LIST AREAS for more info.
+ 51. New thief skills: My Urchins, Astrology, Name Urchin, Promote Urchin, Call Urchins
+ 52. New chants: Suppress Fortune, Enhance Shard, Bountiful Womb, Curse Fortune, Palm Reading
+ 53. New common skill: Shard Making, Improved Herbalism
+ 54. New skills: Staff Spin, Scroll Familiarity, Trade Charting, Staff Thrust, Caravan Travel
+ 55. New chants: Steal Fortune, Strengthen Seed, Endow Club, Reverse Fortune, Endow Gemstones
+ 56. New thief skills: Conceal Pathway, Urchin Spy, Fortune Telling
+ 57. New chants: Curse Seed, Endow Jewelry, Endow Ioun Stone, Stabilize Form
+ 58. New rideable type: furniture-hook
+ 59. HELP can now match on common recipes to tell you which skill produces them.
+ 60. Many resource files can be 'extended' by adding versions with .1, .2, etc after the extension.
+ 61. Std/Gen Journals now support post and msg size limits, and post expiration.
+ 62. CONSIDER and GCONSIDER now support the "all" syntax.
+ 63. ACCOUNT now supports a sort field.
+ 64. Corpses can now be generated with some cause-of-death blurbs, see CORPSE_BLURBS in LISTS.INI.
+ 65. New MOB class: StdCraftBroker, allows players to craft for each other async. See Archons Guide
+ 66. Magical Ability code on armor now applies only to non-multiwear armor.
+ 67. Game Channels can now be tied to Discord channels via Discord Apps and Bots.
+ 68. New shopkeeper type: children seller (for an orphanage).
+ 69. New RP/MUSH-like command 'DIEROLL'.
+ 70. User selection masking now supports "LAST.", like GET LAST.SWORD
+ 71. FTELL will now invoke GTELL, but only for your followers.
+ 72. GROUP now supports LEADER keyword to change your group leader.
+ 73. FORMATION can now put anyone in front row, and attacks initiated by formation make front row tank.
+ 74. New item type: GenBurnOven -- an oven that requires burning fuel inside.
+ 75. New Property: TriggeredAffects, for having effects that are triggered :)
+ 76. New race: Rust Monster
+ 77. ORDER now works with animal followers for specific commands in LISTS.INI file
+ 78. Can now LIST DBCONNECTIONS to check database status
+ 79. New character class: Gypsy - thief subclass with druid highlights
+ 80. New command: AUTOTELLNOTIFY, with CONFIG support also, for account-based muds.
 # Build 5.10.3 Release 01/01/2024
   *. CoffeeMud now officially requires jdk 1.8.  ATM, it will still compile in 1.6 tho.
   1. New Paladin skills: Unholy Strike, Chaos Rage, Paladin's Fear, Paladin's Corruption

@@ -10,15 +10,19 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.GenericBuilder.GenMOBCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerSortCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
+import com.planet_ink.coffee_mud.Commands.Stat;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount.AccountFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerStats.PlayerFlag;
+import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -28,7 +32,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -64,10 +68,16 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	protected final List<Pair<String,Integer>>[][] topPlayers	 = new List[TimeClock.TimePeriod.values().length][PrideStat.values().length];
 	@SuppressWarnings("unchecked")
 	protected final List<Pair<String,Integer>>[][] topAccounts	 = new List[TimeClock.TimePeriod.values().length][PrideStat.values().length];
+	@SuppressWarnings("unchecked")
+	protected final List<Pair<String,Integer>>[][] prevTopPlayers= new List[TimeClock.TimePeriod.values().length][PrideStat.values().length];
+	@SuppressWarnings("unchecked")
+	protected final List<Pair<String,Integer>>[][] prevTopAccounts=new List[TimeClock.TimePeriod.values().length][PrideStat.values().length];
 
 	protected final List<PrideCat>					prideCats	 = new Vector<PrideCat>(2);
 	protected final List<Object>					prideCatData = new Vector<Object>(2);
 	protected final Map<PrideCat,Map<String,List<Pair<String,Integer>>[][]>> topPlayerCats =
+			new Hashtable<PrideCat,Map<String,List<Pair<String,Integer>>[][]>>();
+	protected final Map<PrideCat,Map<String,List<Pair<String,Integer>>[][]>> prevTopPlayerCats =
 			new Hashtable<PrideCat,Map<String,List<Pair<String,Integer>>[][]>>();
 
 	protected final static List<Pair<String,Integer>>	emptyPride	= new ReadOnlyVector<Pair<String,Integer>>(1);
@@ -169,6 +179,67 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	}
 
 	@Override
+	public synchronized MOB mergePlayer(final MOB mergeM, final MOB keepM)
+	{
+		//TODO: merge more stuff from mergeM into keepM here
+		if(mergeM == null)
+			return keepM;
+		if(mergeM == keepM)
+			return keepM;
+		if((keepM == null)||(mergeM.playerStats() == null)||(keepM.playerStats() == null))
+		{
+			final PlayerStats P=mergeM.playerStats();
+			if(P != null)
+				P.getExtItems().delAllItems(true);
+			delPlayer(mergeM);
+			mergeM.destroy();
+			return keepM;
+		}
+		keepM.setPlayerStats(mergeM.playerStats());
+		mergeM.baseCharStats().copyInto(keepM.baseCharStats());
+		mergeM.basePhyStats().copyInto(keepM.basePhyStats());
+		mergeM.baseState().copyInto(keepM.baseState());
+		keepM.setExperience(mergeM.getExperience());
+		keepM.setPractices(mergeM.getPractices());
+		keepM.setTrains(mergeM.getTrains());
+		keepM.setQuestPoint(mergeM.getQuestPoint());
+		keepM.setAgeMinutes(mergeM.getAgeMinutes());
+		keepM.setWimpHitPoint(mergeM.getWimpHitPoint());
+		keepM.setAttributesBitmap(mergeM.getAttributesBitmap());
+		keepM.delAllAbilities();
+		for(final Enumeration<Ability> a=mergeM.abilities();a.hasMoreElements();)
+			keepM.addAbility(a.nextElement());
+		keepM.delAllExpertises();
+		for(final Enumeration<String> e=mergeM.expertises();e.hasMoreElements();)
+			keepM.addExpertise(e.nextElement());
+		final List<Tattoo> tattoos=new ArrayList<Tattoo>();
+		for(final Enumeration<Tattoo> t=mergeM.tattoos();t.hasMoreElements();)
+			tattoos.add(t.nextElement());
+		final List<Tattoo> oldTattoos=new ArrayList<Tattoo>();
+		for(final Enumeration<Tattoo> t=keepM.tattoos();t.hasMoreElements();)
+			oldTattoos.add(t.nextElement());
+		for(final Tattoo t : oldTattoos)
+			keepM.delTattoo(t);
+		for(final Tattoo t : tattoos)
+			keepM.addTattoo(t);
+		keepM.delAllItems(true);
+		final List<Item> items=new ArrayList<Item>();
+		for(int i=0;i<mergeM.numItems();i++)
+			items.add(mergeM.getItem(i));
+		for(final Item I : items)
+		{
+			mergeM.delItem(I);
+			keepM.addItem(I);
+		}
+		keepM.recoverCharStats();
+		keepM.recoverPhyStats();
+		keepM.resetToMaxState();
+		delPlayer(mergeM);
+		mergeM.destroy();
+		return keepM;
+	}
+
+	@Override
 	public Set<MOB> getPlayersHere(final Room room)
 	{
 		return playerLocations.getSecond(room);
@@ -184,6 +255,98 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			else
 				playerLocations.change(mob, room);
 		}
+	}
+
+	@Override
+	public ThinPlayer getEmptyThinPlayerObject(final String mobName)
+	{
+		return new PlayerLibrary.ThinPlayer()
+		{
+			final String name = mobName;
+			@Override
+			public String name()
+			{
+				return name;
+			}
+
+			@Override
+			public String charClass()
+			{
+				return "";
+			}
+
+			@Override
+			public String race()
+			{
+				return "";
+			}
+
+			@Override
+			public int level()
+			{
+				return 0;
+			}
+
+			@Override
+			public int age()
+			{
+				return 0;
+			}
+
+			@Override
+			public long last()
+			{
+				return 0;
+			}
+
+			@Override
+			public String email()
+			{
+				return "";
+			}
+
+			@Override
+			public String ip()
+			{
+				return "";
+			}
+
+			@Override
+			public int exp()
+			{
+				return 0;
+			}
+
+			@Override
+			public int expLvl()
+			{
+				return 0;
+			}
+
+			@Override
+			public String liege()
+			{
+				return "";
+			}
+
+			@Override
+			public String worship()
+			{
+				return "";
+			}
+
+			@Override
+			public String gender()
+			{
+				return "neuter";
+			}
+
+			@Override
+			public Enumeration<String> clans()
+			{
+				return new EmptyEnumeration<String>();
+			}
+		};
 	}
 
 	@Override
@@ -235,7 +398,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			@Override
 			public int age()
 			{
-				return CMath.s_int(M.getStat("AGE"));
+				return CMath.s_int(M.getStat("AGE")); //? doesn't exist?
 			}
 
 			@Override
@@ -306,13 +469,14 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			@Override
 			public String charClass()
 			{
-				return M.baseCharStats().getCurrentClass().ID();
+				final CharClass C = M.baseCharStats().getCurrentClass();
+				return (C.nameSet().length>1) ? C.ID() : C.name();
 			}
 
 			@Override
 			public String race()
 			{
-				return M.baseCharStats().getMyRace().ID();
+				return M.baseCharStats().getMyRace().name();
 			}
 
 			@Override
@@ -330,12 +494,15 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			@Override
 			public int age()
 			{
-				return (M.playerStats()!=null)?(int)(M.getAgeMinutes()/60):0;
+				return (M.playerStats()!=null)?(int)M.getAgeMinutes():0;
 			}
 
 			@Override
 			public long last()
 			{
+				final long lastTicked = M.lastTickedDateTime();
+				if(lastTicked > 0)
+					return lastTicked;
 				return (M.playerStats()!=null)?M.playerStats().getLastDateTime():0;
 			}
 
@@ -501,18 +668,9 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	{
 		if(!CMProps.isUsingAccountSystem())
 			return null;
-		for(final Enumeration<PlayerAccount> e=accounts();e.hasMoreElements();)
-		{
-			final PlayerAccount P=e.nextElement();
-			if(P.getEmail().equalsIgnoreCase(email))
-				return P;
-		}
-		for(final Enumeration<PlayerAccount> e=accounts("",null);e.hasMoreElements();)
-		{
-			final PlayerAccount P=e.nextElement();
-			if(P.getEmail().equalsIgnoreCase(email))
-				return P;
-		}
+		final String accountName = CMLib.database().DBAccountEmailSearch(email);
+		if (accountName != null)
+			return getLoadAccount(accountName);
 		return null;
 	}
 
@@ -676,7 +834,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	@Override
 	public MOB getLoadPlayer(final String last)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return null;
 		MOB M=getPlayer(last);
 		if(M!=null)
@@ -708,7 +866,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	@Override
 	public String getLiegeOfUserAllHosts(String userName)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return "";
 		if((userName==null)
 		||(userName.trim().length()==0))
@@ -842,6 +1000,15 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	}
 
 	@Override
+	public List<Pair<String,Integer>> getPreviousTopPridePlayers(final TimeClock.TimePeriod period, final PrideStat stat)
+	{
+		List<Pair<String,Integer>> top=prevTopPlayers[period.ordinal()][stat.ordinal()];
+		if(top == null)
+			top=emptyPride;
+		return top;
+	}
+
+	@Override
 	public List<Pair<String,Integer>> getTopPridePlayers(final PrideCat category, final String catUnit, final TimeClock.TimePeriod period, final PrideStat stat)
 	{
 		if((!prideCats.contains(category))||(catUnit==null)||(catUnit.length()==0))
@@ -860,9 +1027,36 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	}
 
 	@Override
+	public List<Pair<String,Integer>> getPreviousTopPridePlayers(final PrideCat category, final String catUnit, final TimeClock.TimePeriod period, final PrideStat stat)
+	{
+		if((!prideCats.contains(category))||(catUnit==null)||(catUnit.length()==0))
+			return emptyPride;
+
+		final Map<String,List<Pair<String,Integer>>[][]> topUnits=prevTopPlayerCats.get(category);
+		if(topUnits == null)
+			return emptyPride;
+		final List<Pair<String,Integer>>[][] topPrides = topUnits.get(catUnit.toUpperCase().trim());
+		if(topPrides == null)
+			return emptyPride;
+		final List<Pair<String,Integer>> top=topPrides[period.ordinal()][stat.ordinal()];
+		if(top == null)
+			return emptyPride;
+		return top;
+	}
+
+	@Override
 	public List<Pair<String,Integer>> getTopPrideAccounts(final TimeClock.TimePeriod period, final PrideStat stat)
 	{
 		List<Pair<String,Integer>> top=topAccounts[period.ordinal()][stat.ordinal()];
+		if(top == null)
+			top=emptyPride;
+		return top;
+	}
+
+	@Override
+	public List<Pair<String,Integer>> getPreviousTopPrideAccounts(final TimeClock.TimePeriod period, final PrideStat stat)
+	{
+		List<Pair<String,Integer>> top=prevTopAccounts[period.ordinal()][stat.ordinal()];
 		if(top == null)
 			top=emptyPride;
 		return top;
@@ -923,6 +1117,10 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 							topPlayerChart = newPrideStatTopChart();
 							topPlayerCat.put(catUnit, topPlayerChart);
 						}
+
+						// this is probably deprecated, but ensures global accumulation of stats
+						//this.bumpTopPrideCat(topPlayerChart, catUnit, stat);
+						// the below is for 'top player in a particular category'
 						adjustTopPrideStats(topPlayerChart,mob.Name(),true, pcat.name(), stat,pstats);
 					}
 				}
@@ -964,10 +1162,10 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	 * @param player true if this is a player entry, false for account
 	 * @param subKey "", or the pride stat category in question
 	 * @param stat the pridestat that bumped for the user
-	 * @param astats account OR player stats object, to get data from
+	 * @param pstats account OR player stats object, to get data from
 	 */
 	protected void adjustTopPrideStats(final List<Pair<String,Integer>>[][] topWhat, final String name,
-			final boolean player, final String subKey, final PrideStat stat, final AccountStats astats)
+			final boolean player, final String subKey, final PrideStat stat, final PrideStats pstats)
 	{
 		final int prideTopSize = CMProps.getIntVar(CMProps.Int.PRIDECOUNT);
 		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
@@ -977,7 +1175,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 				continue;
 			synchronized(top)
 			{
-				final int pVal=astats.getPrideStat(period, stat);
+				final int pVal=pstats.getPrideStat(period, stat);
 				if(pVal <= 0)
 					removePrideStat(top,name,0);
 				else
@@ -1007,6 +1205,46 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 					}
 					if((!found)&&(top.size()<prideTopSize))
 						top.add(new Pair<String,Integer>(name,Integer.valueOf(pVal)));
+				}
+			}
+		}
+	}
+
+	/**
+	 * Called during every bump to potentially bump a top 10 pride stat final value
+	 * based on some recent change.  Only applies to global categories.
+	 *
+	 * @param topWhat the real top stat charts for all periods
+	 * @param name the cat who bumped
+	 * @param stat the pridestat that bumped for the cat
+	 */
+	protected void bumpTopPrideCat(final List<Pair<String,Integer>>[][] topWhat, final String name, final PrideStat stat)
+	{
+		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
+		{
+			final List<Pair<String,Integer>> top=topWhat[period.ordinal()][stat.ordinal()];
+			if(top == null)
+				continue;
+			synchronized(top)
+			{
+				for(int i=0;i<=top.size();i++)
+				{
+					if((i==top.size())||(top.get(i).first.equals(name)))
+					{
+						if(i==top.size())
+							top.add(new Pair<String,Integer>(name,Integer.valueOf(1)));
+						final int newVal = top.get(i).second.intValue()+1;
+						final Pair<String,Integer> move = top.get(i);
+						top.get(i).second=Integer.valueOf(newVal);
+						while((i>0)&&(newVal>top.get(i-1).second.intValue()))
+						{
+							final Pair<String,Integer> save=top.get(i-1);
+							top.set(i-1, move);
+							top.set(i, save);
+							i--;
+						}
+						break;
+					}
 				}
 			}
 		}
@@ -1120,6 +1358,147 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 		return found;
 	}
 
+	protected String getRecordXML(final String catName, final List<Pair<String,Integer>>[][] cat)
+	{
+		final StringBuilder str = new StringBuilder("");
+		str.append("<STAT CAT=\""+catName+"\">");
+		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
+		{
+			if(period == TimePeriod.ALLTIME)
+				continue;
+			str.append("<PERIOD TYPE=\""+period.name()+"\">");
+			for(final PrideStat pstat : PrideStat.values())
+			{
+				final List<Pair<String,Integer>> stats = cat[period.ordinal()][pstat.ordinal()];
+				if(stats != null)
+				{
+					str.append("<STAT TYPE=\""+pstat.name()+"\">");
+					for(int i=0;i<10;i++)
+					{
+						if((i<stats.size())&&(stats.get(i).first.trim().length()>0))
+							str.append("<TOP NAME=\""+stats.get(i).first+"\">"+stats.get(i).second.toString()+"</TOP>");
+					}
+					str.append("</STAT>");
+				}
+			}
+			str.append("</PERIOD>");
+		}
+		str.append("</STAT>");
+		return str.toString();
+	}
+
+	protected void putRecordXML(final List<Pair<String,Integer>>[][] tops, final XMLTag statRoot)
+	{
+		for(final XMLTag perTag : statRoot.contents())
+		{
+			final TimePeriod period = (TimePeriod)CMath.s_valueOf(TimePeriod.class, perTag.getParmValue("TYPE"));
+			if(period != null)
+			{
+				for(final XMLTag statTag : perTag.contents())
+				{
+					final PrideStat pride = (PrideStat)CMath.s_valueOf(PrideStat.class, statTag.getParmValue("TYPE"));
+					if(pride != null)
+					{
+						tops[period.ordinal()][pride.ordinal()] = new XVector<Pair<String,Integer>>();
+						for(final XMLTag valTag : statTag.contents())
+						{
+							final String name = valTag.getParmValue("NAME");
+							final Integer value = Integer.valueOf(CMath.s_int(valTag.value()));
+							tops[period.ordinal()][pride.ordinal()].add(new Pair<String,Integer>(name,value));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	protected void loadPreviousPrideRecords()
+	{
+		for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
+		{
+			if(period == TimePeriod.ALLTIME)
+				continue;
+			for(final PrideStat pstat : PrideStat.values())
+			{
+				clearTopStatChart(prevTopPlayers[period.ordinal()][pstat.ordinal()]);
+				clearTopStatChart(prevTopAccounts[period.ordinal()][pstat.ordinal()]);
+			}
+		}
+		prevTopPlayerCats.clear();
+		final String filename = "::/resources/sys_reports/"+name()+"_prev_top_records.xml";
+		final CMFile F=new CMFile(filename, null);
+		if(!F.exists())
+			return;
+		final List<XMLTag> all = CMLib.xml().parseAllXML(F.text());
+		final XMLTag statsTag = CMLib.xml().getPieceFromPieces(all, "STATS");
+		if(statsTag != null)
+		{
+			for(final XMLTag statTag : statsTag.contents())
+			{
+				if(statTag.tag().equals("STAT"))
+				{
+					final String type = statTag.getParmValue("CAT");
+					if(type == null)
+						continue;
+					if(type.equals("PLAYERS"))
+						putRecordXML(prevTopPlayers, statTag);
+					else
+					if(type.equals("ACCOUNTS"))
+						putRecordXML(prevTopAccounts, statTag);
+				}
+				else
+				if(statTag.tag().equals("PRIDECAT"))
+				{
+					final PrideCat catType = (PrideCat)CMath.s_valueOf(PrideCat.class, statTag.getParmValue("TYPE"));
+					if(catType != null)
+					{
+						final Map<String,List<Pair<String,Integer>>[][]> catNames = new Hashtable<String,List<Pair<String,Integer>>[][]>();
+						prevTopPlayerCats.put(catType, catNames);
+						for(final XMLTag catTag : statTag.contents())
+						{
+							final String catName = catTag.getParmValue("CAT");
+							if(catName == null)
+								continue;
+							catNames.put(catName, newPrideStatTopChart());
+							putRecordXML(catNames.get(catName), catTag);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	protected void savePreviousPrideRecords()
+	{
+		final StringBuilder str = new StringBuilder("");
+
+		str.append("<STATS>");
+		str.append(getRecordXML("PLAYERS", prevTopPlayers));
+		str.append(getRecordXML("ACCOUNTS", prevTopAccounts));
+		for(final PrideCat catType : PrideCat.values())
+		{
+			if(prevTopPlayerCats.containsKey(catType))
+			{
+				str.append("<PRIDECAT TYPE=\""+catType.name()+"\">");
+				final Map<String,List<Pair<String,Integer>>[][]> catNames = prevTopPlayerCats.get(catType);
+				for(final String catName : catNames.keySet())
+				{
+					final List<Pair<String,Integer>>[][] cat = catNames.get(catName);
+					str.append(getRecordXML(catName,cat));
+				}
+				str.append("</PRIDECAT>");
+			}
+		}
+		str.append("</STATS>");
+		final String dir="::/resources/sys_reports/";
+		final CMFile dirF=new CMFile(dir, null);
+		if(!dirF.exists())
+			dirF.mkdir();
+		final String filename = "::/resources/sys_reports/"+name()+"_prev_top_records.xml";
+		final CMFile F=new CMFile(filename, null);
+		F.saveText(str.toString());
+	}
+
 	protected void preservePrideRecords(final MOB deadMOB)
 	{
 		final List<Quad<PrideCat,String,PrideStat,Integer>> records = new ArrayList<Quad<PrideCat,String,PrideStat,Integer>>();
@@ -1205,7 +1584,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 		{
 			session.logout(true);
 			if(session!=null)
-				session.stopSession(false,false,false);
+				session.stopSession(true,false,false, false);
 		}
 		if(deleteAssets)
 		{
@@ -1221,6 +1600,12 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 						else
 						{
 							addPlayer(deadMOB);
+							if(deadMOB.playerStats()!=null)
+							{
+								final PlayerAccount A=deadMOB.playerStats().getAccount();
+								if(A!=null)
+									A.addNewPlayer(deadMOB);
+							}
 							// your session is still gone, but at least you are not
 							return;
 						}
@@ -1231,23 +1616,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			{
 			}
 		}
-		final StringBuffer newNoPurge=new StringBuffer("");
-		final List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-		boolean somethingDone=false;
-		if((protectedOnes!=null)&&(protectedOnes.size()>0))
-		{
-			for(int b=0;b<protectedOnes.size();b++)
-			{
-				final String B=protectedOnes.get(b);
-				if(!B.equalsIgnoreCase(deadMOB.name()))
-					newNoPurge.append(B+"\n");
-				else
-					somethingDone=true;
-			}
-			if(somethingDone)
-				Resources.updateFileResource("::protectedplayers.ini",newNoPurge);
-		}
-
+		this.removeNoPurge(deadMOB.Name()); // if you are deleted, you are not protected
 		final PlayerStats pStats = deadMOB.playerStats();
 		if(pStats != null)
 			pStats.getExtItems().delAllItems(true);
@@ -1258,10 +1627,10 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			if((pStats != null)
 			&&(pStats.getAccount()!=null))
 				name+=" ("+pStats.getAccount().getAccountName()+")";
-			final String msgStr = CMLib.lang().fullSessionTranslation("@x1 has just been deleted.",name);
+			final String msgStr = CMLib.lang().L(getClass(),"@x1 has just been deleted.", name);
 			for(int i=0;i<channels.size();i++)
 			{
-				CMLib.commands().postChannel(channels.get(i),deadMOB.clans(),msgStr,true);
+				CMLib.commands().postChannel(channels.get(i),deadMOB.clans(),msgStr,true,deadMOB);
 			}
 		}
 		CMLib.coffeeTables().bump(deadMOB,CoffeeTableRow.STAT_PURGES);
@@ -1322,6 +1691,39 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 		deadMOB.destroy();
 	}
 
+	private List<ThinPlayer> getMaskedUserList(final String mask)
+	{
+		if(mask.length()==0)
+			return new Vector<ThinPlayer>();
+		final java.util.List<PlayerLibrary.ThinPlayer> allUsers=CMLib.database().getExtendedUserList();
+		final List<ThinPlayer> wizList = new Vector<ThinPlayer>();
+		final MaskingLibrary.CompiledZMask compiledMask=CMLib.masking().maskCompile(mask);
+		for(final PlayerLibrary.ThinPlayer U : allUsers)
+		{
+			final MOB player = getPlayer(U.name()); // only called from this t-groups database anyway, so keep it local
+			if(((player!=null)&&(CMLib.masking().maskCheck(compiledMask, player, true)))
+			||(CMLib.masking().maskCheck(compiledMask, U)))
+				wizList.add(U);
+		}
+		return wizList;
+	}
+
+	@Override
+	public List<ThinPlayer> getWizUserList()
+	{
+		String mask=CMProps.getVar(CMProps.Str.WIZLISTMASK);
+		if(mask.length()==0)
+			mask=CMProps.instance().getProperty("SYSOPMASK");
+		return getMaskedUserList(mask);
+	}
+
+	@Override
+	public List<ThinPlayer> getArchonUserList()
+	{
+		final String mask=CMProps.instance().getProperty("SYSOPMASK");
+		return getMaskedUserList(mask);
+	}
+
 	@Override
 	public synchronized void obliterateAccountOnly(PlayerAccount deadAccount)
 	{
@@ -1330,23 +1732,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			return;
 		accountsList.remove(deadAccount);
 
-		final StringBuffer newNoPurge=new StringBuffer("");
-		final List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-		boolean somethingDone=false;
-		if((protectedOnes!=null)&&(protectedOnes.size()>0))
-		{
-			for(int b=0;b<protectedOnes.size();b++)
-			{
-				final String B=protectedOnes.get(b);
-				if(!B.equalsIgnoreCase(deadAccount.getAccountName()))
-					newNoPurge.append(B+"\n");
-				else
-					somethingDone=true;
-			}
-			if(somethingDone)
-				Resources.updateFileResource("::protectedplayers.ini",newNoPurge);
-		}
-
+		this.removeNoPurge(deadAccount.getAccountName()); // if you are deleted, you are not protected
 		CMLib.journals().unsubscribeFromAll(deadAccount.getAccountName());
 		CMLib.database().DBDeleteAccount(deadAccount);
 		Log.sysOut(deadAccount.getAccountName()+" has been deleted.");
@@ -1369,6 +1755,16 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			final PlayerStats pStats=mob.playerStats();
 			if(pStats == null)
 				return 0;
+			final PlayerStats.IMudTransferData fxfer = pStats.getIMudTransferData();
+			if((fxfer != null) && (!fxfer.isLocal))
+			{
+				final Session fsess = mob.session();
+				if((fsess != null) && (fsess.getClientTelnetMode(Session.TELNET_MPCP)))
+					CMLib.protocol().sendMPCPPlayerUpdate(mob, fsess);
+				pStats.setLastUpdated(System.currentTimeMillis());
+				return 1;
+			}
+			final Session sess = mob.session();
 			if((!mob.isMonster()) && (pStats.isSavable())) // if they are presently online, because session
 			{
 				lib._factions().updatePlayerFactions(mob,mob.location(), false);
@@ -1390,17 +1786,18 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 					lib._database().DBUpdateAccount(account);
 					account.setLastUpdated(System.currentTimeMillis());
 				}
+				if(sess != null)
+					sess.doPing(SessionPing.PLAYERSAVE, null);
 			}
 			else
-			if(pStats.isSavable())
+			if(pStats.isSavable()) // player is NOT online atm.
 			{
 				if((pStats.getLastUpdated()==0)
 				||(pStats.getLastUpdated()<pStats.getLastDateTime())
 				||(noCachePlayers && (!lib._flags().isInTheGame(mob, true)))
 				||(forceSave))
 				{
-					if(noCachePlayers && (!lib._flags().isInTheGame(mob, true)))
-						mob.delAllEffects(true);
+					pStats.setLastUpdated(System.currentTimeMillis());
 					//setThreadStatus(serviceClient,"just saving "+mob.Name());
 					lib._database().DBUpdatePlayerMOBOnly(mob);
 					if(mob.Name().length()==0)
@@ -1409,10 +1806,15 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 					lib._database().DBUpdatePlayerItems(mob);
 					//setThreadStatus(serviceClient,"just saving "+mob.Name()+", "+mob.numAbilities()+" abilities");
 					lib._database().DBUpdatePlayerAbilities(mob);
-					pStats.setLastUpdated(System.currentTimeMillis());
+					if (pStats.getAccount() != null)
+					{
+						lib._database().DBUpdateAccount(pStats.getAccount());
+						pStats.getAccount().setLastUpdated(System.currentTimeMillis());
+					}
 				}
 				if(noCachePlayers && (!lib._flags().isInTheGame(mob, true)))
 				{
+					mob.delAllEffects(true); // shapeshift and such save their stuff in the Ability
 					if(pStats != null)
 						pStats.getExtItems().delAllItems(true);
 					delPlayer(mob);
@@ -1468,8 +1870,93 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			if(!player.isPlayer())
 				return "";
 			return player.playerStats().getLastIP();
+		case REMAIN:
+		{
+			if (!player.isPlayer())
+				return "";
+			if (isNoPurge(player.Name()))
+				return "";
+			final Pair<Long,Long> times = this.getPurgeWarnTimes(player.playerStats().getLastDateTime(), player.phyStats().level());
+			if(times == null)
+				return "";
+			final long days = (times.first.longValue() - System.currentTimeMillis()) / TimeManager.MILI_DAY;
+			return Long.toString(days);
+		}
 		}
 		return player.Name();
+	}
+
+	@Override
+	public String getThinShowValue(final ThinPlayer player, final PlayerSortCode code)
+	{
+		final MOB pM=CMLib.players().getPlayer(player.name());
+		Race R=(pM!=null)?pM.charStats().getMyRace():null;
+		if(R==null)
+			R=CMClass.getRace(player.race());
+		if(R==null)
+			R=CMClass.findRace(player.race());
+		CharClass C=(pM!=null)?pM.charStats().getCurrentClass():null;
+		if(C==null)
+			C=CMClass.getCharClass(player.charClass());
+		if(C==null)
+			C=CMClass.findCharClass(player.charClass());
+		switch(code)
+		{
+		case NAME:
+			return player.name();
+		case RACE:
+		{
+			if((C!=null)&&(C.raceless()))
+				return " ";
+			else
+			if(R!=null)
+				return R.name();
+			return player.race();
+		}
+		case CLASS:
+		{
+			if((R!=null)&&(R.classless()))
+				return " ";
+			else
+			if(pM!=null)
+				return C.name(pM.charStats().getCurrentClassLevel());
+			else
+			if(C!=null)
+				return C.name();
+			return player.charClass();
+		}
+		case LEVEL:
+		{
+			String levelStr=(pM!=null)?(""+pM.phyStats().level()):null;
+			if(levelStr == null)
+				levelStr=""+player.level();
+			if((C!=null)&&(R!=null)&&(C.leveless()||R.leveless()))
+				return " ";
+			else
+				return levelStr;
+		}
+		case AGE:
+			return "" + player.age();
+		case LAST:
+			if (player.last() <= 0)
+				return "N/A";
+			return CMLib.time().date2DateString(player.last());
+		case EMAIL:
+			return player.email();
+		case IP:
+			return player.ip();
+		case REMAIN:
+		{
+			if (isNoPurge(player.name()))
+				return "";
+			final Pair<Long,Long> times = this.getPurgeWarnTimes(player.last(), player.level());
+			if(times == null)
+				return "";
+			final long days = (times.first.longValue() - System.currentTimeMillis()) / TimeManager.MILI_DAY;
+			return L("@x1 days",Long.toString(days));
+		}
+		}
+		return "";
 	}
 
 	@Override
@@ -1493,6 +1980,16 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			return player.email();
 		case IP:
 			return player.ip();
+		case REMAIN:
+		{
+			if (isNoPurge(player.name()))
+				return "";
+			final Pair<Long,Long> times = this.getPurgeWarnTimes(player.last(), player.level());
+			if(times == null)
+				return "";
+			final long days = (times.first.longValue() - System.currentTimeMillis()) / TimeManager.MILI_DAY;
+			return Long.toString(days);
+		}
 		}
 		return player.name();
 	}
@@ -1751,6 +2248,29 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 
 	@Override
 	@SuppressWarnings("unchecked")
+	public Enumeration<String> accountNames(final String sort, final Map<String, Object> cache)
+	{
+		Vector<String> V=(cache==null)?null:(Vector<String>)cache.get("ACCOUNTNAMELISTVECTOR"+sort);
+		if(V==null)
+		{
+			if(!allAccountsLoaded)
+				V=new XVector<String>(CMLib.database().DBListAccountNames(null));
+			else
+			{
+				V = new Vector<String>();
+				for (final PlayerAccount A : accountsList)
+					V.add(A.getAccountName());
+			}
+			if((sort!=null)&&(sort.equalsIgnoreCase("NAME")))
+				Collections.sort(V);
+			if(cache!=null)
+				cache.put("ACCOUNTNAMELISTVECTOR"+sort,V);
+		}
+		return V.elements();
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
 	public Enumeration<PlayerAccount> accounts(final String sort, final Map<String, Object> cache)
 	{
 		Vector<PlayerAccount> V=(cache==null)?null:(Vector<PlayerAccount>)cache.get("ACCOUNTLISTVECTOR"+sort);
@@ -1814,31 +2334,8 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 		return V.elements();
 	}
 
-	private boolean isProtected(final List<String> protectedOnes, final String name)
+	protected long[] getPurgeDays()
 	{
-		boolean protectedOne=false;
-		for(int p=0;p<protectedOnes.size();p++)
-		{
-			final String P=protectedOnes.get(p);
-			if(P.equalsIgnoreCase(name))
-			{
-				protectedOne=true;
-				break;
-			}
-		}
-		if(protectedOne)
-		{
-			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
-				Log.debugOut(serviceClient.getName(),name+" is protected from purging.");
-			return true;
-		}
-		return false;
-	}
-
-	private boolean autoPurge()
-	{
-		if(CMSecurity.isDisabled(CMSecurity.DisFlag.AUTOPURGE))
-			return true;
 		final String mask=CMProps.getVar(CMProps.Str.AUTOPURGE);
 		if(mask.hashCode() != this.autoPurgeHash)
 		{
@@ -1877,15 +2374,134 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			}
 			this.autoPurgeHash=mask.hashCode();
 		}
+		return autoPurgeDaysLevels;
+	}
+
+	protected Pair<Long,Long> getPurgeWarnTimes(final long userLastLoginDateTime, final int level)
+	{
+		final long[] autoPurgeDaysLevels=getPurgeDays();
+		if(level>=autoPurgeDaysLevels.length)
+		{
+			if(autoPurgeDaysLevels[autoPurgeDaysLevels.length-1]==0)
+			{
+				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
+					Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+".  Character is active.");
+				return null;
+			}
+			return new Pair<Long,Long>(
+				Long.valueOf(userLastLoginDateTime + autoPurgeDaysLevels[autoPurgeDaysLevels.length-1]),
+				Long.valueOf(userLastLoginDateTime + prePurgeLevels[prePurgeLevels.length-1]));
+		}
+		else
+		if(level>=0)
+		{
+			if(autoPurgeDaysLevels[level]==0)
+			{
+				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
+					Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+".  Character is active.");
+				return null;
+			}
+			return new Pair<Long, Long>(
+					Long.valueOf(userLastLoginDateTime + autoPurgeDaysLevels[level]),
+					Long.valueOf(userLastLoginDateTime + prePurgeLevels[level]));
+		}
+		else
+		{
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
+				Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+" is level "+level+".  Skipping.");
+			return null;
+		}
+	}
+
+	protected Set<String> getNoPurgeList()
+	{
+		@SuppressWarnings("unchecked")
+		Set<String> protectedOnes = (Set<String>)Resources.getResource("protectedplayers.ini");
+		if(protectedOnes == null)
+		{
+			protectedOnes = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+			final CMFile F=new CMFile(Resources.makeFileResourceName("protectedplayers.ini"),null,0);
+			final StringBuffer buf=F.text();
+			final List<String> lines = Resources.getFileLineVector(buf);
+			if(lines != null)
+				protectedOnes.addAll(lines);
+			Resources.submitResource("protectedplayers.ini",protectedOnes);
+		}
+		return protectedOnes;
+	}
+
+	protected boolean isNoPurge(final String name)
+	{
+		if(name == null)
+			return false;
+		return getNoPurgeList().contains(name);
+	}
+
+	protected void addNoPurge(final String name)
+	{
+		if(name == null)
+			return;
+		if(isNoPurge(name))
+			return;
+		final Set<String> names = this.getNoPurgeList();
+		names.add(CMStrings.capitalizeAndLower(name));
+		final StringBuilder str = new StringBuilder("");
+		for(final String n : names)
+			str.append(n).append("\n");
+		final CMFile F=new CMFile(Resources.makeFileResourceName("::protectedplayers.ini"),null,0);
+		F.saveText(str.toString());
+		Resources.removeResource("protectedplayers.ini");
+	}
+
+	protected void removeNoPurge(final String name)
+	{
+		if(name == null)
+			return;
+		if(!isNoPurge(name))
+			return;
+		final Set<String> names = this.getNoPurgeList();
+		names.remove(name);
+		final StringBuilder str = new StringBuilder("");
+		for(final String n : names)
+			str.append(n).append("\n");
+		final CMFile F=new CMFile(Resources.makeFileResourceName("::protectedplayers.ini"),null,0);
+		F.saveText(str.toString());
+		Resources.removeResource("protectedplayers.ini");
+	}
+
+	@Override
+	public boolean noPurge(final String name)
+	{
+		if(name == null)
+			return false;
+		if(name.startsWith("+"))
+		{
+			if(this.isNoPurge(name.substring(1)))
+				return false;
+			this.addNoPurge(name.substring(1));
+			return true;
+		}
+		else
+		if(name.startsWith("-"))
+		{
+			if(!this.isNoPurge(name.substring(1)))
+				return false;
+			this.removeNoPurge(name.substring(1));
+			return true;
+		}
+		else
+			return this.isNoPurge(name);
+	}
+
+	protected boolean autoPurge()
+	{
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.AUTOPURGE))
+			return true;
 		setThreadStatus(serviceClient,"autopurge process");
 		final List<PlayerLibrary.ThinPlayer> allUsers=CMLib.database().getExtendedUserList();
-		List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-		if(protectedOnes==null)
-			protectedOnes=new Vector<String>();
-
 		final List<String> warnedOnes=Resources.getFileLineVector(Resources.getFileResource("warnedplayers.ini",false));
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
-			Log.debugOut(serviceClient.getName(),"Autopurge process start. "+allUsers.size()+" users loaded, "+protectedOnes.size()+" protected, and "+warnedOnes.size()+" previously warned.");
+			Log.debugOut(serviceClient.getName(),"Autopurge process start. "+allUsers.size()+" users loaded, and "+warnedOnes.size()+" previously warned.");
 
 		final StringBuilder warnStr=new StringBuilder("");
 		final Map<String,Long> warnMap=new TreeMap<String,Long>();
@@ -1922,41 +2538,14 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			final String name=user.name();
 			final int level=user.level();
 			final long userLastLoginDateTime=user.last();
-			long purgeDateTime;
-			long warnDateTime;
-			if(level>=autoPurgeDaysLevels.length)
-			{
-				if(autoPurgeDaysLevels[autoPurgeDaysLevels.length-1]==0)
-				{
-					if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
-						Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+".  Character is active.");
-					continue;
-				}
-				purgeDateTime=userLastLoginDateTime + autoPurgeDaysLevels[autoPurgeDaysLevels.length-1];
-				warnDateTime=userLastLoginDateTime + prePurgeLevels[prePurgeLevels.length-1];
-			}
-			else
-			if(level>=0)
-			{
-				if(autoPurgeDaysLevels[level]==0)
-				{
-					if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
-						Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+".  Character is active.");
-					continue;
-				}
-				purgeDateTime=userLastLoginDateTime + autoPurgeDaysLevels[level];
-				warnDateTime=userLastLoginDateTime + prePurgeLevels[level];
-			}
-			else
-			{
-				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.AUTOPURGE))
-					Log.debugOut(serviceClient.getName(),name+" last on "+CMLib.time().date2String(userLastLoginDateTime)+" is level "+level+".  Skipping.");
+			final Pair<Long,Long> times = getPurgeWarnTimes(userLastLoginDateTime, level);
+			if (times == null)
 				continue;
-			}
-
+			final long purgeDateTime = times.first.longValue();
+			final long warnDateTime = times.second.longValue();
 			if((System.currentTimeMillis()>purgeDateTime)||(System.currentTimeMillis()>warnDateTime))
 			{
-				if(isProtected(protectedOnes, name))
+				if(this.isNoPurge(name))
 					continue;
 
 				long foundWarningDateTime=-1;
@@ -2021,7 +2610,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			{
 				final PlayerAccount PA=pe.nextElement();
 				if((PA.numPlayers() > 0)
-				||(isProtected(protectedOnes, PA.getAccountName())))
+				||(noPurge(PA.getAccountName())))
 					continue;
 				final long lastDateTimePurge = PA.getLastDateTime() + (TimeManager.MILI_DAY * CMProps.getIntVar(CMProps.Int.ACCOUNTPURGEDAYS));
 				final long lastUpdatedPurge = PA.getLastUpdated() + (TimeManager.MILI_DAY * CMProps.getIntVar(CMProps.Int.ACCOUNTPURGEDAYS));
@@ -2077,7 +2666,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 		//  timeLeft is in millis
 		final String from="AutoPurgeWarning";
 		final String to=mob.Name();
-		final String subj=CMProps.getVar(CMProps.Str.MUDNAME)+" Autopurge Warning: "+to;
+		final String subj=CMProps.getVar(CMProps.Str.MUD_NAME)+" Autopurge Warning: "+to;
 		String textTimeLeft="";
 		if(timeLeft<0)
 			timeLeft = 1000*60*60*24;
@@ -2436,7 +3025,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 				&&(M.playerStats().getAccount()!=null))
 					return M.playerStats().getAccount().getAccountName();
 				return "";
-			case AGE:
+			case AGEMINS:
 				return Long.valueOf(M.getAgeMinutes());
 			case CHANNELMASK:
 				return Integer.valueOf((M.playerStats()!=null)?M.playerStats().getChannelMask():0);
@@ -2754,7 +3343,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			}
 			case ACCOUNT:
 				return;
-			case AGE:
+			case AGEMINS:
 				M.setAgeMinutes(CMath.s_long(""+value));
 				break;
 			case CHANNELMASK:
@@ -2884,59 +3473,16 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THPlayers"+Thread.currentThread().getThreadGroup().getName().charAt(0);
 			serviceClient=CMLib.threads().startTickDown(this, Tickable.TICKID_SUPPORT|Tickable.TICKID_SOLITARYMASK|Tickable.TICKID_LONGERMASK, MudHost.TIME_SAVETHREAD_SLEEP, 1);
 			resetAllPrideStats();
+			loadPreviousPrideRecords();
 		}
 		return true;
-	}
-
-	protected void saveLastMonthsTopsData(final boolean debugTopThread)
-	{
-		final Command C=CMClass.getCommand("Top");
-		if(C!=null)
-		{
-			final Calendar calC=Calendar.getInstance();
-			final String dir="::/resources/sys_reports/";
-			final CMFile dirF=new CMFile(dir, null);
-			if(!dirF.exists())
-				dirF.mkdir();
-			final String filename = "::/resources/sys_reports/"+name()+"_top_report_"+calC.get(Calendar.YEAR)+"-"+(calC.get(Calendar.MONTH)+1)+"-"+calC.get(Calendar.DAY_OF_MONTH)+".txt";
-			if(debugTopThread)
-				Log.debugOut(name()+": Want to dump: "+filename);
-			final CMFile F=new CMFile(filename, null);
-			if(!F.exists())
-			{
-				final MOB mob=CMLib.map().deity();
-				Object o;
-				try
-				{
-					o = C.executeInternal(mob, 0, new Object[0]);
-					if(o instanceof String)
-					{
-						final String str=CMStrings.removeColors((String)o);
-						if(debugTopThread)
-							Log.debugOut(name()+": Saved");
-						F.saveText(str);
-					}
-					else
-					if(debugTopThread)
-						Log.debugOut(name()+": Not Saved");
-				}
-				catch (final IOException e)
-				{
-					Log.errOut(e);
-				}
-			}
-			else
-			if(debugTopThread)
-				Log.debugOut(name()+": Won't Save");
-		}
-		else
-		if(debugTopThread)
-			Log.debugOut(ID()+": No C");
 	}
 
 	protected void selectRandomTitle(final PlayerStats pStats)
@@ -2976,7 +3522,7 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 			{
 				tickStatus=Tickable.STATUS_ALIVE;
 				isDebugging=CMSecurity.isDebugging(DbgFlag.PLAYERTHREAD);
-				if(checkDatabase() && CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+				if(checkDatabase() && CMProps.isState(CMProps.HostState.RUNNING))
 				{
 					setThreadStatus(serviceClient,"not saving players");
 					if((!CMSecurity.isDisabled(CMSecurity.DisFlag.SAVETHREAD))
@@ -3007,10 +3553,10 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 					}
 					setThreadStatus(serviceClient,"expiring top metrics");
 					final long now=System.currentTimeMillis();
-					boolean dumpTried = false;
 					final boolean debugTopThread = CMSecurity.isDebugging(DbgFlag.TOPTHREAD);
 					if(debugTopThread)
 						Log.debugOut(name()+": Current Time: "+Math.round(now/60000));
+					boolean anythingReset = false;
 					for(final TimeClock.TimePeriod period : TimeClock.TimePeriod.values())
 					{
 						if(period == TimeClock.TimePeriod.ALLTIME)
@@ -3019,18 +3565,17 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 							Log.debugOut(name()+": "+period.name()+": Expires @"+Math.round(topPrideExpiration[period.ordinal()]/60000));
 						if(now > topPrideExpiration[period.ordinal()])
 						{
-							if((period == TimeClock.TimePeriod.MONTH)
-							&&(!dumpTried))
-							{
-								dumpTried=true;
-								saveLastMonthsTopsData(debugTopThread);
-							}
+							anythingReset = true;
 							topPrideExpiration[period.ordinal()] = period.nextPeriod();
 							if(debugTopThread)
 								Log.debugOut(name()+": "+period.name()+": Next Expire @"+Math.round(topPrideExpiration[period.ordinal()]/60000));
 							for(final PrideStat stat : PrideStat.values())
 							{
+								prevTopAccounts[period.ordinal()][stat.ordinal()]
+										=new XVector<Pair<String,Integer>>(topAccounts[period.ordinal()][stat.ordinal()]);
 								clearTopStatChart(topAccounts[period.ordinal()][stat.ordinal()]);
+								prevTopPlayers[period.ordinal()][stat.ordinal()]
+										=new XVector<Pair<String,Integer>>(topPlayers[period.ordinal()][stat.ordinal()]);
 								clearTopStatChart(topPlayers[period.ordinal()][stat.ordinal()]);
 							}
 							for(final PrideCat pcat : prideCats)
@@ -3039,16 +3584,38 @@ public class CMPlayers extends StdLibrary implements PlayerLibrary
 								{
 									final Map<String,List<Pair<String,Integer>>[][]> topPlayerCat =
 											topPlayerCats.get(pcat);
+									final Map<String,List<Pair<String,Integer>>[][]> prevTopPlayerCat;
+									if(!prevTopPlayerCats.containsKey(pcat))
+									{
+										prevTopPlayerCat = new Hashtable<String,List<Pair<String,Integer>>[][]>();
+										prevTopPlayerCats.put(pcat, prevTopPlayerCat);
+									}
+									else
+										prevTopPlayerCat = prevTopPlayerCats.get(pcat);
 									for(final String key : topPlayerCat.keySet())
 									{
 										final List<Pair<String,Integer>>[][] keyChart = topPlayerCat.get(key);
+										final List<Pair<String,Integer>>[][] prevKeyChart;
+										if(prevTopPlayerCat.containsKey(key))
+											prevKeyChart = prevTopPlayerCat.get(key);
+										else
+										{
+											prevKeyChart = newPrideStatTopChart();
+											prevTopPlayerCat.put(key, prevKeyChart);
+										}
 										for(final PrideStat stat : PrideStat.values())
+										{
+											prevKeyChart[period.ordinal()][stat.ordinal()]
+													=new XVector<Pair<String,Integer>>(keyChart[period.ordinal()][stat.ordinal()]);
 											clearTopStatChart(keyChart[period.ordinal()][stat.ordinal()]);
+										}
 									}
 								}
 							}
 						}
 					}
+					if(anythingReset)
+						savePreviousPrideRecords();
 					setThreadStatus(serviceClient,"not doing anything");
 				}
 			}

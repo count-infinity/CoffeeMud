@@ -16,7 +16,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -441,7 +441,9 @@ public interface PhyStats extends CMCommon, Modifiable
 	/** a bit setting, as from sensesMask(), flagging this mob as able to see hidden items */
 	public final static int CAN_SEE_HIDDEN_ITEMS=4194304;
 
-	/** STAT codes list, indexed by the 2nd root of the various sensesMask() CAN_SEE bitmasks */
+	/**
+	 * STAT codes list, indexed by the 2nd root of the various sensesMask() CAN SEE bitmasks
+	 */
 	public static final String[] CAN_SEE_CODES={
 		"CANNOTSEE",
 		"CANSEEHIDDEN",
@@ -464,75 +466,24 @@ public interface PhyStats extends CMCommon, Modifiable
 		"CANNOTTRACK",
 		"CANNOTAUTOATTACK",
 		"CANNOTBECAMPED",
+		"CANGRUNTWHENSTUPID",
 		"CANSEEITEMSHIDDEN",
-	};
-
-	/** Descriptions, indexed by the 2nd root of the various CAN_SEE sensesMask() bitmasks */
-	public static final String[] CAN_SEE_DESCS={
-		"Is Blind",
-		"Can see hidden",
-		"Can see invisible",
-		"Can see evil",
-		"Can see good",
-		"Can detect sneakers",
-		"Can see magic",
-		"Can see in the dark",
-		"Has infravision",
-		"Is Deaf",
-		"Is Paralyzed",
-		"Can not smell",
-		"Can not eat",
-		"Is Mute",
-		"Can not breathe",
-		"Can detect victims",
-		"Can detect metal",
-		"Can not concentrate",
-		"Is off the grid",
-		"Is not auto-attacking",
-		"Can not be camped on",
-		"Can see hidden items"
-	};
-
-	/** Descriptive verbs, indexed by the 2nd root of the various CAN_SEE sensesMask() bitmasks */
-	public static final String[] CAN_SEE_VERBS={
-		"Causes Blindness",
-		"Allows see hidden",
-		"Allows see invisible",
-		"Allows see evil",
-		"Allows see good",
-		"Allows detect sneakers",
-		"Allows see magic",
-		"Allows darkvision",
-		"Allows infravision",
-		"Causes Deafness",
-		"Causes Paralyzation",
-		"Deadens smell",
-		"Disallows eating",
-		"Causes Mutemess",
-		"Causes choking",
-		"Allows detect victims",
-		"Allows detect metal",
-		"Befuddles the mind",
-		"Makes un-trackable",
-		"Prevents auto attacking",
-		"Prevents camping",
-		"Allows see hidden items",
 	};
 
 	// sensemask stuff not applicable to mobs
 	/** a bit setting, as from sensesMask(), flagging this item/room as being unlocatable */
 	public final static int SENSE_UNLOCATABLE=1;
-	/** a bit setting, as from sensesMask(), flagging that this item is always ruined */
+	/** a bit setting, as from sensesMask(), flagging this item is always ruined */
 	public final static int SENSE_ALWAYSRUIN=2;
-	/** a bit setting, as from sensesMask(), unused  */
-	//public final static int SENSE_ITEMNOMAXRANGE=4;
-	/** a bit setting, as from sensesMask(), flagging this item/room as readable */
+	/** a bit setting, as from sensesMask(), flagging this item dropped from a corpse  */
+	public final static int SENSE_CORPSEDROP=4;
+	/** a bit setting, as from sensesMask(), flagging this item as readable */
 	public final static int SENSE_ITEMREADABLE=8;
-	/** a bit setting, as from sensesMask(), flagging this item/room as ungettable */
+	/** a bit setting, as from sensesMask(), flagging this item as ungettable */
 	public final static int SENSE_ITEMNOTGET=16;
-	/** a bit setting, as from sensesMask(), flagging this item/room as undroppable */
+	/** a bit setting, as from sensesMask(), flagging this item as undroppable */
 	public final static int SENSE_ITEMNODROP=32;
-	/** a bit setting, as from sensesMask(), flagging this item/room as unremovable */
+	/** a bit setting, as from sensesMask(), flagging this item as unremovable */
 	public final static int SENSE_ITEMNOREMOVE=64;
 	/** a bit setting, as from sensesMask(), flagging this item/room as having unseeable contents */
 	public final static int SENSE_CONTENTSUNSEEN=128;
@@ -540,27 +491,31 @@ public interface PhyStats extends CMCommon, Modifiable
 	public final static int SENSE_ROOMCRUNCHEDIN=256;
 	/** a bit setting, as from sensesMask(), flagging this item as not being auto-wearable in percolator */
 	public final static int SENSE_ITEMNOAUTOWEAR=256;
-	/** a bit setting, as from sensesMask(), flagging this item/room as being unexplorable */
+	/** a bit setting, as from sensesMask(), flagging this room as being unexplorable */
 	public final static int SENSE_ROOMUNEXPLORABLE=512;
-	/** a bit setting, as from sensesMask(), flagging this item/room as not allowing movement */
+	/** a bit setting, as from sensesMask(), flagging this item as being unlearnable by crafting skills */
+	public final static int SENSE_ITEMUNLEARNABLE=512;
+	/** a bit setting, as from sensesMask(), flagging this room as not allowing movement */
 	public final static int SENSE_ROOMNOMOVEMENT=1024;
-	/** a bit setting, as from sensesMask(), flagging this item/room as being unmappable */
+	/** a bit setting, as from sensesMask(), flagging this item as kept over death */
+	public final static int SENSE_ITEMDEATHKEEPER=1024;
+	/** a bit setting, as from sensesMask(), flagging this room as being unmappable */
 	public final static int SENSE_ROOMUNMAPPABLE=2048;
-	/** a bit setting, as from sensesMask(), flagging this item/room as being flagged for synchronization */
-	public final static int SENSE_ROOMGRIDSYNC=4096;
+	/** a bit setting, as from sensesMask(), flagging this room as being flagged for synchronization */
+	public final static int SENSE_ROOMSYNC=4096;
 	/** a bit setting, as from sensesMask(), flagging this item/room as being unruinable */
 	public final static int SENSE_ITEMNORUIN=8192;
-	/** a bit setting, as from sensesMask(), flagging this item/room being unwishable for */
+	/** a bit setting, as from sensesMask(), flagging this item being unwishable for */
 	public final static int SENSE_ITEMNOWISH=16384;
 	/** a bit setting, as from sensesMask(), flagging this item/room is always viewed compressed  */
 	public final static int SENSE_ALWAYSCOMPRESSED=32768;
 	/** a bit setting, as from sensesMask(), flagging this item/room and unable to be destroyed */
 	public final static int SENSE_UNDESTROYABLE=65536;
-	/** a bit setting, as from sensesMask(), flagging this ...  */
+	/** a bit setting, as from sensesMask(), flagging this container as having accessible contents  */
 	public final static int SENSE_INSIDEACCESSIBLE=131072;
 	/** a bit setting, as from sensesMask(), flagging this as being unscrappable ...  */
 	public final static int SENSE_ITEMNOSCRAP=262144;
-	/** a bit setting, as from sensesMask(), flagging this ...  */
+	/** a bit setting, as from sensesMask(), flagging this as an unlisted item unless longlook */
 	public final static int SENSE_HIDDENINPLAINSIGHT=524288;
 	/** a bit setting, as from sensesMask(), flagging this mob as not respawning when being camped*/
 	public final static int SENSE_UNCAMPABLE=1048576; // must match the normal mob version also
@@ -569,7 +524,7 @@ public interface PhyStats extends CMCommon, Modifiable
 	public static final String[] SENSE_CODES={
 		"UNLOCATABLE",
 		"ALWAYSRUIN",
-		"UNUSED",
+		"CORPSEDROP",
 		"ITEMREADABLE",
 		"ITEMNOTGET",
 		"ITEMNODROP",
@@ -642,8 +597,16 @@ public interface PhyStats extends CMCommon, Modifiable
 	public final static int IS_CUSTOM=4194304;
 	/** a bit setting, as from disposition(), flagging this object as a non-helping follower, or non-useful exits */
 	public final static int IS_UNHELPFUL=8388608;
+	/** a bit setting, as from disposition(), flagging this object as an interesting disposition*/
+	public final static int IS_UNNORMAL=IS_SITTING|IS_SLEEPING|IS_CLIMBING|IS_FALLING|IS_SWIMMING|IS_CLIMBING;
+	/** a bit setting, as from disposition(), flagging this object as an interesting disposition*/
+	public final static int IS_VISIBLYACTIVE=IS_CLIMBING|IS_FALLING|IS_SWIMMING|IS_CLIMBING;
 
-	/** STAT codes, indexed by the 2nd root of the various IS_ disposition() bitmasks */
+	/**
+	 * STAT codes, indexed by the 2nd root of the various IS_ disposition() bitmasks
+	 * See also:
+	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary
+	 */
 	public static final String[] IS_CODES={
 		"ISUNSEEN",
 		"ISHIDDEN",
@@ -669,63 +632,6 @@ public interface PhyStats extends CMCommon, Modifiable
 		"ISUNATTACKABLE",
 		"ISCUSTOM",
 		"ISUNHELPFUL"
-	};
-
-	/** Descriptions, indexed by the 2nd root of the various IS_ disposition() bitmasks */
-	public static final String[] IS_DESCS= {
-		"Is never seen",
-		"Is hidden",
-		"Is invisible",
-		"Evil aura",
-		"Good aura",
-		"Is sneaking",
-		"Is magical",
-		"Is dark",
-		"Is golem",
-		"Is sleeping",
-		"Is sitting",
-		"Is flying",
-		"Is swimming",
-		"Is glowing",
-		"Is climbing",
-		"Is falling",
-		"Is a light source",
-		"Is binding",
-		"Is Cloaked",
-		"Is never saved",
-		"Is cataloged",
-		"Is unattackable",
-		"Is something",
-		"Is Unhelpful"
-	};
-
-	/** Descriptive verbs, indexed by the 2nd root of the various IS_ disposition() bitmasks */
-	public static final String[] IS_VERBS= {
-		"Causes Nondetectability",
-		"Causes hide",
-		"Causes invisibility",
-		"Creates Evil aura",
-		"Creates Good aura",
-		"Causes sneaking",
-		"Creates magical aura",
-		"Creates dark aura",
-		"Creates golem aura",
-		"Causes sleeping",
-		"Causes sitting",
-		"Allows flying",
-		"Causes swimming",
-		"Causes glowing aura",
-		"Allows climbing",
-		"Causes falling",
-		"Causes a light source",
-		"Causes binding",
-		"Causes cloaking",
-		"Causes disappearance",
-		"Causes unsavability",
-		"Created from a template",
-		"Prevents attackability",
-		"Causes something...",
-		"Prevents helpful attacks",
 	};
 
 	/**
@@ -771,7 +677,9 @@ public interface PhyStats extends CMCommon, Modifiable
 		SUPPRESS_AMBIANCE_BOUND("-BOUND"),
 		SUPPRESS_AMBIANCE_FLYING("-FLYING"),
 		SUPPRESS_AMBIANCE_FALLING("-FALLING"),
-		SUPPRESS_ROBBERY("-ROBBERY")
+		SUPPRESS_ROBBERY("-ROBBERY"),
+		NO_AUTO_BUCK("@NOAUTOBUCK"),
+		TAMED("@TAMED")
 		;
 		private final String code;
 		private Ambiance(final String code)

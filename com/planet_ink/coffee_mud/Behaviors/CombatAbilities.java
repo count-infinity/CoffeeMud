@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,22 @@ public class CombatAbilities extends ActiveTicker
 	public String ID()
 	{
 		return "CombatAbilities";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+			+"([CHAR_CLASS(prompt=Class/colh=Class)])"
+			+"/([CHOICES(choices=PROFICIENT,NOSTATS,NOSTAT,NOCOMBATSTATS,NOCOMBATSTAT/prompt=Combat flag/colh=Flag)])"
+			+"/([CHOICES_PREFIX(choices=RANDOM,DEFENSIVE,OFFENSIVE,MIXEDOFFENSIVE,MIXEDDEFENSIVE,ONLYALWAYS/prompt=Combat Mode/colh=Mode)])"
+			+"/(BSIZE=[NUMBER(prompt=Bucket size/colh=BSize)])"
+			+"/"+super.activeParmsFormat()
+			+"/(MINTICKS=[NUMBER(prompt=Min Ticks/colh=Min)])"
+			+"/(MAXTICKS=[NUMBER(prompt=Max Ticks/colh=Max)])"
+			+"/(+[ABILITY_ID(prompt=Skill to always use/colh=Always)])"
+			+"/(-[ABILITY_ID(prompt=Skill to never use/colh=Never)])"
+			+")...)";
 	}
 
 	public int					combatMode			= 0;
@@ -145,6 +161,14 @@ public class CombatAbilities extends ActiveTicker
 			mob.baseCharStats().setCurrentClass(C);
 			mob.baseCharStats().setClassLevel(C,mob.basePhyStats().level()/classes.size());
 		}
+		if((skillsNever!=null)&&(skillsNever.size()>0))
+		{
+			for (int s = 0; s < skillsNever.size(); s++)
+			{
+				mob.delAbility(mob.fetchAbility(skillsNever.get(s)));
+				mob.delEffect(mob.fetchEffect(skillsNever.get(s)));
+			}
+		}
 		mob.recoverCharStats();
 	}
 
@@ -169,8 +193,8 @@ public class CombatAbilities extends ActiveTicker
 	@Override
 	public void endBehavior(final PhysicalAgent forMe)
 	{
-		if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)
-		&&(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+		if(CMProps.isState(CMProps.HostState.RUNNING)
+		&&(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 		&&(forMe != null)
 		&&(!forMe.amDestroyed()))
 		{
@@ -217,7 +241,8 @@ public class CombatAbilities extends ActiveTicker
 			if((newOne!=null)
 			&&(!oldAbilities.contains(newOne)))
 			{
-				if(!CMLib.ableMapper().qualifiesByLevel(mob,newOne))
+				if((!CMLib.ableMapper().qualifiesByLevel(mob,newOne))
+				||((this.skillsNever!=null)&&(this.skillsNever.contains(newOne.ID()))))
 				{
 					mob.delAbility(newOne);
 					mob.delEffect(mob.fetchEffect(newOne.ID()));

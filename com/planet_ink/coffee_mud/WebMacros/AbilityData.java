@@ -21,7 +21,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,6 +50,8 @@ public class AbilityData extends StdWebMacro
 		new String[] { "NEWWRIGHTSKILL", "GenWrightSkill" },
 		new String[] { "NEWGATHERINGSKILL", "GenGatheringSkill" },
 		new String[] { "NEWTRAP", "GenTrap" },
+		new String[] { "NEWPOISON", "GenPoison" },
+		new String[] { "NEWTWEAK", "GenTweakAbility" },
 	};
 
 	private String itemList(final List<Item> itemList, Item oldItem, final String oldValue)
@@ -78,6 +80,55 @@ public class AbilityData extends StdWebMacro
 		}
 		return list.toString();
 	}
+
+	public static String codedEffectsWebValue(final HTTPRequest httpReq, final Map<String,String> parms, final String oldVal, final String fieldName)
+	{
+		List<CMObject> spells=null;
+		if(httpReq.isUrlParameter(fieldName+"_AFFECT1"))
+		{
+			spells = new Vector<CMObject>();
+			int num=1;
+			String behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
+			String theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
+			while((behav!=null)&&(theparm!=null))
+			{
+				if(behav.length()>0)
+				{
+					final Ability A=CMClass.getAbility(behav);
+					if(A!=null)
+					{
+						if(theparm.trim().length()>0)
+							A.setMiscText(theparm);
+						spells.add(A);
+					}
+					else
+					{
+						final Behavior B=CMClass.getBehavior(behav);
+						if(B!=null)
+						{
+							if(theparm.trim().length()>0)
+								B.setParms(theparm);
+							spells.add(B);
+						}
+					}
+				}
+				num++;
+				behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
+				theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
+			}
+		}
+		else
+			spells = CMLib.coffeeMaker().getCodedSpellsOrBehaviors(oldVal);
+		try
+		{
+			return CMLib.coffeeMaker().packCodedSpellsOrBehaviors(spells);
+		}
+		catch(final Exception e)
+		{
+			return oldVal;
+		}
+	}
+
 
 	public static StringBuffer interprets(final Language E, final HTTPRequest httpReq, final java.util.Map<String,String> parms, final int borderSize)
 	{
@@ -157,7 +208,7 @@ public class AbilityData extends StdWebMacro
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
 		final java.util.Map<String,String> parms=parseParms(parm);
-		final MOB mob=Authenticate.getAuthenticatedMob(httpReq);
+		final MOB mob=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 
 		final String replaceCommand=httpReq.getUrlParameter("REPLACE");
 		if((replaceCommand != null)
@@ -184,6 +235,7 @@ public class AbilityData extends StdWebMacro
 			&&(newAbilityID!=null)
 			&&(newAbilityID.length()>0))
 			{
+				newAbilityID = CMStrings.replaceAll(newAbilityID, " ", "");
 				A=CMClass.getAbility(newAbilityID);
 				if(A == null)
 					A=(Ability)CMClass.getAbility(newClass).copyOf();
@@ -241,6 +293,10 @@ public class AbilityData extends StdWebMacro
 				{
 					return Boolean.toString(A instanceof Language);
 				}
+				if(parms.containsKey("ISTWEAK"))
+				{
+					return A.getStat("JAVACLASS").toLowerCase().indexOf("tweak")>=0?"true":"false";
+				}
 				if(parms.containsKey("ISCRAFTSKILL"))
 				{
 					return Boolean.toString((A instanceof ItemCraftor)
@@ -257,6 +313,10 @@ public class AbilityData extends StdWebMacro
 				if(parms.containsKey("ISTRAP"))
 				{
 					return Boolean.toString(A instanceof Trap);
+				}
+				if(parms.containsKey("ISPOISON"))
+				{
+					return Boolean.toString(((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON));
 				}
 				if(parms.containsKey("ISBOMB"))
 				{
@@ -518,7 +578,7 @@ public class AbilityData extends StdWebMacro
 						for (int e=0;e<CMMsg.TYPE_DESCS.length;e++)
 						{
 							final String element=CMMsg.TYPE_DESCS[e];
-							if(CMParms.contains(CharStats.DEFAULT_STAT_MSG_MAP,e))
+							if(CMParms.contains(CharStats.CODES.CMMSGMAP(),e))
 								str.append("<OPTION VALUE=\""+element+"\""+(old.equalsIgnoreCase(element)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(element));
 						}
 						str.append(", ");
@@ -571,27 +631,49 @@ public class AbilityData extends StdWebMacro
 					String old=httpReq.getUrlParameter("CLASSIFICATION_ACODE");
 					if(old==null)
 						old=""+(A.classificationCode()&Ability.ALL_ACODES);
+					if(A instanceof ItemCraftor)
+					{
+						final int i=Ability.ACODE_COMMON_SKILL;
+						str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+					}
+					else
+					if(A instanceof ItemCollection)
+					{
+						final int i = Ability.ACODE_COMMON_SKILL;
+						str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+					}
+					else
+					if(A instanceof Language)
+					{
+						final int i = Ability.ACODE_LANGUAGE;
+						str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+					}
+					else
+					if(A instanceof Trap)
+					{
+						final int i = Ability.ACODE_TRAP;
+						str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+					}
+					else
+					if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON)
+					{
+						final int i = Ability.ACODE_POISON;
+						str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+					}
+					else
 					for(int i=0;i<Ability.ACODE.DESCS.size();i++)
 					{
-						if(A instanceof ItemCraftor)
+						switch(i)
 						{
-							if(i==Ability.ACODE_COMMON_SKILL)
-								str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
-						}
-						else
-						if(A instanceof ItemCollection)
-						{
-							if(i==Ability.ACODE_COMMON_SKILL)
-								str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
-						}
-						else
-						if(A instanceof Language)
-						{
-							if(i==Ability.ACODE_LANGUAGE)
-								str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
-						}
-						else
+						case Ability.ACODE_COMMON_SKILL:
+						case Ability.ACODE_LANGUAGE:
+						case Ability.ACODE_TRAP:
+						case Ability.ACODE_POISON:
+							break;
+						default:
 							str.append("<OPTION VALUE=\""+i+"\""+((CMath.s_int(old)==i)?" SELECTED":"")+">"+CMStrings.capitalizeAndLower(Ability.ACODE.DESCS.get(i)));
+							break;
+						}
 					}
 					str.append(", ");
 				}
@@ -978,6 +1060,24 @@ public class AbilityData extends StdWebMacro
 						old=old.equalsIgnoreCase("on")?"true":"false";
 					str.append(old.equalsIgnoreCase("true")?"checked":"");
 				}
+				if(parms.containsKey("NEEDFIRE"))
+				{
+					String old=httpReq.getUrlParameter("NEEDFIRE");
+					if(old==null)
+						old=A.getStat("NEEDFIRE");
+					else
+						old=old.equalsIgnoreCase("on")?"true":"false";
+					str.append(old.equalsIgnoreCase("true")?"checked":"");
+				}
+				if(parms.containsKey("NOHARDBONUS"))
+				{
+					String old=httpReq.getUrlParameter("NOHARDBONUS");
+					if(old==null)
+						old=A.getStat("NOHARDBONUS");
+					else
+						old=old.equalsIgnoreCase("on")?"true":"false";
+					str.append(old.equalsIgnoreCase("true")?"checked":"");
+				}
 				if(parms.containsKey("ISCOSMETIC"))
 				{
 					String old=httpReq.getUrlParameter("ISCOSMETIC");
@@ -1143,6 +1243,158 @@ public class AbilityData extends StdWebMacro
 					}
 				}
 
+				if(parms.containsKey("STRING_ROWS"))
+				{
+					final PairList<String,String> V=new PairVector<String,String>();
+					int num=1;
+					if(!httpReq.isUrlParameter("STRINGROW"+num))
+					{
+						for (final String key : CMParms.parseCommas(A.getStat("STRING"), true))
+						{
+							final String val = A.getStat("STRING"+(num++));
+							V.add(key, val);
+						}
+					}
+					else
+					while(httpReq.isUrlParameter("STRINGROW"+(num++)))
+					{
+						final String key = httpReq.getUrlParameter("STRINGROW" + num);
+						final String val = httpReq.getUrlParameter("STRINGVAL" + num);
+						if ((key != null) && (key.length() > 0)&&(val.length()>0))
+							V.add(key, val);
+					}
+					final StringBuffer tabStr = new StringBuffer("");
+					tabStr.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
+					for(int i=0;i<V.size();i++)
+					{
+						final Pair<String,String> p=V.get(i);
+						tabStr.append("<TR><TD WIDTH=50%>");
+						tabStr.append("\n\r<INPUT TYPE=TEXT NAME=\"STRINGROW"+(i+1)+"\" SIZE=50 VALUE=\""+CMStrings.replaceAll(p.first,"\"","&quot;")+"\">");
+						tabStr.append("</TD><TD WIDTH=50%>");
+						tabStr.append("\n\r<INPUT TYPE=TEXT NAME=\"STRINGVAL"+(i+1)+"\" SIZE=50 VALUE=\""+CMStrings.replaceAll(p.second,"\"","&quot;")+"\">");
+						tabStr.append("</TD></TR>");
+					}
+					tabStr.append("<TR><TD WIDTH=50%>");
+					tabStr.append("\n\r<INPUT TYPE=TEXT NAME=\"STRINGROW"+(V.size())+"\" SIZE=50 VALUE=\"\">");
+					tabStr.append("</TD><TD WIDTH=50%>");
+					tabStr.append("\n\r<INPUT TYPE=TEXT NAME=\"STRINGVAL"+(V.size())+"\" SIZE=50 VALUE=\"\">");
+					tabStr.append("</TD></TR>");
+					tabStr.append("</TABLE>");
+					return tabStr.toString();
+				}
+				if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON)
+				{
+					if(parms.containsKey("EFFECTS"))
+					{
+						final String old = codedEffectsWebValue(httpReq, parms, A.getStat("EFFECTS"), "EFFECTS");
+						final List<CMObject> spells=CMLib.coffeeMaker().getCodedSpellsOrBehaviors(old);
+						final StringBuffer tabStr = new StringBuffer("");
+						tabStr.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
+						for(int i=0;i<spells.size();i++)
+						{
+							final CMObject oA=spells.get(i);
+							tabStr.append("<TR><TD WIDTH=50%>");
+							tabStr.append("\n\r<SELECT ONCHANGE=\"EditAffect(this);\" NAME=\"EFFECTS_AFFECT"+(i+1)+"\">");
+							tabStr.append("<OPTION VALUE=\"\">Delete!");
+							tabStr.append("<OPTION VALUE=\""+oA.ID()+"\" SELECTED>"+oA.ID());
+							tabStr.append("</SELECT>");
+							tabStr.append(AbilityParmsCheck.helpLink("EFFECTS_AFFECT"+(i+1)));
+							tabStr.append("</TD><TD WIDTH=50%>");
+							final String parmstr=(oA instanceof Ability)?((Ability)oA).text():((Behavior)oA).getParms();
+							final String theparm=CMStrings.replaceAll(parmstr,"\"","&quot;");
+							tabStr.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=\"EFFECTS_ADATA"+(i+1)+"\" VALUE=\""+theparm+"\""
+									+AbilityParmsCheck.parmsEditorAttrs("EFFECTS_AFFECT"+(i+1))+" ONKEYUP=\"EditEAdata(this);\" ONCHANGE=\"EditEAdata(this);\">");
+							tabStr.append("</TD></TR>");
+						}
+						tabStr.append("<TR><TD WIDTH=50%>");
+						tabStr.append("\n\r<SELECT ONCHANGE=\"AddAffect(this);\" NAME=\"EFFECTS_AFFECT"+(spells.size()+1)+"\">");
+						tabStr.append("<OPTION SELECTED VALUE=\"\">Select an Effect/Behav");
+						for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
+						{
+							final Ability A1=a.nextElement();
+							if((A1.classificationCode()&Ability.ALL_DOMAINS)==Ability.DOMAIN_ARCHON)
+								continue;
+							final String cnam=A1.ID();
+							tabStr.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
+						}
+						/*
+						for(final Enumeration<Behavior> b=CMClass.behaviors();b.hasMoreElements();)
+						{
+							final Behavior B=b.nextElement();
+							final String cnam=B.ID();
+							tabStr.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
+						}
+						*/
+						tabStr.append("</SELECT>");
+						tabStr.append("</TD><TD WIDTH=50%>");
+						tabStr.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=\"EFFECTS_ADATA"+(spells.size()+1)+"\" VALUE=\"\""
+								+AbilityParmsCheck.parmsEditorAttrs("EFFECTS_AFFECT"+(spells.size()+1))+" ONKEYUP=\"EditEAdata(this);\" ONCHANGE=\"EditEAdata(this);\">");
+						tabStr.append("</TD></TR>");
+						tabStr.append("</TABLE>");
+						return tabStr.toString();
+					}
+					if(parms.containsKey("AFFECTTARG"))
+					{
+						String old=httpReq.getUrlParameter("AFFECTTARG");
+						if(old==null)
+							old=CMath.s_bool(A.getStat("AFFECTTARG"))?"on":"";
+						str.append(old.equalsIgnoreCase("on")?"CHECKED, ":", ");
+					}
+					if(parms.containsKey("MAKEPEACE"))
+					{
+						String old=httpReq.getUrlParameter("MAKEPEACE");
+						if(old==null)
+							old=CMath.s_bool(A.getStat("MAKEPEACE"))?"on":"";
+						str.append(old.equalsIgnoreCase("on")?"CHECKED, ":", ");
+					}
+
+					if(parms.containsKey("MOOD"))
+					{
+						String old=httpReq.getUrlParameter("MOOD");
+						if(old==null)
+							old=A.getStat("MOOD");
+						final Ability moodA = CMClass.getAbility("Mood");
+						final List<String> moods = new ArrayList<String>();
+						for(int i=0;;i++)
+						{
+							moodA.setMiscText(""+i);
+							final String name = moodA.text();
+							if(name.equals(""+i))
+								break;
+							moods.add(name);
+						}
+						final StringBuilder selStr = new StringBuilder("");
+						selStr.append("<OPTION VALUE=\"\"");
+						if(old.length()==0)
+							selStr.append(" SELECTED");
+						selStr.append(L(">N/A"));
+						for(final String mood : moods)
+						{
+							selStr.append("<OPTION VALUE=\""+mood+"\"");
+							if(old.equalsIgnoreCase(mood))
+								selStr.append(" SELECTED");
+							selStr.append(">"+mood);
+						}
+						return selStr.toString();
+
+					}
+
+					final String[] POISON_PARMS= {
+						"TICKS", "STARTMSG", "TARGTELLMSG", "AFFECTMSG",
+						"DAMAGE", "DONEMSG", "ADDCHANCE", "FAILMSG", "ADJUSTMENTS"
+					};
+					for(final String normalParm : POISON_PARMS)
+					{
+						if(parms.containsKey(normalParm))
+						{
+							String old=httpReq.getUrlParameter(normalParm);
+							if(old==null)
+								old=A.getStat(normalParm);
+							str.append(old+", ");
+						}
+					}
+				}
+
 				/*********************************************************************************/
 				/*********************************************************************************/
 				// here begins the old display data parms
@@ -1152,6 +1404,17 @@ public class AbilityData extends StdWebMacro
 					String s=CMLib.help().getHelpText(A.ID(),null,false,parms.containsKey("PLAIN"));
 					if(s==null)
 						s=CMLib.help().getHelpText(A.Name(),null,false,parms.containsKey("PLAIN"));
+					int limit=78;
+					if(parms.containsKey("LIMIT"))
+						limit=CMath.s_int(parms.get("LIMIT"));
+					str.append(helpHelp(s,limit));
+				}
+
+				if(parms.containsKey("AHELP"))
+				{
+					String s=CMLib.help().getHelpText(A.ID(),null,true,parms.containsKey("PLAIN"));
+					if(s==null)
+						s=CMLib.help().getHelpText(A.Name(),null,true,parms.containsKey("PLAIN"));
 					int limit=78;
 					if(parms.containsKey("LIMIT"))
 						limit=CMath.s_int(parms.get("LIMIT"));

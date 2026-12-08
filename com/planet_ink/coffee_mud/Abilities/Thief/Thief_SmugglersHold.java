@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,12 @@ public class Thief_SmugglersHold extends ThiefSkill
 	public String ID()
 	{
 		return "Thief_SmugglersHold";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Hidden mob name/colh=Mob).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Smugglers Hold");
@@ -172,7 +178,7 @@ public class Thief_SmugglersHold extends ThiefSkill
 							if(invoker==null)
 								R.setDisplayText(L("The Smuggler's Hold"));
 							else
-								R.setDisplayText(L(invoker.name()+"'s Smuggler's Hold"));
+								R.setDisplayText(L("@x1's Smuggler's Hold",invoker.name()));
 							R.setDescription("");
 
 							final Exit newExit=CMClass.getExit("GenDoor");

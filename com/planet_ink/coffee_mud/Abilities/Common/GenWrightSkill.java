@@ -22,6 +22,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.ListingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaterialLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TrackingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -30,7 +31,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +52,6 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 	@Override
 	public String ID()
 	{
-
 		return ID;
 	}
 
@@ -205,20 +205,17 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 		List<Item> itemPrototypes = (List<Item>)Resources.getResource(allItemID);
 		if(itemPrototypes == null)
 		{
-			final CMFile F=new CMFile(Resources.makeFileResourceName("skills/"+(String)V(ID,V_FNAM)),null);
-			if(F.exists())
+			itemPrototypes=new Vector<Item>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/"+(String)V(ID,V_FNAM)), null, 0))
 			{
 				final String xml = F.textUnformatted().toString().trim();
 				if(xml.length()>0)
-				{
-					itemPrototypes=new Vector<Item>();
 					CMLib.coffeeMaker().addItemsFromXML(F.textUnformatted().toString(), itemPrototypes, null);
-					for(final Item I : itemPrototypes)
-						CMLib.threads().unTickAll(I);
-					if(itemPrototypes.size()>0)
-						Resources.submitResource(allItemID, itemPrototypes);
-				}
 			}
+			for(final Item I : itemPrototypes)
+				CMLib.threads().unTickAll(I);
+			if(itemPrototypes.size()>0)
+				Resources.submitResource(allItemID, itemPrototypes);
 		}
 		return itemPrototypes;
 	}
@@ -429,8 +426,8 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 							{
 								final Boardable boardableI=(Boardable)buildingI;
 								MOB buyer = mob;
-								if(buyer.isMonster() && (buyer.amFollowing()!=null))
-									buyer = buyer.amUltimatelyFollowing();
+								if(buyer.isMonster())
+									buyer = buyer.getGroupLeader();
 								if(buyer.isMonster())
 									((Boardable)buildingI).rename(""+CMLib.dice().roll(1, 999, 0));
 								else
@@ -682,6 +679,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Skill text/colh=Text).. ])";
+	}
+
+	@Override
 	public void setStat(String code, final String val)
 	{
 		int num=0;
@@ -773,7 +776,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 
 	private void parseAllXML(final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if((V==null)||(V.size()==0))
 			return;
 		for(int c=0;c<getStatCodes().length;c++)
@@ -800,7 +803,6 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 		}
 		return str.toString();
 	}
-
 
 	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
@@ -831,7 +833,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 				}
 				if(foundC==null)
 				{
-					commonTelL(mob,"You aren't authorized to build ships for a clan.");
+					commonFaiL(mob,commands,"You aren't authorized to build ships for a clan.");
 					return false;
 				}
 			}
@@ -993,13 +995,13 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 				return false;
 			if(targetMOB==mob)
 			{
-				commonTelL(mob,"You can not do that.");
+				commonFaiL(mob,commands,"You can not do that.");
 				return false;
 			}
 			helpingAbility=targetMOB.fetchEffect(ID());
 			if(helpingAbility==null)
 			{
-				commonTelL(mob,"@x1 is not @x2 anything.",targetMOB.Name(),verbing);
+				commonFaiL(mob,commands,"@x1 is not @x2 anything.",targetMOB.Name(),verbing);
 				return false;
 			}
 			if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
@@ -1030,24 +1032,24 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			if((R==null)
 			||(!CMLib.law().doesOwnThisProperty(mob,R)))
 			{
-				commonTelL(mob,"You are not permitted to do that here.");
+				commonFaiL(mob,commands,"You are not permitted to do that here.");
 				return false;
 			}
 			if(!(R.getArea() instanceof Boardable))
 			{
-				commonTelL(mob,"You don't know how to do that here.");
+				commonFaiL(mob,commands,"You don't know how to do that here.");
 				return false;
 			}
 
 			final String title=CMParms.combine(commands,1);
 			if(title.length()==0)
 			{
-				commonTelL(mob,"A title must be specified.");
+				commonFaiL(mob,commands,"A title must be specified.");
 				return false;
 			}
 			if(title.length()>250)
 			{
-				commonTelL(mob,"That title is too long.");
+				commonFaiL(mob,commands,"That title is too long.");
 				return false;
 			}
 			final TrackingLibrary.TrackingFlags flags=CMLib.tracking().newFlags();
@@ -1057,7 +1059,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 				final Room R2=CMLib.map().getRoom(room2);
 				if(R2.displayText(mob).equalsIgnoreCase(title))
 				{
-					commonTelL(mob,"That title has already been taken.  Choose another.");
+					commonFaiL(mob,commands,"That title has already been taken.  Choose another.");
 					return false;
 				}
 			}
@@ -1081,12 +1083,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			if((R==null)
 			||(!CMLib.law().doesOwnThisProperty(mob,R)))
 			{
-				commonTelL(mob,"You are not permitted to do that here.");
+				commonFaiL(mob,commands,"You are not permitted to do that here.");
 				return false;
 			}
 			if(!(R.getArea() instanceof Boardable))
 			{
-				commonTelL(mob,"You don't know how to do that here.");
+				commonFaiL(mob,commands,"You don't know how to do that here.");
 				return false;
 			}
 
@@ -1099,7 +1101,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			final String newDescription=CMParms.combine(commands,1);
 			if(newDescription.length()==0)
 			{
-				commonTelL(mob,"A description must be specified.");
+				commonFaiL(mob,commands,"A description must be specified.");
 				return false;
 			}
 			reTitle=R.displayText();
@@ -1122,12 +1124,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			if((R==null)
 			||(!CMLib.law().doesOwnThisProperty(mob,R)))
 			{
-				commonTelL(mob,"You are not permitted to do that here.");
+				commonFaiL(mob,commands,"You are not permitted to do that here.");
 				return false;
 			}
 			if(!(R.getArea() instanceof Boardable))
 			{
-				commonTelL(mob,"You don't know how to do that here.");
+				commonFaiL(mob,commands,"You don't know how to do that here.");
 				return false;
 			}
 
@@ -1135,20 +1137,20 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			final int dir=CMLib.directions().getGoodShipDirectionCode(dirName);
 			if(dir <0)
 			{
-				commonTelL(mob,"You must specify a direction in which to build the door.");
+				commonFaiL(mob,commands,"You must specify a direction in which to build the door.");
 				return false;
 			}
 			if((dir<0)
 			||(dir==Directions.UP)
 			||(dir==Directions.DOWN))
 			{
-				commonTelL(mob,"A valid direction in which to build the door must be specified.");
+				commonFaiL(mob,commands,"A valid direction in which to build the door must be specified.");
 				return false;
 			}
 
 			if((R.domainType()&Room.INDOORS)==0)
 			{
-				commonTelL(mob,"You can only build a door below decks.");
+				commonFaiL(mob,commands,"You can only build a door below decks.");
 				return false;
 			}
 
@@ -1156,12 +1158,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			final Exit E1=R.getExitInDir(dir);
 			if((R1==null)||(E1==null))
 			{
-				commonTelL(mob,"There is nowhere to build a door that way.");
+				commonFaiL(mob,commands,"There is nowhere to build a door that way.");
 				return false;
 			}
 			if(E1.hasADoor())
 			{
-				commonTelL(mob,"There is already a door that way.");
+				commonFaiL(mob,commands,"There is already a door that way.");
 				return false;
 			}
 
@@ -1205,12 +1207,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			if((R==null)
 			||(!CMLib.law().doesOwnThisProperty(mob,R)))
 			{
-				commonTelL(mob,"You are not permitted to do that here.");
+				commonFaiL(mob,commands,"You are not permitted to do that here.");
 				return false;
 			}
 			if(!(R.getArea() instanceof Boardable))
 			{
-				commonTelL(mob,"You don't know how to do that here.");
+				commonFaiL(mob,commands,"You don't know how to do that here.");
 				return false;
 			}
 
@@ -1218,20 +1220,20 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			final int dir=CMLib.directions().getGoodShipDirectionCode(dirName);
 			if(dir <0)
 			{
-				commonTelL(mob,"You must specify a direction in which to demolish a door.");
+				commonFaiL(mob,commands,"You must specify a direction in which to demolish a door.");
 				return false;
 			}
 			if((dir<0)
 			||(dir==Directions.UP)
 			||(dir==Directions.DOWN))
 			{
-				commonTelL(mob,"A valid direction in which to demolish a door must be specified.");
+				commonFaiL(mob,commands,"A valid direction in which to demolish a door must be specified.");
 				return false;
 			}
 
 			if((R.domainType()&Room.INDOORS)==0)
 			{
-				commonTelL(mob,"You can only demolish a door below decks.");
+				commonFaiL(mob,commands,"You can only demolish a door below decks.");
 				return false;
 			}
 
@@ -1239,12 +1241,12 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			final Exit E1=R.getExitInDir(dir);
 			if((R1==null)||(E1==null))
 			{
-				commonTelL(mob,"There is nowhere to demolish a door that way.");
+				commonFaiL(mob,commands,"There is nowhere to demolish a door that way.");
 				return false;
 			}
 			if(!E1.hasADoor())
 			{
-				commonTelL(mob,"There is not a door that way to demolish.");
+				commonFaiL(mob,commands,"There is not a door that way to demolish.");
 				return false;
 			}
 
@@ -1296,7 +1298,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,getIdentifierCommandWord());
+				commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,getIdentifierCommandWord());
 				return false;
 			}
 
@@ -1357,7 +1359,7 @@ public class GenWrightSkill extends CraftingSkill implements ItemCraftor, Mendin
 			}
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",shipIndexStr);
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",shipIndexStr);
 				return false;
 			}
 			buildingI=(Item)buildingI.copyOf();

@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,7 +85,7 @@ public class Bomb_Shaped extends StdBomb
 		||(P.basePhyStats().weight()<minRequiredIron))
 		{
 			if(mob!=null)
-				mob.tell(L("You at least "+minRequiredIron+" pounds of iron to make this out of."));
+				mob.tell(L("You at least @x1 pounds of iron to make this out of.",""+minRequiredIron));
 			return false;
 		}
 		return true;

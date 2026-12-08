@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.WebMacros;
 
+import com.planet_ink.coffee_web.http.Cookie;
 import com.planet_ink.coffee_web.http.HTTPMethod;
 import com.planet_ink.coffee_web.http.MultiPartData;
 import com.planet_ink.coffee_web.interfaces.*;
@@ -28,7 +29,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,7 +50,14 @@ public class RoomData extends StdWebMacro
 	{
 		return "RoomData";
 	}
-	static final String[][] STAT_CHECKS={{"DISPLAY","NAME"},{"CLASS","CLASSES"},{"DESCRIPTION","DESCRIPTION"},{"XSIZE","XGRID"},{"YSIZE","XGRID"},{"IMAGE","IMAGE"}};
+	static final String[][] STAT_CHECKS={
+		{"DISPLAY","NAME"},
+		{"CLASS","CLASSES"},
+		{"DESCRIPTION","DESCRIPTION"},
+		{"XSIZE","XGRID"},
+		{"YSIZE","XGRID"},
+		{"IMAGE","IMAGE"}
+	};
 
 
 	private static class RoomStuff
@@ -598,6 +606,18 @@ public class RoomData extends StdWebMacro
 			}
 
 			@Override
+			public Enumeration<String> getHeaders()
+			{
+				return httpReq.getHeaders();
+			}
+
+			@Override
+			public Enumeration<Cookie> getCookies()
+			{
+				return httpReq.getCookies();
+			}
+
+			@Override
 			public List<MultiPartData> getMultiParts()
 			{
 				return httpReq.getMultiParts();
@@ -685,6 +705,18 @@ public class RoomData extends StdWebMacro
 		return mergeReq;
 	}
 
+	public static String getTags(final CMObject o, final HTTPRequest httpReq, final java.util.Map<String,String> parms)
+	{
+		if((parms.containsKey("TAGS"))&&(o instanceof Taggable))
+		{
+			String tags=httpReq.getUrlParameter("TAGS");
+			if(tags==null)
+				tags = CMParms.toSemicolonListString(((Taggable)o).tags());
+			return tags;
+		}
+		return "";
+	}
+
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
@@ -695,7 +727,7 @@ public class RoomData extends StdWebMacro
 		if(last.length()==0)
 			return "";
 
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final String multiFlagStr=httpReq.getUrlParameter("MULTIROOMFLAG");
@@ -784,6 +816,7 @@ public class RoomData extends StdWebMacro
 					name=R.rawImage();
 				str.append(name);
 			}
+			str.append(getTags(R,httpReq,parms));
 			if(parms.containsKey("DESCRIPTION"))
 			{
 				String desc=httpReq.getUrlParameter("DESCRIPTION");
@@ -876,6 +909,25 @@ public class RoomData extends StdWebMacro
 				if((size==null)||((size.length()==0)&&(!multiFlag)))
 					size=((GridLocale)R).yGridSize()+"";
 				str.append(size);
+			}
+			if(R instanceof AutoGenArea)
+			{
+				final AutoGenArea AG=(AutoGenArea)R;
+
+				if(parms.containsKey("AGAUTOVAR"))
+				{
+					String value=httpReq.getUrlParameter("AGAUTOVAR");
+					if((value==null)||(value.length()==0))
+						value=CMParms.toEqListString(AG.getAutoGenVariables());
+					str.append(value);
+				}
+				if(parms.containsKey("AGXMLPATH"))
+				{
+					String value=httpReq.getUrlParameter("AGXMLPATH");
+					if((value==null)||(value.length()==0))
+						value=AG.getGeneratorXmlPath();
+					str.append(value);
+				}
 			}
 			if(parms.containsKey("ISGRID"))
 			{

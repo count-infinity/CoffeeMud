@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -101,6 +101,12 @@ public class Prop_Doppleganger extends Property
 		if(CMath.isPct(text))
 			levelPct=CMath.s_pct(text);
 		else
+		if(text.startsWith("+")&&CMath.isInteger(text.substring(1)))
+			levelAdd=CMath.s_int(text.substring(1));
+		else
+		if(text.startsWith("+")&&CMath.isPct(text.substring(1)))
+			levelPct=CMath.s_pct(text.substring(1));
+		else
 		{
 			maxLevel=CMParms.getParmInt(text,"MAX",Integer.MAX_VALUE);
 			minLevel=CMParms.getParmInt(text,"MIN",Integer.MIN_VALUE);
@@ -119,14 +125,37 @@ public class Prop_Doppleganger extends Property
 		}
 	}
 
-	protected void doppleGangItem(final Item I)
+	@Override
+	public String miscTextFormat()
 	{
-		final ItemPossessor owner=I.owner();
+		return "((+)[NUMBER(prompt=Level Pct,colh=pct)]%)/"
+		       + "((+)[NUMBER(prompt=Level Add,colh=add)])/"
+		       + "(("
+			   + "(MAX=(+)[NUMBER(prompt=Max Lvl/colh=MaxLvl)])/"
+			   + "(MIN=(+)[NUMBER(prompt=Min Lvl/colh=MinLvl)])/"
+			   + "(LEVELCODE=(+)[NUMBER(prompt=Lvl Code/colh=LvlCd)])/"
+			   + "(LEVELADD=(+)[NUMBER(prompt=Lvl Add/colh=LvlAd)])/"
+			   + "(LEVELPCT=(\")[NUMBER(prompt=Lvl Pct/colh=Lvl%)](%)(\"))/"
+			   + "(DIFFADD=(+)[NUMBER(prompt=Diff Add/colh=DiffAdd)])/"
+			   + "(SAVEPCT=(\")[NUMBER(prompt=Save Pct/colh=Save%)](%)(\"))/"
+			   + "(DIFFGRP=[CONFIRM(prompt=Diff Group/colh=DiffGrp)])/"
+			   + "(DIFFPCT=(\")[NUMBER(prompt=Diff Pct/colh=Diff%)](%)(\"))/"
+			   + "(PLAYERSNFOLS=[CONFIRM(prompt=Players+Followers/colh=PnF)])/"
+			   + "(PLAYERSONLY=[CONFIRM(prompt=Players Only/colh=POnly)])/"
+			   + "(ASMATERIAL=(\")[RESOURCE_NAME(prompt=As Material/colh=AsMatt)](\"))"
+			   + ")...)";
+	}
+	protected void doppleGangItem(final Item I, final ItemPossessor owner)
+	{
 		if(owner!=null)
 		{
 			lastOwner=owner;
 			lastLevel=owner.phyStats().level();
-			int level=(int)Math.round(CMath.mul(((MOB)owner).phyStats().level(),levelPct))+levelAdd;
+			int level;
+			if(levelPct==0.0)
+				level=I.basePhyStats().level();
+			else
+				level=(int)Math.round(CMath.mul(owner.phyStats().level(),levelPct))+levelAdd;
 			if(level<minLevel)
 				level=minLevel;
 			if(level>maxLevel)
@@ -141,7 +170,7 @@ public class Prop_Doppleganger extends Property
 			I.basePhyStats().setLevel(level);
 			I.phyStats().setLevel(level);
 			I.setMaterial(oldMaterial);
-			level=((MOB)owner).phyStats().level();
+			level=owner.phyStats().level();
 			if(level<minLevel)
 				level=minLevel;
 			if(level>maxLevel)
@@ -168,7 +197,7 @@ public class Prop_Doppleganger extends Property
 		if((affected instanceof Item)
 		&&((((Item)affected).owner()!=lastOwner)||((lastOwner!=null)&&(lastOwner.phyStats().level()!=lastLevel)))
 		&&(((Item)affected).owner() instanceof MOB))
-			doppleGangItem((Item)affected);
+			doppleGangItem((Item)affected, (MOB)((Item)affected).owner());
 		super.executeMsg(myHost,msg);
 	}
 
@@ -253,7 +282,10 @@ public class Prop_Doppleganger extends Property
 						diffPct -= CMath.div(diffPct,num+1);
 					//savePct = CMath.mul(savePct,num);
 				}
-				level=(int)Math.round(CMath.mul(level,levelPct))+levelAdd;
+				if(levelPct == 0.0)
+					level = doppleM.basePhyStats().level();
+				else
+					level=(int)Math.round(CMath.mul(level,levelPct))+levelAdd;
 				if(level<minLevel)
 					level=minLevel;
 				if(level>maxLevel)
@@ -309,10 +341,7 @@ public class Prop_Doppleganger extends Property
 		if(mob.isMonster())
 		{
 			if(matchPlayersFollowersOnly)
-			{
-				final MOB folM=mob.amUltimatelyFollowing();
-				return (folM!=null)&& (!folM.isMonster());
-			}
+				return !mob.getGroupLeader().isMonster();
 			return (!matchPlayersOnly);
 		}
 
@@ -326,6 +355,12 @@ public class Prop_Doppleganger extends Property
 	@Override
 	public boolean okMessage(final Environmental myHost, final CMMsg msg)
 	{
+		if((affected instanceof Item)
+		&&(msg.target()==affected)
+		&&(msg.targetMinor()==CMMsg.TYP_GET)
+		&&(((Item)affected).owner()!=msg.source()))
+			doppleGangItem((Item)affected, msg.source());
+		else
 		if((((msg.target() instanceof Room)&&(msg.sourceMinor()==CMMsg.TYP_ENTER))
 		   ||(msg.sourceMinor()==CMMsg.TYP_LIFE))
 		&&(!(affected instanceof Item)))

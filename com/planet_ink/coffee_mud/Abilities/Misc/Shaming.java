@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,12 @@ public class Shaming extends StdAbility
 
 	protected boolean	global		= false;
 	protected Area		shameArea	= null;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "[CHECK(name=GLOBAL/prompt=Global/colh=Global)]/[AREA_NAME(prompt=Area/colh=Area)...]";
+	}
 
 	public boolean isShamedRightNow(final MOB mob)
 	{

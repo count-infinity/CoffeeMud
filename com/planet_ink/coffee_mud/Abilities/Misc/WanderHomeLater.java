@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -95,6 +95,19 @@ public class WanderHomeLater extends StdAbility
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(((AREAOK=[CONFIRM(prompt=Area ok/colh=AreaOk)])"
+			+ "/(DESTROY=[CONFIRM(prompt=Destroy/colh=Destroy)])"
+			+ "/(IGNOREPCS=[CONFIRM(prompt=Ignore PCs/colh=IgnorePCs)])"
+			+ "/(IGNOREFOLLOW=[CONFIRM(prompt=Ignore follow/colh=IgnoreFollow)])"
+			+ "/(RESPECTFOLLOW=[CONFIRM(prompt=Respect follow/colh=RespectFollow)])"
+			+ "/(ONCE=[CONFIRM(prompt=Once/colh=Once)])"
+			+ "/(MINTICKS=[NUMBER(prompt=Min ticks/colh=MinTicks)])"
+			+ "/(MAXTICKS=[NUMBER(prompt=Max ticks/colh=MaxTicks)]))...)";
+	}
+
+	@Override
 	public void unInvoke()
 	{
 		final Physical P=affected;
@@ -135,14 +148,18 @@ public class WanderHomeLater extends StdAbility
 				unInvoke();
 			else
 			if(respectFollow
-			&& (M.amFollowing()!=null)
-			&& (M.amFollowing().location()==M.location()))
+			&&(((M.amFollowing()!=null)&& (M.amFollowing().location()==M.location()))
+				||((M instanceof Rideable)&&(((Rideable)M).numRiders()>0))))
 				unInvoke();
 			else
 			if(CMLib.flags().canActAtAll(M)
 			&&(!M.isInCombat())
 			&&(ignoreFollow || (M.amFollowing()==null)))
 			{
+				if((M instanceof Rideable)
+				&&(ignoreFollow)
+				&&(((Rideable)M).numRiders()>0))
+					return super.tick(ticking, tickID);
 				if(M.getStartRoom()!=null)
 				{
 					final Room startRoom= M.getStartRoom();

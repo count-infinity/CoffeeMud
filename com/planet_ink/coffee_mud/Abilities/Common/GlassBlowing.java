@@ -24,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -95,6 +95,13 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 	protected static final int	RCP_SPELL		= 8;
 
 	protected DoorKey key=null;
+	protected boolean fireRequired = true;
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return fireRequired;
+	}
 
 	@Override
 	public List<List<String>> fetchMyRecipes(final MOB mob)
@@ -211,6 +218,7 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 			case FURNITURE_SLEEP:
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 				return true;
 			default:
 				return false;
@@ -408,7 +416,7 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 		}
 		if(foundRecipe==null)
 		{
-			commonTelL(mob,"You don't know how to make a '@x1'.  Try \"glassblow list\" for a list.",recipeName);
+			commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"glassblow list\" for a list.",recipeName);
 			return false;
 		}
 
@@ -487,7 +495,7 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 		final Item buildingI=this.buildingI;
 		if(buildingI==null)
 		{
-			commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+			commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 			return false;
 		}
 		duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);
@@ -543,7 +551,7 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 				((Rideable)buildingI).setRiderCapacity(capacity);
 		}
 		else
-		if(buildingI instanceof Light)
+		if((buildingI instanceof Light)&&(!(buildingI instanceof FuelConsumer)))
 		{
 			((Light)buildingI).setDuration(capacity);
 			if((buildingI instanceof Container)
@@ -552,7 +560,7 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 				((Light)buildingI).setDuration((capacity > 200) ? capacity : 200);
 				if((buildingI.fitsOn(Wearable.WORN_MOUTH))
 				||(((Container)buildingI).containTypes()==Container.CONTAIN_SMOKEABLES))
-					((Container)buildingI).setCapacity(((Container)buildingI).basePhyStats().weight()+1);
+					((Container)buildingI).setCapacity(buildingI.basePhyStats().weight()+1);
 				else
 					((Container)buildingI).setCapacity(0);
 			}
@@ -560,6 +568,8 @@ public class GlassBlowing extends EnhancedCraftingSkill implements ItemCraftor
 		else
 		if(buildingI instanceof Container)
 		{
+			if(buildingI instanceof Light)
+				((Light)buildingI).setDuration(capacity);
 			if(capacity>0)
 				((Container)buildingI).setCapacity(capacity+woodRequired);
 			if(misctype.indexOf("LID")>=0)

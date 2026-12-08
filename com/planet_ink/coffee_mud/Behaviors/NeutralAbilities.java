@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,15 @@ public class NeutralAbilities extends ActiveTicker
 	public String ID()
 	{
 		return "NeutralAbilities";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(" + super.activeParmsFormat() + "/"
+				+ "(SKILLS=(\")([ABILITY_ID(prompt=Restrict to ability/colh=Ability)]..,)(\"))"
+				+ ")..."
+				+ "(;([ZAPPERMASK(prompt=Ability mask/colh=Mask).. ]))";
 	}
 
 	@Override

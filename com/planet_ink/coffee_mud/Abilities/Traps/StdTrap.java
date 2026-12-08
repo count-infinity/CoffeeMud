@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,15 @@ public class StdTrap extends StdAbility implements Trap
 	public String ID()
 	{
 		return "StdTrap";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((`[STRINGORNULL(prompt=Invoker name/colh=Invoker)..\\`]` )"
+				+ "((\")[STRING(prompt=Trigger message/colh=Message)..\\\"](\")) ...)"
+				+ "(:[NUMBER(prompt=Trap level/colh=Level)]\\/[NUMBER(prompt=Ability code/colh=Code)]:)"
+				+ "([STRING(prompt=Trap settings/colh=Settings).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("standard trap");

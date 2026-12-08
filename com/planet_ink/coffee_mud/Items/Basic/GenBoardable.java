@@ -20,7 +20,7 @@ import java.util.*;
 
 
 /*
-   Copyright 2021-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,7 +59,7 @@ public class GenBoardable extends StdBoardable
 	private final static String[] MYCODES=
 	{
 		"HASLOCK","HASLID","CAPACITY","CONTAINTYPES", "RESETTIME","RIDEBASIS","MOBSHELD",
-		"AREA","OWNER","PRICE","DEFCLOSED","DEFLOCKED", "EXITNAME",
+		"AREA","OWNERNAME","PRICE","DEFCLOSED","DEFLOCKED", "EXITNAME",
 		"PUTSTR","MOUNTSTR","DISMOUNTSTR","STATESTR","STATESUBJSTR","RIDERSTR"
 	};
 

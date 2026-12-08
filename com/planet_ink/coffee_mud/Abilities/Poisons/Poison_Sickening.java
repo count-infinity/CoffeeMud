@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -83,35 +83,35 @@ public class Poison_Sickening extends Poison
 		if((affected instanceof Food)
 		||(affected instanceof Drink)
 		||(affected instanceof MOB))
-			return "^G"+affected.name()+" was sickening!^?";
+			return L("^G@x1 was sickening!^?",affected.name());
 		return "";
 	}
 
 	@Override
 	protected String POISON_START()
 	{
-		return "^G<S-NAME> bend(s) over with horrid stomach pains!^?";
+		return L("^G<S-NAME> bend(s) over with horrid stomach pains!^?");
 	}
 
 	@Override
 	protected String POISON_AFFECT()
 	{
 		if(CMLib.dice().roll(1, 2,0)==1)
-			return "^G<S-NAME> moan(s) and clutch(es) <S-HIS-HER> stomach.";
+			return L("^G<S-NAME> moan(s) and clutch(es) <S-HIS-HER> stomach.");
 		else
-			return "^G<S-NAME> puke(s) the contents of <S-HIS-HER> stomach.";
+			return L("^G<S-NAME> puke(s) the contents of <S-HIS-HER> stomach.");
 	}
 
 	@Override
 	protected String POISON_CAST()
 	{
-		return "^F^<FIGHT^><S-NAME> sicken(s) <T-NAMESELF>!^</FIGHT^>^?";
+		return L("^F^<FIGHT^><S-NAME> sicken(s) <T-NAMESELF>!^</FIGHT^>^?");
 	}
 
 	@Override
 	protected String POISON_FAIL()
 	{
-		return "<S-NAME> attempt(s) to sicken <T-NAMESELF>, but fail(s).";
+		return L("<S-NAME> attempt(s) to sicken <T-NAMESELF>, but fail(s).");
 	}
 
 	@Override
@@ -129,10 +129,11 @@ public class Poison_Sickening extends Poison
 	@Override
 	public void affectCharStats(final MOB affected, final CharStats affectableStats)
 	{
-		affectableStats.setStat(CharStats.STAT_CONSTITUTION,affectableStats.getStat(CharStats.STAT_CONSTITUTION)-10);
+		super.affectCharStats(affected, affectableStats);
+		affectableStats.setStat(CharStats.STAT_CONSTITUTION,affectableStats.getStat(CharStats.STAT_CONSTITUTION)-9-(int)Math.round(rank));
 		if(affectableStats.getStat(CharStats.STAT_CONSTITUTION)<=0)
 			affectableStats.setStat(CharStats.STAT_CONSTITUTION,1);
-		affectableStats.setStat(CharStats.STAT_STRENGTH,affectableStats.getStat(CharStats.STAT_STRENGTH)-8);
+		affectableStats.setStat(CharStats.STAT_STRENGTH,affectableStats.getStat(CharStats.STAT_STRENGTH)-7-(int)Math.round(rank));
 		if(affectableStats.getStat(CharStats.STAT_STRENGTH)<=0)
 			affectableStats.setStat(CharStats.STAT_STRENGTH,1);
 	}

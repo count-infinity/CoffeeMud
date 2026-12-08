@@ -7,6 +7,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMClass.CMObjectType;
 import com.planet_ink.coffee_mud.core.collections.*;
+import com.planet_ink.coffee_mud.Abilities.Poisons.Poison;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -23,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -213,7 +214,7 @@ public class MUDGrinder extends StdWebMacro
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
 		final java.util.Map<String,String> parms=parseParms(parm);
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		if(parms!=null)
@@ -280,7 +281,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("AREALIST"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Area pickedA=getLoggedArea(httpReq,mob);
@@ -290,7 +291,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("PLANETLIST"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Area pickedA=getLoggedArea(httpReq,mob);
@@ -300,7 +301,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("TREELIST"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Area pickedA=getLoggedArea(httpReq,mob);
@@ -315,7 +316,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELAREA"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Area A=getLoggedArea(httpReq,mob);
@@ -328,7 +329,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITACCOUNT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("ACCOUNT");
@@ -350,7 +351,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELACCOUNT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("ACCOUNT");
@@ -378,7 +379,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCATALOGMOB"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			String last=httpReq.getUrlParameter("DELMOB");
@@ -403,7 +404,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCATALOGITEM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			String last=httpReq.getUrlParameter("DELITEM");
@@ -428,7 +429,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCOMPONENT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("COMPONENT");
@@ -449,7 +450,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITCOMPONENT")||parms.containsKey("ADDCOMPONENT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("COMPONENT");
@@ -468,7 +469,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELPLANE"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("PLANE");
@@ -492,7 +493,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITPLANE")||parms.containsKey("ADDPLANE"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("PLANE");
@@ -502,7 +503,7 @@ public class MUDGrinder extends StdWebMacro
 				return "@break@";
 			if(!CMSecurity.isAllowedEverywhere(mob,CMSecurity.SecFlag.PLANES))
 				return "@break@";
-			final String err=new GrinderPlanes().runMacro(httpReq,parm);
+			final String err=new GrinderPlanes().runMacro(httpReq,httpResp,parm);
 			if(err.length()>0)
 				return err;
 			//Log.sysOut("Grinder",mob.Name()+" modified plane "+last);
@@ -511,7 +512,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELALLQUALIFY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("ALLQUALID");
@@ -538,7 +539,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITALLQUALIFY")||parms.containsKey("ADDALLQUALIFY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("ALLQUALID");
@@ -557,7 +558,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCLAN"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("CLAN");
@@ -577,7 +578,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITCLAN"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("CLAN");
@@ -600,7 +601,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("ADDCLAN"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("NEWCLANID");
@@ -627,7 +628,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCLANGOVERNMENT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("GOVERNMENT");
@@ -648,7 +649,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITCLANGOVERNMENT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("GOVERNMENT");
@@ -671,7 +672,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("IMPORTAREA"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			byte[] bufBytes=null;
@@ -718,7 +719,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("ADDAREA"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			final String AREA=httpReq.getUrlParameter("AREA");
 			if(AREA==null)
 				return "false";
@@ -746,7 +747,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITAREA"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			String AREA=httpReq.getUrlParameter("AREA");
 			final Area A=getAreaObject(AREA);
 			if(A==null)
@@ -763,7 +764,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELEXIT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -777,9 +778,36 @@ public class MUDGrinder extends StdWebMacro
 			httpReq.addFakeUrlParameter("ERRMSG",errMsg);
 		}
 		else
+		if(parms.containsKey("DELCOMMAND"))
+		{
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
+			if(mob==null)
+				return "@break@";
+			Command C=CMClass.getCommand(httpReq.getUrlParameter("COMMAND"));
+			if((C==null)||(!C.isGeneric()))
+				return "@break@";
+			Log.sysOut("Grinder",mob.Name()+" deleted command "+C.ID());
+			final DatabaseEngine.AckRecord rec = CMLib.database().DBDeleteCommand(C.ID());
+			CMClass.delClass(CMObjectType.COMMAND, C);
+			if((rec!=null)&&(rec.typeClass()!=null)&&(rec.typeClass().length()>0))
+			{
+				try
+				{
+					final Class<?> classC = Class.forName(rec.typeClass(), true, CMClass.instance());
+					final java.lang.reflect.Constructor<?> constructor = classC.getConstructor();
+					C = (Command)constructor.newInstance();
+					CMClass.addClass(CMObjectType.COMMAND, C);
+				}
+				catch (final Exception e)
+				{
+				}
+			}
+			CMClass.reloadCommandWords();
+		}
+		else
 		if(parms.containsKey("EDITEXIT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -810,7 +838,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("LINKEXIT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -832,7 +860,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("CREATEEXIT"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -848,7 +876,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("LINKAREA"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -874,7 +902,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITROOM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Room R=getRoomObject(httpReq,httpReq.getUrlParameter("ROOM"));
@@ -906,7 +934,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELHOLIDAY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("HOLIDAY");
@@ -922,7 +950,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITHOLIDAY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String last=httpReq.getUrlParameter("HOLIDAY");
@@ -939,7 +967,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELRACE"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Race R=null;
@@ -963,7 +991,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITRACE"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Race R=null;
@@ -1007,7 +1035,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELCLASS"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			CharClass C=null;
@@ -1032,7 +1060,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITCLASS"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			CharClass C=null;
@@ -1076,7 +1104,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELFACTION"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Faction F=null;
@@ -1097,7 +1125,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITFACTION"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Faction F=null;
@@ -1135,7 +1163,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELABILITY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Ability A=null;
@@ -1156,7 +1184,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITABILITY"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			Ability A=null;
@@ -1170,22 +1198,34 @@ public class MUDGrinder extends StdWebMacro
 			if((A!=null)&&(!A.isGeneric()))
 				return " @break@";
 			String type="GenAbility";
-			final int code=CMath.s_int(httpReq.getUrlParameter("CLASSIFICATION_ACODE"));
-			if(code==Ability.ACODE_LANGUAGE)
-				type="GenLanguage";
-			String gtype=httpReq.getUrlParameter("NEWTRAP");
-			if((gtype!=null)&&(gtype.length()>0))
-				type="GenTrap";
+			final String ttype=httpReq.getUrlParameter("NEWTWEAK");
+			if((ttype!=null)&&(ttype.length()>0))
+				type="GenTweakAbility";
 			else
-			if(A instanceof Trap)
-				type="GenTrap";
-			if(code==Ability.ACODE_COMMON_SKILL)
 			{
-				gtype=httpReq.getUrlParameter("NEWGATHERINGSKILL");
+				final int code=CMath.s_int(httpReq.getUrlParameter("CLASSIFICATION_ACODE"));
+				if(code==Ability.ACODE_LANGUAGE)
+					type="GenLanguage";
+				String gtype=httpReq.getUrlParameter("NEWTRAP");
 				if((gtype!=null)&&(gtype.length()>0))
-					type="GenGatheringSkill";
+					type="GenTrap";
 				else
-					type="GenCraftSkill";
+				if(A instanceof Trap)
+					type="GenTrap";
+				final String ptype=httpReq.getUrlParameter("NEWPOISON");
+				if((ptype!=null)&&(ptype.length()>0))
+					type="GenPoison";
+				else
+				if(code==Ability.ACODE_POISON)
+					type="GenPoison";
+				if(code==Ability.ACODE_COMMON_SKILL)
+				{
+					gtype=httpReq.getUrlParameter("NEWGATHERINGSKILL");
+					if((gtype!=null)&&(gtype.length()>0))
+						type="GenGatheringSkill";
+					else
+						type="GenCraftSkill";
+				}
 			}
 			if(A==null)
 			{
@@ -1209,9 +1249,53 @@ public class MUDGrinder extends StdWebMacro
 			return type+" "+A.ID()+" created.";
 		}
 		else
+		if(parms.containsKey("EDITCOMMAND"))
+		{
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
+			if(mob==null)
+				return "@break@";
+			Command C=null;
+			Command oldC=null;
+			final String last=httpReq.getUrlParameter("COMMAND");
+			if(last==null)
+				return " @break@";
+			C=CMClass.getCommand(last);
+			oldC=C;
+			boolean create=false;
+			if((C!=null)&&(!C.isGeneric()))
+				return " @break@";
+			if(C==null)
+			{
+				create=true;
+				C=(Command)CMClass.getAbility("GenCommand").copyOf();
+				if(C==null)
+					return " @break@";
+				if(C instanceof Modifiable)
+					((Modifiable)C).setStat("CLASS",last);
+			}
+			final String errMsg=GrinderCommands.modifyCommand(httpReq, parms, (oldC==null)?C:oldC, (Modifiable)C);
+			httpReq.addFakeUrlParameter("ERRMSG",errMsg);
+			String type = "";
+			if(oldC != null)
+				type = CMStrings.limit(oldC.getClass().getCanonicalName(),250);
+			if(!create)
+			{
+				final DatabaseEngine.AckRecord rec = CMLib.database().DBDeleteCommand(C.ID());
+				type = (rec == null) ? "" : rec.typeClass();
+				if(C instanceof Modifiable)
+					CMLib.database().DBCreateCommand(C.ID(),type,((Modifiable)C).getStat("ALLXML"));
+				Log.sysOut("Grinder",mob.name()+" modified command "+C.ID()+" ("+type+")");
+				return "Command "+C.ID()+" modified.";
+			}
+			if(C instanceof Modifiable)
+				CMLib.database().DBCreateCommand(C.ID(),type,((Modifiable)C).getStat("ALLXML"));
+			Log.sysOut("Grinder",mob.name()+" created command "+C.ID()+" ("+type+")");
+			return type+" "+C.ID()+" created.";
+		}
+		else
 		if(parms.containsKey("EDITITEM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String player=httpReq.getUrlParameter("PLAYER");
@@ -1226,7 +1310,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITMOB"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String roomID=httpReq.getUrlParameter("ROOM");
@@ -1239,7 +1323,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("EDITPLAYER"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final MOB M=CMLib.players().getLoadPlayer(httpReq.getUrlParameter("PLAYER"));
@@ -1251,7 +1335,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("DELROOM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String multiFlagStr=httpReq.getUrlParameter("MULTIROOMFLAG");
@@ -1300,7 +1384,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("RESETROOM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String multiFlagStr=httpReq.getUrlParameter("MULTIROOMFLAG");
@@ -1337,7 +1421,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("ADDROOM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String link=httpReq.getUrlParameter("LINK");
@@ -1365,7 +1449,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("MASSACCOUNTCREATE"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String dataStr=httpReq.getUrlParameter("ACCOUNTNAMES");
@@ -1464,7 +1548,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("PAINTROOMS"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String AREA=httpReq.getUrlParameter("AREA");
@@ -1561,7 +1645,7 @@ public class MUDGrinder extends StdWebMacro
 		else
 		if(parms.containsKey("ADDGRIDROOM"))
 		{
-			final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(mob==null)
 				return "@break@";
 			final String AREA=httpReq.getUrlParameter("AREA");

@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.threads.CMRunnable;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
 import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
@@ -13,13 +14,16 @@ import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionFilter;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionStatus;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.Sessions;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CharCreationLibrary.LoginResult;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CharCreationLibrary.LoginSession;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.ColorState;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
@@ -32,12 +36,18 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
 import java.sql.*;
 import java.net.*;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,6 +65,8 @@ public class DefaultSession implements Session
 {
 	protected static final int		SOTIMEOUT		= 300;
 	protected static final int		PINGTIMEOUT  	= 30000;
+	protected static final int		HSIDLETIMEOUT	= 3 * 60000;
+	protected static final int		HNDSHAKETIMEOUT	= 8 * 60000;
 	protected static final int		MSDPPINGINTERVAL= 1000;
 	protected static final char[]	PINGCHARS		= {0};
 	protected static final String	TIMEOUT_MSG		= "Timed Out.";
@@ -66,6 +78,7 @@ public class DefaultSession implements Session
 	protected final Map<String, Double> gmcpSupports	= new TreeMap<String,Double>();
 	protected final Map<String, Long> 	gmcpPings		= new TreeMap<String,Long>();
 
+	protected final Map<String,String>	strCache		= new TreeMap<String,String>();
 	protected final String[]			mcpKey			= new String[1];
 	protected final Map<String,String>	mcpKeyPairs		= new TreeMap<String,String>();
 	protected final boolean		 		mcpDisabled		= CMSecurity.isDisabled(DisFlag.MCP);
@@ -80,6 +93,7 @@ public class DefaultSession implements Session
 	protected volatile long  lastStateChangeMs	 = System.currentTimeMillis();
 	protected int   		 snoopSuspensionStack= 0;
 	protected Socket 	 	 sock				 = null;
+	protected String		 ipAddress			 = "Unknown";
 	protected SesInputStream charWriter;
 	protected int			 inMaxBytesPerChar	 = 1;
 	protected BufferedReader in;
@@ -90,6 +104,7 @@ public class DefaultSession implements Session
 	protected PlayerAccount  acct				 = null;
 	protected boolean   	 killFlag			 = false;
 	protected boolean   	 needPrompt			 = false;
+	protected boolean		 isReconnect		 = false;
 	protected long		 	 afkTime			 = 0;
 	protected String		 afkMessage			 = null;
 	protected StringBuffer   input				 = new StringBuffer("");
@@ -107,6 +122,8 @@ public class DefaultSession implements Session
 	protected boolean		 suspendCommandLine	 = false;
 	protected boolean[] 	 serverTelnetCodes	 = new boolean[256];
 	protected boolean[]		 clientTelnetCodes	 = new boolean[256];
+	protected String		 lastTTypeR			 = "";
+	protected Long			 mttsBitmap			 = null;
 	protected String		 terminalType		 = "UNKNOWN";
 	protected int			 terminalWidth		 = -1;
 	protected int			 terminalHeight		 = -1;
@@ -116,6 +133,8 @@ public class DefaultSession implements Session
 	protected ReentrantLock  writeLock 			 = new ReentrantLock(true);
 	protected LoginSession	 loginSession 		 = null;
 	protected boolean[]		 loggingOutObj		 = new boolean[]{false};
+	protected boolean		 foreignDeparted	 = false;
+	protected boolean		 reverseEcho		 = false;
 
 	protected byte[]		 promptSuffix		 = new byte[0];
 	protected ColorState	 currentColor		 = null;
@@ -137,6 +156,7 @@ public class DefaultSession implements Session
 	protected long			 promptLastShown	 = 0;
 	protected char 			 threadGroupChar	 = '\0';
 	protected volatile long  lastWriteTime		 = System.currentTimeMillis();
+	protected volatile long  lastReadTime		 = System.currentTimeMillis();
 	protected boolean		 debugStrInput		 = false;
 	protected boolean		 debugStrOutput		 = false;
 	protected boolean		 debugBinOutput		 = false;
@@ -145,7 +165,7 @@ public class DefaultSession implements Session
 
 	protected final Stack<ColorState>	markedColors	= new Stack<ColorState>();
 	protected AtomicBoolean				lastWasPrompt	= new AtomicBoolean(false);
-	protected List<SessionFilter>		textFilters		= new Vector<SessionFilter>(3);
+	protected List<SessionFilter>		textFilters		= new SVector<SessionFilter>(3);
 	protected volatile InputCallback	inputCallback	= null;
 
 	@Override
@@ -235,29 +255,332 @@ public class DefaultSession implements Session
 	}
 
 	@Override
-	public boolean isAllowedMcp(final String packageName, final float version)
+	public boolean isReconnectSession()
 	{
-		final float[] chk = mcpSupported.get(packageName);
-		if((chk == null)||(version < chk[0])||(version>chk[1])||(mcpKey[0] == null))
-		{
-			return false;
-		}
-		return true;
+		return isReconnect;
 	}
 
 	@Override
-	public boolean sendMcpCommand(final String packageCommand, final String parms)
+	public boolean isInlineAllowed(final InProto protocol, final String packageName, final float version)
 	{
-		if(mcpKey[0] != null)
+		switch(protocol)
 		{
-			rawPrintln("#$#"+packageCommand+" "+mcpKey[0]+" "+parms);
+		case MSDP:
+		{
+			if ((!getClientTelnetMode(TELNET_MSDP)) || (msdpReportables.size() == 0))
+				return false;
+			final String lowerPackageName = packageName.toLowerCase().trim();
+			if (!msdpReportables.containsKey(lowerPackageName))
+				return false;
 			return true;
+		}
+		case MPCP:
+		{
+			if (!getClientTelnetMode(TELNET_MPCP))
+				return false;
+			return true;
+		}
+		case MCP:
+		{
+			final float[] chk = mcpSupported.get(packageName);
+			if((chk == null)||(version < chk[0])||(version>chk[1])||(mcpKey[0] == null))
+			{
+				return false;
+			}
+			return true;
+		}
+		case MXP:
+		{
+			if(!getClientTelnetMode(TELNET_MXP))
+				return false;
+			if(packageName.startsWith("^<"))
+			{
+				if((!getClientTelnetMode(TELNET_MXP))||(mxpSupportSet.size()==0))
+					return false;
+				int x=packageName.indexOf(' ');
+				if(x<0)
+					x=packageName.indexOf('>');
+				if((x>0)&&(this.mxpSupportSet.contains("-"+packageName.substring(2,x))))
+					return false;
+			}
+			else
+			if(packageName.startsWith("&"))
+			{
+				if(terminalType.equalsIgnoreCase("mushclient"))
+					return true;
+			}
+			return true;
+		}
+		case GMCP:
+		{
+			if((!getClientTelnetMode(TELNET_GMCP))||(gmcpSupports.size()==0))
+				return false;
+			final String lowerEventName=packageName.toLowerCase().trim();
+			final int x=lowerEventName.lastIndexOf('.');
+			if((x<0)&&(!gmcpSupports.containsKey(lowerEventName)))
+				return false;
+			if((!gmcpSupports.containsKey(lowerEventName))
+			&& (!gmcpSupports.containsKey(lowerEventName.substring(0, x))))
+				return false;
+			return true;
+		}
 		}
 		return false;
 	}
 
 	@Override
-	public void initializeSession(final Socket s, final String groupName, final String introTextStr)
+	public boolean sendInlineCommand(final InProto protocol, final String packageCommand, String parms)
+	{
+		switch(protocol)
+		{
+		case MCP:
+		{
+			if(mcpKey[0] != null)
+			{
+				rawPrintln("#$#"+packageCommand+" "+mcpKey[0]+" "+parms);
+				return true;
+			}
+			break;
+		}
+		case GMCP:
+		{
+			if (!isInlineAllowed(protocol, packageCommand, 0))
+				return false;
+			try
+			{
+				final String lowerEventName=packageCommand.toLowerCase().trim();
+				if(CMSecurity.isDebugging(DbgFlag.GMCP))
+					Log.debugOut("GMCP Sent: "+(lowerEventName+" "+parms));
+				final ByteArrayOutputStream bout=new ByteArrayOutputStream();
+				bout.write(TELNETBYTES_GMCP_HEAD);
+				bout.write((lowerEventName+" "+parms).getBytes());
+				bout.write(TELNETBYTES_END_SB);
+				// rawBytesOut already handles async grouping issues
+				rawBytesOut(rawout,bout.toByteArray());
+				return true;
+			}
+			catch(final IOException e)
+			{
+				killFlag=true;
+			}
+			catch(final Exception e)
+			{
+				Log.errOut(e);
+			}
+			return false;
+		}
+		case MPCP:
+		{
+			if(!getClientTelnetMode(TELNET_MPCP))
+				return false;
+			try
+			{
+				final MiniJSON.JSONObject doc = new MiniJSON().parseObject(parms);
+				doc.put("timestamp", Long.valueOf(System.currentTimeMillis()));
+				parms = doc.toString();
+				final String mpcpKey = CMProps.getVar(CMProps.Str.MPCPKEY);
+				final byte[] keyBytes = mpcpKey.getBytes(StandardCharsets.UTF_8);
+				final byte[] payloadBytes = (packageCommand+" "+parms).getBytes(StandardCharsets.UTF_8);
+				final SecretKeySpec keySpec = new SecretKeySpec(keyBytes, "HmacSHA1");
+				final Mac mac = Mac.getInstance("HmacSHA1");
+				mac.init(keySpec);
+				final ByteArrayOutputStream packetOut = new ByteArrayOutputStream();
+				packetOut.write(new byte[] { (byte)Session.TELNET_IAC, (byte)Session.TELNET_SB, (byte)Session.TELNET_MPCP});
+				for(final byte b : mac.doFinal(payloadBytes))
+				{
+					if (b == (byte)0xFF)
+						packetOut.write(new byte[] {(byte)0xFF,(byte)0xFF});
+					else
+						packetOut.write(b);
+				}
+				packetOut.write(payloadBytes);
+				packetOut.write(new byte[] { (byte)Session.TELNET_IAC, (byte)Session.TELNET_SE});
+				rawBytesOut(rawout, packetOut.toByteArray());
+				return true;
+			}
+			catch(final Exception e)
+			{
+				Log.errOut(e);
+			}
+			return false;
+		}
+		case MSDP:
+			if(!getClientTelnetMode(TELNET_MSDP))
+				return false;
+			return false;
+		case MXP:
+			if(!getClientTelnetMode(TELNET_MXP))
+				return false;
+			return false;
+		default:
+			break;
+		}
+		return false;
+	}
+
+	private class HandshakeCallback extends TickingCallback
+	{
+		private final String introTextStr;
+		private final long firstIACIn=lastIACIn;
+
+		public HandshakeCallback(final long tickTime, final String introText)
+		{
+			super(tickTime);
+			this.introTextStr=introText;
+		}
+		@Override
+		public boolean tick(final int counter)
+		{
+			try
+			{
+				if(out!=null)
+				{
+					out.flush();
+					rawout.flush();
+				}
+				else
+				{
+					killFlag=true;
+					return false;
+				}
+				switch(status)
+				{
+				case HANDSHAKE_OPEN:
+				{
+					//rawout.flush(); rawBytesOut already flushes
+					setStatus(SessionStatus.HANDSHAKE_MCCP);
+					break;
+				}
+				case HANDSHAKE_MCCP:
+				{
+					if(((lastIACIn>firstIACIn)&&((System.currentTimeMillis()-lastIACIn)>500))
+					||((System.currentTimeMillis()-lastIACIn)>5000)
+					||((System.currentTimeMillis()-lastStateChangeMs)>10000))
+					{
+						if(getClientTelnetMode(TELNET_COMPRESS2))
+						{
+							negotiateTelnetMode(rawout,TELNET_COMPRESS2);
+							//rawout.flush(); rawBytesOut already flushes
+							if(getClientTelnetMode(TELNET_COMPRESS2))
+								startMCCP2();
+						}
+						setStatus(SessionStatus.HANDSHAKE_MXP);
+					}
+					break;
+				}
+				case HANDSHAKE_MXP:
+				{
+					if(!getClientTelnetMode(Session.TELNET_MXP))
+						setStatus(SessionStatus.HANDSHAKE_DONE);
+					else
+					{
+						rawOut("\n\033[6z\n\033[6z<SUPPORT IMAGE IMAGE.URL>\n");
+						rawout.flush();
+						rawOut("\n\033[6z\n\033[6z<SUPPORT>\n");
+						rawout.flush();
+						setStatus(SessionStatus.HANDSHAKE_MXPPAUSE);
+					}
+					break;
+				}
+				case HANDSHAKE_MXPPAUSE:
+				{
+					if(((System.currentTimeMillis()-lastStateChangeMs)>3000)
+					||(mxpSupportSet.contains("+IMAGE.URL")||mxpSupportSet.contains("+IMAGE")||mxpSupportSet.contains("-IMAGE.URL")))
+						setStatus(SessionStatus.HANDSHAKE_DONE);
+					break;
+				}
+				case HANDSHAKE_DONE:
+				{
+					if(introTextStr!=null)
+						print(introTextStr);
+					if(out!=null)
+					{
+						out.flush();
+						rawout.flush();
+						if((getClientTelnetMode(Session.TELNET_MXP))
+						&&((mxpSupportSet.contains("+IMAGE.URL"))
+							||((mxpSupportSet.contains("+IMAGE"))&&(!mxpSupportSet.contains("-IMAGE.URL")))))
+						{
+							// also the intro page
+							final String[] paths=CMLib.protocol().mxpImagePath("intro.jpg");
+							if(paths[0].length()>0)
+							{
+								final CMFile introDir=new CMFile("/web/pub/images/mxp",null,CMFile.FLAG_FORCEALLOW);
+								String introFilename=paths[1];
+								if(introDir.isDirectory())
+								{
+									final CMFile[] files=introDir.listFiles();
+									final List<String> choices=new ArrayList<String>();
+									for (final CMFile file : files)
+									{
+										if(file.getName().toLowerCase().startsWith("intro")
+										&&file.getName().toLowerCase().endsWith(".jpg"))
+											choices.add(file.getName());
+									}
+									if(choices.size()>0)
+										introFilename=choices.get(CMLib.dice().roll(1,choices.size(),-1));
+								}
+								println("\n\r\n\r\n\r^<IMAGE '"+introFilename+"' URL='"+paths[0]+"' H=400 W=400^>\n\r\n\r");
+								if(out!=null)
+								{
+									out.flush();
+									rawout.flush();
+								}
+							}
+						}
+					}
+				}
+					//$FALL-THROUGH$
+				default:
+					connectionComplete=true;
+					status=SessionStatus.LOGIN;
+					if(collectedInput.length()>0)
+						fakeInput=new StringBuffer(collectedInput.toString());
+					return false;
+				}
+				return (out!=null);
+			}
+			catch(final Exception e)
+			{
+				if(e.getMessage()==null)
+					Log.errOut(e);
+				else
+					Log.errOut(e.getMessage());
+			}
+			connectionComplete=true;
+			status=SessionStatus.LOGIN;
+			return false;
+		}
+	}
+
+	private void startMCCP2() throws IOException
+	{
+		if(getClientTelnetMode(TELNET_COMPRESS2))
+		{
+			final ZOutputStream zOut=new ZOutputStream(rawout, JZlib.Z_DEFAULT_COMPRESSION);
+			rawout=zOut;
+			zOut.setFlushMode(JZlib.Z_SYNC_FLUSH);
+			try
+			{
+				out = new PrintWriter(new OutputStreamWriter(zOut,CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
+			}
+			catch (final UnsupportedEncodingException e)
+			{
+				Log.errOut(e);
+			}
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
+				Log.debugOut("MCCP compression started");
+		}
+	}
+
+	@Override
+	public void handshake(final String introText)
+	{
+		prompt(new HandshakeCallback(250, introText));
+	}
+
+	@Override
+	public boolean initialize(final Socket s, final String groupName)
 	{
 		this.groupName=groupName;
 		sock=s;
@@ -268,67 +591,7 @@ public class DefaultSession implements Session
 		try
 		{
 			setStatus(SessionStatus.HANDSHAKE_OPEN);
-			debugStrInput = CMSecurity.isDebugging(CMSecurity.DbgFlag.INPUT);
-			debugBinOutput = CMSecurity.isDebugging(CMSecurity.DbgFlag.BINOUT);
-			debugStrOutput = CMSecurity.isDebugging(CMSecurity.DbgFlag.STROUT);
-			debugBinInput = CMSecurity.isDebugging(CMSecurity.DbgFlag.BININ);
-			if(debugBinInput)
-			{
-				CMLib.threads().startTickDown(new Tickable()
-				{
-					@Override
-					public String ID()
-					{
-						return "SessionTicker";
-					}
-
-					@Override
-					public CMObject newInstance()
-					{
-						return null;
-					}
-
-					@Override
-					public CMObject copyOf()
-					{
-						return null;
-					}
-
-					@Override
-					public void initializeClass()
-					{
-					}
-
-					@Override
-					public int compareTo(final CMObject o)
-					{
-						return 0;
-					}
-
-					@Override
-					public String name()
-					{
-						return ID();
-					}
-
-					@Override
-					public int getTickStatus()
-					{
-						return 0;
-					}
-
-					@Override
-					public boolean tick(final Tickable ticking, final int tickID)
-					{
-						if(debugBinInputBuf.length()>0)
-						{
-							Log.sysOut("BINPUT: "+(mob==null?"":mob.Name())+": '"+debugBinInputBuf.toString()+"'");
-							debugBinInputBuf.setLength(0);
-						}
-						return !killFlag;
-					}
-				}, 0, 1, 1);
-			}
+			initializeDebugSession();
 
 			if((sock == null)||(!sock.isConnected()))
 			{
@@ -336,190 +599,59 @@ public class DefaultSession implements Session
 				rawin=new BufferedInputStream(new ByteArrayInputStream(new byte[0]));
 				in=new BufferedReader(new InputStreamReader(rawin));
 				out=new PrintWriter(new OutputStreamWriter(rawout));
-				return;
+				return true;
 			}
 
+			this.ipAddress = sock.getInetAddress().getHostAddress();
 			sock.setSoTimeout(SOTIMEOUT);
 			rawout=new BufferedOutputStream(sock.getOutputStream());
 			rawin=new BufferedInputStream(sock.getInputStream());
-			if(!mcpDisabled)
-			{
-				rawBytesOut(rawout,("\n\r#$#mcp version: 2.1 to: 2.1\n\r").getBytes(CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
-			}
-			rawBytesOut(rawout,("\n\rConnecting to "+CMProps.getVar(CMProps.Str.MUDNAME)+"...\n\r").getBytes("US-ASCII"));
-			//rawout.flush(); rawBytesOut already flushes
-
-			setServerTelnetMode(TELNET_ANSI,true);
-			setClientTelnetMode(TELNET_ANSI,true);
-			setServerTelnetMode(TELNET_ANSI16,false);
-			setClientTelnetMode(TELNET_ANSI16,false);
-			setClientTelnetMode(TELNET_TERMTYPE,true);
-			changeTelnetMode(rawout,TELNET_TERMTYPE,true);
-			negotiateTelnetMode(rawout,TELNET_TERMTYPE);
-			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MCCP))
-				changeTelnetMode(rawout,TELNET_COMPRESS2,true);
-			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP))
-				changeTelnetMode(rawout,TELNET_MXP,true);
-			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.GMCP))
-				changeTelnetMode(rawout,TELNET_GMCP,true);
-			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSP))
-				changeTelnetMode(rawout,TELNET_MSP,true);
-			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSDP))
-				changeTelnetMode(rawout,TELNET_MSDP,true);
-			//changeTelnetMode(rawout,TELNET_SUPRESS_GO_AHEAD,true);
-			changeTelnetMode(rawout,TELNET_NAWS,true);
-			//changeTelnetMode(rawout,TELNET_BINARY,true);
-			if(mightSupportTelnetMode(TELNET_GA))
-				rawBytesOut(rawout,TELNETGABYTES);
-			//rawout.flush(); rawBytesOut already flushes
-			if((!CMSecurity.isDisabled(CMSecurity.DisFlag.MSSP))
-			&&(mightSupportTelnetMode(TELNET_MSSP)))
-				changeTelnetMode(rawout,TELNET_MSSP,true);
-
 			final Charset charSet=Charset.forName(CMProps.getVar(CMProps.Str.CHARSETINPUT));
 			inMaxBytesPerChar=(int)Math.round(Math.ceil(charSet.newEncoder().maxBytesPerChar()));
 			charWriter=new SesInputStream(inMaxBytesPerChar);
 			in=new BufferedReader(new InputStreamReader(charWriter,charSet));
 			out=new PrintWriter(new OutputStreamWriter(rawout,CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
-			//final DefaultSession me = this;
-			prompt(new TickingCallback(250)
+			CMLib.s_sleep(250);
+			this.readlineContinue(10000); // must handle big mpcp and similar requests
+			if(status == SessionStatus.HANDSHAKE_OPEN)
 			{
-				private final long firstIACIn=lastIACIn;
-				//final DefaultSession sess = me;
-
-				@Override
-				public boolean tick(final int counter)
-				{
-					try
-					{
-						if(out!=null)
-						{
-							out.flush();
-							rawout.flush();
-						}
-						else
-						{
-							killFlag=true;
-							return false;
-						}
-						switch(status)
-						{
-						case HANDSHAKE_OPEN:
-						{
-							if((!terminalType.equals("ANSI"))&&(getClientTelnetMode(TELNET_ECHO)))
-								changeTelnetModeBackwards(rawout,TELNET_ECHO,false);
-							//rawout.flush(); rawBytesOut already flushes
-							setStatus(SessionStatus.HANDSHAKE_MCCP);
-							break;
-						}
-						case HANDSHAKE_MCCP:
-						{
-							if(((lastIACIn>firstIACIn)&&((System.currentTimeMillis()-lastIACIn)>500))
-							||((System.currentTimeMillis()-lastIACIn)>5000)
-							||((System.currentTimeMillis()-lastStateChangeMs)>10000))
-							{
-								if(getClientTelnetMode(TELNET_COMPRESS2))
-								{
-									negotiateTelnetMode(rawout,TELNET_COMPRESS2);
-									//rawout.flush(); rawBytesOut already flushes
-									if(getClientTelnetMode(TELNET_COMPRESS2))
-									{
-										final ZOutputStream zOut=new ZOutputStream(rawout, JZlib.Z_DEFAULT_COMPRESSION);
-										rawout=zOut;
-										zOut.setFlushMode(JZlib.Z_SYNC_FLUSH);
-										out = new PrintWriter(new OutputStreamWriter(zOut,CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
-										if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-											Log.debugOut("MCCP compression started");
-									}
-								}
-								setStatus(SessionStatus.HANDSHAKE_MXP);
-							}
-							break;
-						}
-						case HANDSHAKE_MXP:
-						{
-							if(!getClientTelnetMode(Session.TELNET_MXP))
-								setStatus(SessionStatus.HANDSHAKE_DONE);
-							else
-							{
-								rawOut("\n\033[6z\n\033[6z<SUPPORT IMAGE IMAGE.URL>\n");
-								rawout.flush();
-								rawOut("\n\033[6z\n\033[6z<SUPPORT>\n");
-								rawout.flush();
-								setStatus(SessionStatus.HANDSHAKE_MXPPAUSE);
-							}
-							break;
-						}
-						case HANDSHAKE_MXPPAUSE:
-						{
-							if(((System.currentTimeMillis()-lastStateChangeMs)>3000)
-							||(mxpSupportSet.contains("+IMAGE.URL")||mxpSupportSet.contains("+IMAGE")||mxpSupportSet.contains("-IMAGE.URL")))
-								setStatus(SessionStatus.HANDSHAKE_DONE);
-							break;
-						}
-						case HANDSHAKE_DONE:
-						{
-							if(introTextStr!=null)
-								print(introTextStr);
-							if(out!=null)
-							{
-								out.flush();
-								rawout.flush();
-								if((getClientTelnetMode(Session.TELNET_MXP))
-								&&((mxpSupportSet.contains("+IMAGE.URL"))
-									||((mxpSupportSet.contains("+IMAGE"))&&(!mxpSupportSet.contains("-IMAGE.URL")))))
-								{
-									// also the intro page
-									final String[] paths=CMLib.protocol().mxpImagePath("intro.jpg");
-									if(paths[0].length()>0)
-									{
-										final CMFile introDir=new CMFile("/web/pub/images/mxp",null,CMFile.FLAG_FORCEALLOW);
-										String introFilename=paths[1];
-										if(introDir.isDirectory())
-										{
-											final CMFile[] files=introDir.listFiles();
-											final List<String> choices=new ArrayList<String>();
-											for (final CMFile file : files)
-											{
-												if(file.getName().toLowerCase().startsWith("intro")
-												&&file.getName().toLowerCase().endsWith(".jpg"))
-													choices.add(file.getName());
-											}
-											if(choices.size()>0)
-												introFilename=choices.get(CMLib.dice().roll(1,choices.size(),-1));
-										}
-										println("\n\r\n\r\n\r^<IMAGE '"+introFilename+"' URL='"+paths[0]+"' H=400 W=400^>\n\r\n\r");
-										if(out!=null)
-										{
-											out.flush();
-											rawout.flush();
-										}
-									}
-								}
-							}
-						}
-							//$FALL-THROUGH$
-						default:
-							connectionComplete=true;
-							status=SessionStatus.LOGIN;
-							if(collectedInput.length()>0)
-								fakeInput=new StringBuffer(collectedInput.toString());
-							return false;
-						}
-						return (out!=null);
-					}
-					catch(final Exception e)
-					{
-						if(e.getMessage()==null)
-							Log.errOut(e);
-						else
-							Log.errOut(e.getMessage());
-					}
-					connectionComplete=true;
-					status=SessionStatus.LOGIN;
-					return false;
-				}
-			});
+				if(!mcpDisabled)
+					rawBytesOut(rawout,("\n\r#$#mcp version: 2.1 to: 2.1\n\r").getBytes(CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
+				rawBytesOut(rawout,("\n\rConnecting to "+CMProps.getVar(CMProps.Str.MUD_NAME)+"...\n\r").getBytes("US-ASCII"));
+				setServerTelnetMode(TELNET_ANSI,true);
+				setClientTelnetMode(TELNET_ANSI,true);
+				setServerTelnetMode(TELNET_ANSI16,false);
+				setClientTelnetMode(TELNET_ANSI16,false);
+				setServerTelnetMode(TELNET_ANSI256,false);
+				setClientTelnetMode(TELNET_ANSI256,false);
+				setClientTelnetMode(TELNET_TERMTYPE,true);
+				changeTelnetModeBackwards(rawout,TELNET_NEWENVIRON,true);
+				changeTelnetMode(rawout,TELNET_TERMTYPE,true);
+				negotiateTelnetMode(rawout,TELNET_TERMTYPE);
+				if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MCCP))
+					changeTelnetMode(rawout,TELNET_COMPRESS2,true);
+				if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP))
+					changeTelnetMode(rawout,TELNET_MXP,true);
+				if(!CMSecurity.isDisabled(CMSecurity.DisFlag.GMCP))
+					changeTelnetMode(rawout,TELNET_GMCP,true);
+				if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSP))
+					changeTelnetMode(rawout,TELNET_MSP,true);
+				if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSDP))
+					changeTelnetMode(rawout,TELNET_MSDP,true);
+				//changeTelnetMode(rawout,TELNET_SUPRESS_GO_AHEAD,true);
+				changeTelnetMode(rawout,TELNET_NAWS,true);
+				changeTelnetMode(rawout,TELNET_ECHO,false);
+				setClientTelnetMode(TELNET_LINEMODE,true);
+				changeTelnetModeBackwards(rawout,TELNET_LINEMODE,true);
+				//changeTelnetMode(rawout,TELNET_BINARY,true);
+				if(mightSupportTelnetMode(TELNET_GA))
+					rawBytesOut(rawout,TELNETGABYTES);
+				if((!CMSecurity.isDisabled(CMSecurity.DisFlag.MSSP))
+				&&(mightSupportTelnetMode(TELNET_MSSP)))
+					changeTelnetMode(rawout,TELNET_MSSP,true);
+				return true;
+			}
+			return false;
 		}
 		catch(final Exception e)
 		{
@@ -527,6 +659,7 @@ public class DefaultSession implements Session
 				Log.errOut(e);
 			else
 				Log.errOut(e.getMessage());
+			return false;
 		}
 	}
 
@@ -583,23 +716,36 @@ public class DefaultSession implements Session
 		//out.flush(); rawBytesOut already flushes
 	}
 
+	/**
+	 * Returns what the mud is will to do immediately.
+	 *
+	 * @param telnetCode the telnet code to check
+	 * @return true if the mud is willing to do it immediately.
+	 */
 	private boolean mightSupportTelnetMode(final int telnetCode)
 	{
 		if(telnetSupportSet.size()==0)
 		{
-			telnetSupportSet.add(Integer.valueOf(Session.TELNET_MXP));
-			telnetSupportSet.add(Integer.valueOf(Session.TELNET_MSP));
-			telnetSupportSet.add(Integer.valueOf(Session.TELNET_MSDP));
+			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP))
+				telnetSupportSet.add(Integer.valueOf(Session.TELNET_MXP));
+			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSP))
+				telnetSupportSet.add(Integer.valueOf(Session.TELNET_MSP));
+			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSDP))
+				telnetSupportSet.add(Integer.valueOf(Session.TELNET_MSDP));
+			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.GMCP))
+				telnetSupportSet.add(Integer.valueOf(Session.TELNET_GMCP));
+			if(!CMSecurity.isDisabled(CMSecurity.DisFlag.MCCP))
+				telnetSupportSet.add(Integer.valueOf(Session.TELNET_COMPRESS2));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_MSSP));
-			telnetSupportSet.add(Integer.valueOf(Session.TELNET_GMCP));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_TERMTYPE));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_BINARY));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_ECHO));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_LOGOUT));
 			telnetSupportSet.add(Integer.valueOf(Session.TELNET_NAWS));
+			telnetSupportSet.add(Integer.valueOf(Session.TELNET_NEWENVIRON));
+			telnetSupportSet.add(Integer.valueOf(Session.TELNET_MPCP));
 			//telnetSupportSet.add(Integer.valueOf(Session.TELNET_GA));
 			//telnetSupportSet.add(Integer.valueOf(Session.TELNET_SUPRESS_GO_AHEAD));
-			//telnetSupportSet.add(Integer.valueOf(Session.TELNET_COMPRESS2));
 			//telnetSupportSet.add(Integer.valueOf(Session.TELNET_LINEMODE));
 		}
 		return telnetSupportSet.contains(Integer.valueOf(telnetCode));
@@ -633,71 +779,29 @@ public class DefaultSession implements Session
 	{
 		final byte[] command;
 		if(telnetCode == TELNET_TERMTYPE)
+		{
 			command=new byte[]{(byte)TELNET_IAC,onOff?(byte)TELNET_DO:(byte)TELNET_DONT,(byte)telnetCode};
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
+				Log.debugOut("Sent: "+(onOff?"DO":"DONT")+" "+Session.TELNET_DESCS[telnetCode]);
+		}
 		else
+		{
+			if(reverseEcho && telnetCode == TELNET_ECHO)
+			{
+				if(!onOff)
+				{
+					setServerTelnetMode(Session.TELNET_ECHO, true);
+					setClientTelnetMode(Session.TELNET_ECHO, true);
+					return;
+				}
+			}
 			command=new byte[]{(byte)TELNET_IAC,onOff?(byte)TELNET_WILL:(byte)TELNET_WONT,(byte)telnetCode};
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
+				Log.debugOut("Sent: "+(onOff?"WILL":"WONT")+" "+Session.TELNET_DESCS[telnetCode]);
+		}
 		rawBytesOut(out, command);
 		//rawout.flush(); rawBytesOut already flushes
-		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-			Log.debugOut("Sent: "+(onOff?"Will":"Won't")+" "+Session.TELNET_DESCS[telnetCode]);
 		setServerTelnetMode(telnetCode,onOff);
-	}
-
-	@Override
-	public boolean isAllowedMxp(final String tagString)
-	{
-		if(tagString.startsWith("^<"))
-		{
-			if((!getClientTelnetMode(TELNET_MXP))||(mxpSupportSet.size()==0))
-				return false;
-			int x=tagString.indexOf(' ');
-			if(x<0)
-				x=tagString.indexOf('>');
-			if((x>0)&&(this.mxpSupportSet.contains("-"+tagString.substring(2,x))))
-				return false;
-		}
-		else
-		if(tagString.startsWith("&"))
-		{
-			if(terminalType.equalsIgnoreCase("mushclient"))
-				return true;
-		}
-		return true;
-	}
-
-	@Override
-	public boolean sendGMCPEvent(final String eventName, final String json)
-	{
-		if((!getClientTelnetMode(TELNET_GMCP))||(gmcpSupports.size()==0))
-			return false;
-		try
-		{
-			final String lowerEventName=eventName.toLowerCase().trim();
-			final int x=lowerEventName.lastIndexOf('.');
-			if((x<0)&&(!gmcpSupports.containsKey(lowerEventName)))
-				return false;
-			if((!gmcpSupports.containsKey(lowerEventName))
-			&& (!gmcpSupports.containsKey(lowerEventName.substring(0, x))))
-				return false;
-			if(CMSecurity.isDebugging(DbgFlag.TELNET))
-				Log.debugOut("GMCP Sent: "+(lowerEventName+" "+json));
-			synchronized(gmcpSupports)
-			{
-				rawBytesOut(rawout,TELNETBYTES_GMCP_HEAD);
-				rawBytesOut(rawout,(lowerEventName+" "+json).getBytes());
-				rawBytesOut(rawout,TELNETBYTES_END_SB);
-			}
-			return true;
-		}
-		catch(final IOException e)
-		{
-			killFlag=true;
-		}
-		catch(final Exception e)
-		{
-			Log.errOut(e);
-		}
-		return false;
 	}
 
 	// this is stupid, but a printwriter can not be cast as an outputstream, so this dup was necessary
@@ -706,6 +810,15 @@ public class DefaultSession implements Session
 	{
 		try
 		{
+			if(this.reverseEcho && (telnetCode == TELNET_ECHO))
+			{
+				if(!onOff)
+				{
+					setServerTelnetMode(Session.TELNET_ECHO, true);
+					setClientTelnetMode(Session.TELNET_ECHO, true);
+					return;
+				}
+			}
 			final byte[] command={(byte)TELNET_IAC,onOff?(byte)TELNET_WILL:(byte)TELNET_WONT,(byte)telnetCode};
 			out.flush();
 			rawBytesOut(rawout, command);
@@ -715,7 +828,7 @@ public class DefaultSession implements Session
 		{
 		}
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-			Log.debugOut("Sent: "+(onOff?"Will":"Won't")+" "+Session.TELNET_DESCS[telnetCode]);
+			Log.debugOut("Sent: "+(onOff?"WILL":"WONT")+" "+Session.TELNET_DESCS[telnetCode]);
 		setServerTelnetMode(telnetCode,onOff);
 	}
 
@@ -727,7 +840,7 @@ public class DefaultSession implements Session
 		rawBytesOut(rawout, command);
 		//rawout.flush(); rawBytesOut already flushes
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-			Log.debugOut("Back-Sent: "+(onOff?"Do":"Don't")+" "+Session.TELNET_DESCS[telnetCode]);
+			Log.debugOut("Back-Sent: "+(onOff?"DO":"DONT")+" "+Session.TELNET_DESCS[telnetCode]);
 		setServerTelnetMode(telnetCode,onOff);
 	}
 
@@ -737,7 +850,7 @@ public class DefaultSession implements Session
 		rawBytesOut(out, command);
 		//rawout.flush(); rawBytesOut already flushes
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-			Log.debugOut("Back-Sent: "+(onOff?"Do":"Don't")+" "+Session.TELNET_DESCS[telnetCode]);
+			Log.debugOut("Back-Sent: "+(onOff?"DO":"DONT")+" "+Session.TELNET_DESCS[telnetCode]);
 		setServerTelnetMode(telnetCode,onOff);
 	}
 
@@ -788,8 +901,10 @@ public class DefaultSession implements Session
 	{
 		setServerTelnetMode(TELNET_ANSI,CMath.bset(attributesBitmap,MOB.Attrib.ANSI.getBitCode()));
 		setClientTelnetMode(TELNET_ANSI,CMath.bset(attributesBitmap,MOB.Attrib.ANSI.getBitCode()));
-		setServerTelnetMode(TELNET_ANSI16,CMath.bset(attributesBitmap,MOB.Attrib.ANSI16.getBitCode()));
-		setClientTelnetMode(TELNET_ANSI16,CMath.bset(attributesBitmap,MOB.Attrib.ANSI16.getBitCode()));
+		setServerTelnetMode(TELNET_ANSI16,CMath.bset(attributesBitmap,MOB.Attrib.ANSI16ONLY.getBitCode()));
+		setClientTelnetMode(TELNET_ANSI16,CMath.bset(attributesBitmap,MOB.Attrib.ANSI16ONLY.getBitCode()));
+		setServerTelnetMode(TELNET_ANSI256,CMath.bset(attributesBitmap,MOB.Attrib.ANSI256ONLY.getBitCode()));
+		setClientTelnetMode(TELNET_ANSI256,CMath.bset(attributesBitmap,MOB.Attrib.ANSI256ONLY.getBitCode()));
 		boolean changedSomething=false;
 		final boolean mxpSet=(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP))&&CMath.bset(attributesBitmap,MOB.Attrib.MXP.getBitCode());
 		if(mxpSet!=getClientTelnetMode(TELNET_MXP))
@@ -943,9 +1058,10 @@ public class DefaultSession implements Session
 	@Override
 	public int getWrap()
 	{
-		if(terminalWidth>5)
+		final int mobWrap = ((mob!=null)&&(mob.playerStats()!=null))?mob.playerStats().getWrap():PlayerStats.DEFAULT_WORDWRAP;
+		if((terminalWidth>5)&&(mobWrap == PlayerStats.DEFAULT_WORDWRAP))
 			return terminalWidth;
-		return ((mob!=null)&&(mob.playerStats()!=null))?mob.playerStats().getWrap():78;
+		return mobWrap;
 	}
 
 	public int getPageBreak()
@@ -973,16 +1089,12 @@ public class DefaultSession implements Session
 		killFlag=truefalse;
 	}
 
-	private static final List<String> empty = new ReadOnlyList<String>(new ArrayList<String>(0));
-
 	@Override
-	public List<String> getPreviousCMD()
+	public LinkedList<List<String>> getHistory()
 	{
 		synchronized(history)
 		{
-			if(history.size()==0)
-				return empty;
-			return history.getLast();
+			return history;
 		}
 	}
 
@@ -1016,35 +1128,24 @@ public class DefaultSession implements Session
 		return snoopSuspensionStack;
 	}
 
-	@Override
-	public Enumeration<List<String>> getHistory()
-	{
-		final Vector<List<String>> V;
-		synchronized(history)
-		{
-			V = new XVector<List<String>>(history.descendingIterator());
-		}
-		return V.elements();
-	}
-
 	private int metaFlags()
 	{
 		return ((snoops.size()>0)?MUDCmdProcessor.METAFLAG_SNOOPED:0)
 			   |(((mob!=null)&&(mob.soulMate()!=null))?MUDCmdProcessor.METAFLAG_POSSESSED:0);
 	}
 
-	protected void setPreviousCmd(final List<String> cmds)
+	protected void addPreviousCmd(final List<String> cmd)
 	{
-		if(cmds==null)
+		if(cmd==null)
 			return;
-		if(cmds.size()==0)
+		if(cmd.size()==0)
 			return;
-		if((cmds.size()>0)&&(cmds.get(0).trim().startsWith("!")))
+		if((cmd.size()>0)&&(cmd.get(0).trim().startsWith("!")))
 			return;
 
 		synchronized(history)
 		{
-			history.addLast(new XVector<String>(cmds));
+			history.addLast(new XVector<String>(cmd));
 			if(history.size()>100)
 				history.removeFirst();
 		}
@@ -1139,18 +1240,19 @@ public class DefaultSession implements Session
 				{
 					if((sock==null)||(sock.isClosed())||(!sock.isConnected()))
 						return;
+					final String name = (mob != null)?mob.name():(this.acct!=null?acct.getAccountName():getAddress());
 					writeThread=Thread.currentThread();
 					writeStartTime=System.currentTimeMillis();
 					if(debugBinOutput && Log.debugChannelOn())
 					{
-						final StringBuilder str=new StringBuilder("OUTPUT: '");
+						final StringBuilder str=new StringBuilder(name+" BOUT: '");
 						for(final byte c : bytes)
 							str.append((c & 0xff)).append(" ");
 						Log.debugOut( str.toString()+"'");
 					}
 					if(debugStrOutput && Log.debugChannelOn())
 					{
-						final StringBuilder str=new StringBuilder("OUTPUT: '");
+						final StringBuilder str=new StringBuilder(name+" BOUT: '");
 						for(final byte c : bytes)
 							str.append(((c<32)||(c>127))?"%"+CMStrings.padLeftWith(Integer.toHexString((c & 0xff)).toUpperCase(), '0', 2):(""+(char)c));
 						Log.debugOut( str.toString()+"'");
@@ -1182,7 +1284,17 @@ public class DefaultSession implements Session
 		}
 		catch (final Exception ioe)
 		{
-			stopSession(true,true,false);
+			final String errMsg = (ioe == null)? "unk" : ioe.getMessage();
+			if(errMsg.toLowerCase().indexOf("broken pipe")<0)
+			{
+				final MOB M = mob;
+				if(M != null)
+					Log.errOut("Killing "+M.name()+"'s session: "+errMsg);
+				else
+					Log.errOut("Killing Unknown session: "+errMsg);
+			}
+			if(!killFlag)
+				stopSession(false,true,true,false);
 			setKillFlag(true);
 		}
 	}
@@ -1206,25 +1318,26 @@ public class DefaultSession implements Session
 					return;
 				try
 				{
+					final String name = (mob != null)?mob.name():(this.acct!=null?acct.getAccountName():getAddress());
 					writeThread=Thread.currentThread();
 					writeStartTime=System.currentTimeMillis();
 					if(debugBinOutput && Log.debugChannelOn())
 					{
-						final StringBuilder str=new StringBuilder("OUTPUT: '");
+						final StringBuilder str=new StringBuilder(name+" BOUT: '");
 						for(final char c : chars)
 							str.append((c & 0xff)).append(" ");
 						Log.debugOut( str.toString()+"'");
 					}
 					if(debugStrOutput && Log.debugChannelOn())
 					{
-						final StringBuilder str=new StringBuilder("OUTPUT: '");
+						final StringBuilder str=new StringBuilder(name+" BOUT: '");
 						for(final char c : chars)
 							str.append(((c<32)||(c>127))?"%"+CMStrings.padLeftWith(Integer.toHexString((c & 0xff)).toUpperCase(), '0', 2):(""+c));
 						Log.debugOut( str.toString()+"'");
 					}
 					out.write(chars);
 					if(out.checkError() && (!killFlag))
-						stopSession(true,true,false);
+						stopSession(true,true,true, false);
 				}
 				finally
 				{
@@ -1239,7 +1352,7 @@ public class DefaultSession implements Session
 			{
 				final String name=(mob!=null)?mob.Name():getAddress();
 				Log.errOut("DefaultSession","Kicked out "+name+" due to write-lock ("+out.getClass().getName()+".");
-				stopSession(true,true,true);
+				stopSession(true,true,true, true);
 				final Thread killThisThread=writeThread;
 				if(killThisThread!=null)
 					CMLib.killThread(killThisThread,500,1);
@@ -1249,7 +1362,7 @@ public class DefaultSession implements Session
 		}
 		catch (final Exception ioe)
 		{
-			stopSession(true,true,false);
+			stopSession(false,true,true, false);
 			setKillFlag(true);
 		}
 	}
@@ -1572,7 +1685,7 @@ public class DefaultSession implements Session
 					newMsg = filter.applyFilter(mob, src, trg, tol, newMsg);
 					if(newMsg == null)
 					{
-						s.remove();
+						textFilters.remove(filter);
 						return CMLib.coffeeFilter().fullOutFilter(this,mob,src,trg,tol,msg,noWrap);
 					}
 				}
@@ -1696,7 +1809,7 @@ public class DefaultSession implements Session
 		return clookup;
 	}
 
-	public void handleSubOption(final int optionCode, final char[] suboptionData, final int dataSize)
+	public void handleSubOption(final int optionCode, final byte[] suboptionData, final int dataSize)
 		throws IOException
 	{
 		switch(optionCode)
@@ -1708,38 +1821,79 @@ public class DefaultSession implements Session
 					Log.debugOut("For suboption "+Session.TELNET_DESCS[optionCode]+", got code "+((int)suboptionData[0])+": "+new String(suboptionData, 1, dataSize - 1));
 				if(suboptionData[0] == 0)
 				{
-					terminalType = new String(suboptionData, 1, dataSize - 1);
-					if(terminalType.equalsIgnoreCase("ZMUD")
-					||terminalType.equalsIgnoreCase("CMUD")
-					||terminalType.equalsIgnoreCase("XTERM"))
+					final String response = new String(suboptionData, 1, dataSize - 1);
+					if(response.equals(this.lastTTypeR))
+						return;
+					this.lastTTypeR = response;
+					if(response.toUpperCase().startsWith("MTTS "))
 					{
-						if(mightSupportTelnetMode(TELNET_ECHO))
-							telnetSupportSet.remove(Integer.valueOf(TELNET_ECHO));
-						changeTelnetMode(rawout,TELNET_ECHO,false);
+						this.mttsBitmap = Long.valueOf(CMath.s_long(response.substring(5).trim()));
+						negotiateTelnetMode(rawout,TELNET_TERMTYPE);
+						return;
+					}
+					final String terminalType = response;
+					if(terminalType.equalsIgnoreCase("ZMUD")
+					||terminalType.equalsIgnoreCase("CMUD"))
+					{
+						this.terminalType = terminalType;
+						this.mttsBitmap = Long.valueOf(Session.MTTS_256COLORS|Session.MTTS_ANSI);
+					}
+					else
+					if(terminalType.startsWith("XTERM"))
+					{
+						if(this.terminalType.length()==0)
+							this.terminalType = terminalType;
+						this.mttsBitmap = Long.valueOf(Session.MTTS_256COLORS|Session.MTTS_ANSI);
 					}
 					else
 					if(terminalType.equals("ANSI"))
-						changeTelnetMode(rawout,TELNET_ECHO,true);
+					{
+						if(this.terminalType.length()==0)
+							this.terminalType = terminalType;
+						this.mttsBitmap = Long.valueOf(Session.MTTS_ANSI);
+					}
+					else
+					if(terminalType.equals("VTNT ANSI")||terminalType.equals("VTNT"))
+					{
+						if(this.terminalType.length()==0)
+							this.terminalType = terminalType;
+						this.mttsBitmap = Long.valueOf(Session.MTTS_ANSI);
+						this.changeTelnetMode(TELNET_ECHO, true);
+						this.reverseEcho=true;
+					}
+					else
+					if(terminalType.equals("ANSI-256COLOR")
+					||terminalType.equals("ANSI-TRUECOLOR"))
+					{
+						if(this.terminalType.length()==0)
+							this.terminalType = terminalType;
+						this.mttsBitmap = Long.valueOf(Session.MTTS_ANSI|Session.MTTS_256COLORS);
+					}
 					else
 					if(terminalType.startsWith("GIVE-WINTIN.NET-A-CHANCE"))
 					{
+						this.terminalType = terminalType;
 						rawOut("\n\r\n\r**** Your MUD Client is Broken! Please use another!!****\n\r\n\r");
 						rawout.flush();
 						CMLib.s_sleep(1000);
 						rawout.close();
 					}
 					else
-					if(terminalType.toLowerCase().startsWith("mushclient")&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP)))
+					if(terminalType.toUpperCase().startsWith("MUSHCLIENT")
+					&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP)))
 					{
+						this.terminalType = terminalType;
 						negotiateTelnetMode(rawout,TELNET_MXP);
 						mxpSupportSet.remove("+IMAGE");
 						mxpSupportSet.remove("+IMAGE.URL");
 						mxpSupportSet.add("-IMAGE.URL");
+						this.mttsBitmap = Long.valueOf(Session.MTTS_ANSI);
 					}
 					else
-					if(terminalType.toLowerCase().equals("simplemu")
-					||(terminalType.toLowerCase().startsWith("mudlet")))
+					if(terminalType.toUpperCase().equals("SIMPLEMU")
+					||(terminalType.toUpperCase().startsWith("MUDLET")))
 					{
+						this.terminalType = terminalType;
 						if(CMParms.indexOf(this.promptSuffix, (byte)'\n')<0)
 						{
 							promptSuffix = Arrays.copyOf(promptSuffix, promptSuffix.length+1);
@@ -1757,7 +1911,19 @@ public class DefaultSession implements Session
 							promptSuffix = Arrays.copyOf(promptSuffix, promptSuffix.length + Session.TELNETGABYTES.length);
 							System.arraycopy(Session.TELNETGABYTES, 0, promptSuffix, pos, Session.TELNETGABYTES.length);
 						}
+						this.mttsBitmap = Long.valueOf(Session.MTTS_ANSI|Session.MTTS_256COLORS);
 					}
+					else
+					if(terminalType.equalsIgnoreCase("DUMB")
+					||terminalType.toUpperCase().startsWith("VT100"))
+					{
+						if(this.terminalType.length()==0)
+							this.terminalType = terminalType;
+
+					}
+					else
+						this.terminalType = terminalType;
+					negotiateTelnetMode(rawout,TELNET_TERMTYPE);
 				}
 				else
 				if (suboptionData[0] == 1) // Request for data.
@@ -1787,14 +1953,80 @@ public class DefaultSession implements Session
 			break;
 		case TELNET_GMCP:
 			{
-				final byte[] resp=CMLib.protocol().processGmcp(this, new String(suboptionData), this.gmcpSupports);
+				final byte[] resp=CMLib.protocol().processGmcp(this, new String(suboptionData), gmcpSupports, msdpReportables);
 				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
 				{
 					Log.debugOut("For suboption "+Session.TELNET_DESCS[optionCode]+", got "+dataSize+" bytes, sent "+((resp==null)?0:resp.length));
-					Log.debugOut(new String(suboptionData));
+					Log.debugOut("suboption data: "+new String(suboptionData));
 				}
 				if(resp!=null)
 					rawBytesOut(rawout, resp);
+			}
+			break;
+		case TELNET_MPCP:
+			{
+				if((suboptionData.length>21)
+				&&CMProps.isState(CMProps.HostState.RUNNING)) // because proxy clients were too early
+				{
+					final byte[] digest = new byte[20];
+					final ByteBuffer rdr = ByteBuffer.wrap(suboptionData);
+					rdr.get(digest);
+					final byte[] strBuf = new byte[rdr.remaining()];
+					rdr.get(strBuf);
+					final byte[] keyBytes = CMProps.getVar(CMProps.Str.MPCPKEY).getBytes(StandardCharsets.UTF_8);
+					final SecretKeySpec keySpec = new SecretKeySpec(keyBytes, "HmacSHA1");
+					try
+					{
+						final Mac mac = Mac.getInstance("HmacSHA1");
+						mac.init(keySpec);
+						final byte[] digestCheck = mac.doFinal(strBuf);
+						if(!Arrays.equals(digest, digestCheck))
+							break;
+						final String str = new String(strBuf,"UTF-8");
+						final int x = str.indexOf(' ');
+						if(x>0)
+						{
+							final String command = str.substring(0,x).trim();
+							final String jsonStr = str.substring(x+1).trim();
+							if(CMSecurity.isDebugging(DbgFlag.TELNET))
+								Log.debugOut("MPCP Received: "+command+" "+jsonStr);
+							final MiniJSON.JSONObject obj = new MiniJSON().parseObject(jsonStr);
+							final Long timestamp = obj.getCheckedLong("timestamp");
+							if(Math.abs(System.currentTimeMillis()-timestamp.longValue())>1000)
+								break;
+							if(command.equalsIgnoreCase("clientinfo"))
+							{
+								if(obj.containsKey("client_address"))
+									this.ipAddress = obj.getCheckedString("client_address");
+								if(obj.containsKey("reconnect"))
+									this.isReconnect = obj.getCheckedBoolean("reconnect").booleanValue();
+							}
+							else
+							{
+								if(command.equalsIgnoreCase("sessioninfo"))
+									obj.remove("timestamp");
+								final MOB foreignM = CMLib.protocol().processMPCPTransfer(this, command, obj);
+								if(foreignM != null)
+								{
+									final boolean fromAfar = !obj.containsKey("task")
+										|| !obj.getCheckedString("task").equalsIgnoreCase("return");
+									CMLib.login().finishDirectLogin(this, foreignM, fromAfar);
+								}
+								if(command.equalsIgnoreCase("sessioninfo"))
+								{
+									this.inputCallback=null;
+									this.lastKeystroke=System.currentTimeMillis();
+									this.afkTime=0;
+									this.needPrompt=true;
+								}
+							}
+						}
+					}
+					catch(final Exception e)
+					{
+						Log.errOut("MPCP",e);
+					}
+				}
 			}
 			break;
 		default:
@@ -1949,12 +2181,13 @@ public class DefaultSession implements Session
 			break;
 		case TELNET_SB:
 		{
-			CharArrayWriter subOptionStream=new CharArrayWriter();
+			ByteArrayOutputStream subOptionStream=new ByteArrayOutputStream();
 			final int subOptionCode = readByte();
 			int last = 0;
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
 				Log.debugOut("Reading sub-option "+subOptionCode);
-			final long expire=System.currentTimeMillis() + 100;
+			final long expire=System.currentTimeMillis() + ((subOptionCode == TELNET_MPCP) ? 5000 : 100);
+			final long maxStreamSize = ((subOptionCode == TELNET_MPCP) ? 1024*1024*10 : 1024*1024*5);
 			while((System.currentTimeMillis()<expire)
 			&&(!killFlag))
 			{
@@ -1963,7 +2196,7 @@ public class DefaultSession implements Session
 					last = readByte();
 					if(last != -1)
 					{
-						if(subOptionStream.size()>1024*1024*5)
+						if(subOptionStream.size()>maxStreamSize)
 						{
 							killFlag=true;
 							return;
@@ -1986,7 +2219,7 @@ public class DefaultSession implements Session
 				{
 				}
 			}
-			final char[] subOptionData=subOptionStream.toCharArray();
+			final byte[] subOptionData=subOptionStream.toByteArray();
 			subOptionStream=null;
 			handleSubOption(subOptionCode, subOptionData, subOptionData.length);
 			break;
@@ -1994,11 +2227,8 @@ public class DefaultSession implements Session
 		case TELNET_DO:
 		{
 			final int last=readByte();
-			setClientTelnetMode(last,true);
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
 				Log.debugOut("Got DO "+Session.TELNET_DESCS[last]);
-			if((terminalType.equalsIgnoreCase("zmud")||terminalType.equalsIgnoreCase("cmud"))&&(last==Session.TELNET_ECHO))
-				setClientTelnetMode(Session.TELNET_ECHO,false);
 			if(last==TELNET_TERMTYPE)
 				negotiateTelnetMode(rawout,TELNET_TERMTYPE);
 			if((last==TELNET_COMPRESS2)&&(getServerTelnetMode(last)))
@@ -2025,12 +2255,7 @@ public class DefaultSession implements Session
 									{
 										negotiateTelnetMode(rawout,TELNET_COMPRESS2);
 										//rawout.flush(); rawBytesOut already flushes
-										final ZOutputStream zOut=new ZOutputStream(rawout, JZlib.Z_DEFAULT_COMPRESSION);
-										rawout=zOut;
-										zOut.setFlushMode(JZlib.Z_SYNC_FLUSH);
-										out = new PrintWriter(new OutputStreamWriter(zOut,CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
-										if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
-											Log.debugOut("MCCP compression started");
+										startMCCP2();
 									}
 									break;
 								}
@@ -2060,6 +2285,9 @@ public class DefaultSession implements Session
 			{
 				if(!getServerTelnetMode(last))
 					changeTelnetMode(last,true);
+				if(this.reverseEcho || (last != TELNET_ECHO))
+					setClientTelnetMode(last,true);
+
 				if(last == TELNET_MSSP)
 				{
 					final ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -2111,7 +2339,7 @@ public class DefaultSession implements Session
 				rawout=new BufferedOutputStream(sock.getOutputStream());
 				out = new PrintWriter(new OutputStreamWriter(rawout,CMProps.getVar(CMProps.Str.CHARSETOUTPUT)));
 			}
-			if((mightSupportTelnetMode(last)&&(getServerTelnetMode(last))))
+			if((mightSupportTelnetMode(last))&&(getServerTelnetMode(last)))
 				changeTelnetMode(last,false);
 			break;
 		}
@@ -2121,15 +2349,28 @@ public class DefaultSession implements Session
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.TELNET))
 				Log.debugOut("Got WILL "+Session.TELNET_DESCS[last]);
 			setClientTelnetMode(last,true);
-			if((terminalType.equalsIgnoreCase("zmud")||terminalType.equalsIgnoreCase("cmud"))&&(last==Session.TELNET_ECHO))
-				setClientTelnetMode(Session.TELNET_ECHO,false);
 			if(!mightSupportTelnetMode(last))
 				changeTelnetModeBackwards(last,false);
 			else
+			if ((last == TELNET_MPCP) && (!CMProps.isState(HostState.RUNNING)))
+			{
+				// ignore it for now -- its only supported when we're running
+			}
+			else
 			if(!getServerTelnetMode(last))
 				changeTelnetModeBackwards(last,true);
-			if(serverTelnetCodes[TELNET_LOGOUT])
-				setKillFlag(true);
+
+			if(last == TELNET_LINEMODE)
+				this.setClientTelnetMode(TELNET_LINEMODE,true);
+			else
+			if(last == TELNET_TERMTYPE)
+				negotiateTelnetMode(rawout,TELNET_TERMTYPE);
+			else
+			if(last == TELNET_LOGOUT)
+			{
+				if(serverTelnetCodes[TELNET_LOGOUT])
+					setKillFlag(true);
+			}
 			break;
 		}
 		case TELNET_WONT:
@@ -2162,6 +2403,7 @@ public class DefaultSession implements Session
 			final int read = rawin.read();
 			if(read==-1)
 				throw new java.io.InterruptedIOException(".");
+			lastReadTime = System.currentTimeMillis();
 			if(debugBinInput && Log.debugChannelOn())
 				debugBinInputBuf.append(read & 0xff).append(" ");
 			return read;
@@ -2180,15 +2422,19 @@ public class DefaultSession implements Session
 			{
 				final char c=fakeInput.charAt(0);
 				fakeInput.delete(0, 1);
+				lastReadTime = System.currentTimeMillis();
 				return c;
 			}
 			fakeInput=null;
 		}
 		int b = readByte();
+		if(b>=0)
+			lastReadTime = System.currentTimeMillis();
 		if(1==inMaxBytesPerChar)
 			return b;
 		if((b==TELNET_IAC)||((b&0xff)==TELNET_IAC)||(b=='\033')||(b==27)||(in==null))
 			return b;
+		lastReadTime = System.currentTimeMillis();
 		charWriter.write(b);
 		int maxBytes=inMaxBytesPerChar;
 		while((in!=null)
@@ -2306,7 +2552,19 @@ public class DefaultSession implements Session
 						c = -1;
 						break;
 					}
-					default:
+					case 8:
+						if(!getClientTelnetMode(TELNET_LINEMODE))
+						{
+							if(input.length()>0)
+							{
+								if (getClientTelnetMode(TELNET_ECHO))
+									rawCharsOut((char)c);
+								input.deleteCharAt(input.length()-1);
+							}
+							c=-1;
+						}
+					//$FALL-THROUGH$
+				default:
 					{
 						if(((c>>8)&0xff)>241)
 							c=-1;
@@ -2409,7 +2667,7 @@ public class DefaultSession implements Session
 				return null;
 			snoopSupportPrint(str+"\n\r",true);
 			if(debugStrInput)
-				Log.sysOut("INPUT: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
+				Log.debugOut(getAddress()+" TIN: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
 			final MOB mob=this.mob;
 			if((mob != null)&&(mob.isAttributeSet(Attrib.NOREPROMPT)))
 				needPrompt=true;
@@ -2430,12 +2688,12 @@ public class DefaultSession implements Session
 	{
 		if((inStr.length()>3)
 		&&(inStr.charAt(0)=='#')
-		&&(inStr.substring(0, 2).equals("#$")))
+		&&(inStr.charAt(1)=='$'))
 		{
 			if(inStr.substring(0, 3).equals("#$#"))
 			{
 				if(debugStrInput)
-					Log.sysOut("INPUT: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
+					Log.debugOut(getAddress()+" TIN: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
 				if(CMLib.protocol().mcp(this,inStr,mcpKey,mcpSupported,mcpKeyPairs))
 					return false;
 			}
@@ -2447,10 +2705,12 @@ public class DefaultSession implements Session
 	}
 
 	@Override
-	public String readlineContinue() throws IOException, SocketException
+	public String readlineContinue(final long timeout) throws IOException, SocketException
 	{
 		if((in==null)||(out==null))
 			return "";
+		final long now = System.currentTimeMillis();
+		final long stopTime = (timeout>=now)?timeout:(now+timeout);
 		int code=-1;
 		while(!killFlag)
 		{
@@ -2459,19 +2719,19 @@ public class DefaultSession implements Session
 				if(sock.isClosed() || (!sock.isConnected()))
 				{
 					if(mob()!=null)
-						stopSession(true,CMLib.flags().isInTheGame(mob(),true),false);
+						stopSession(true,true,CMLib.flags().isInTheGame(mob(),true), false);
 					else
 						setKillFlag(true);
 					return null;
 				}
 			}
 			code=nonBlockingIn(true);
-			if(code==1)
-				continue;
+			if((code==-1)||(System.currentTimeMillis()>stopTime))
+				return null;
 			if(code==0)
 				break;
-			if(code==-1)
-				return null;
+			if(code==1)
+				continue;
 		}
 
 		final StringBuilder inStr=new StringBuilder(input);
@@ -2484,8 +2744,8 @@ public class DefaultSession implements Session
 		if(str==null)
 			return null;
 		snoopSupportPrint(str+"\n\r",true);
-		if(debugStrInput)
-			Log.sysOut("INPUT: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
+		if(debugStrInput && (inStr.length()>0))
+			Log.debugOut(getAddress()+" TIN: "+(mob==null?"":mob.Name())+": '"+inStr.toString()+"'");
 		final MOB mob=this.mob;
 		if((mob != null)&&(mob.isAttributeSet(Attrib.NOREPROMPT)))
 			needPrompt=true;
@@ -2568,8 +2828,22 @@ public class DefaultSession implements Session
 	}
 
 	@Override
-	public void stopSession(final boolean removeMOB, final boolean dropSession, final boolean killThread)
+	public void stopSession(final boolean disconnect, final boolean removeMOB, final boolean dropSession, final boolean killThread)
 	{
+		if(disconnect)
+		{
+			final PlayerStats.IMudTransferData fxfer = ((mob != null) && (mob.playerStats() != null))
+				? mob.playerStats().getIMudTransferData() : null;
+			if((fxfer != null) && (!fxfer.isLocal) && getClientTelnetMode(Session.TELNET_MPCP))
+			{
+				doPing(SessionPing.PLAYERTRANSFER, new Pair<String,Integer>(fxfer.host, Integer.valueOf(fxfer.port)));
+				foreignDeparted = true;
+			}
+			else
+				doPing(SessionPing.DISCONNECT, null);
+			if(mob != null)
+				CMLib.intermud().registerPlayerOffline(mob);
+		}
 		setKillFlag(true);
 		setStatus(SessionStatus.LOGOUT5);
 		if(dropSession)
@@ -2584,7 +2858,15 @@ public class DefaultSession implements Session
 			&&(!CMSecurity.isASysOp(mob())))
 			{ /* do nothing right now */ }
 			else
+			{
 				M.removeFromGame(true, dropSession);
+				final PlayerStats.IMudTransferData fxfer3 = (M.playerStats() != null) ? M.playerStats().getIMudTransferData() : null;
+				if((fxfer3 != null) && (!fxfer3.isLocal))
+				{
+					CMLib.players().delPlayer(M);
+					M.destroy();
+				}
+			}
 		}
 		if(dropSession)
 			logoutFinal();
@@ -2644,6 +2926,7 @@ public class DefaultSession implements Session
 			try
 			{
 				Log.sysOut("Disconnect: "+finalMsg+getAddress()+" ("+CMLib.time().date2SmartEllapsedTime(getMillisOnline(),true)+")");
+				sock.setSoLinger(true, 5);
 				setStatus(SessionStatus.LOGOUT7);
 				sock.shutdownInput();
 				setStatus(SessionStatus.LOGOUT8);
@@ -2671,7 +2954,7 @@ public class DefaultSession implements Session
 			catch(final IOException e)
 			{
 			}
-			catch (final java.lang.ArrayIndexOutOfBoundsException e)
+			catch (final IndexOutOfBoundsException e)
 			{
 			}
 			finally
@@ -2688,89 +2971,102 @@ public class DefaultSession implements Session
 	@Override
 	public String getAddress()
 	{
-		try
-		{
-			return sock.getInetAddress().getHostAddress();
-		}
-		catch (final Exception e)
-		{
-			return "Unknown (Excpt "+e.getMessage() + ")";
-		}
+		return ipAddress;
 	}
 
+	/**
+	 * Used for switch, logout, and true quits.  Should not change
+	 * the session state, since those three are so diff.
+	 *
+	 * @param M the mob logging out -- but why?
+	 */
 	private void preLogout(final MOB M)
 	{
 		if(M==null)
+			return;
+		if(loggingOutObj[0])
 			return;
 		synchronized(loggingOutObj)
 		{
 			if(loggingOutObj[0])
 				return;
-			try
+			loggingOutObj[0]=true;
+		}
+		try
+		{
+			final PlayerStats.IMudTransferData fxfer = (M.playerStats() != null) ? M.playerStats().getIMudTransferData() : null;
+			if((fxfer != null) && (!fxfer.isLocal) && (!foreignDeparted) && getClientTelnetMode(Session.TELNET_MPCP))
+				doPing(SessionPing.PLAYERTRANSFER, new Pair<String,Integer>(fxfer.host, Integer.valueOf(fxfer.port)));
+			final MOB mob=this.mob;
+			final boolean inTheGame=CMLib.flags().isInTheGame(M,true);
+			if(inTheGame
+			&& (M.location()!=null)
+			&&(mob!=null)
+			&&((!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+				||(CMLib.sessions().numSessions()>1)))
 			{
-				loggingOutObj[0]=true;
-				final MOB mob=this.mob;
-				final boolean inTheGame=CMLib.flags().isInTheGame(M,true);
-				if(inTheGame
-				&& (M.location()!=null)
-				&&(mob!=null)
-				&&((!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-					||(CMLib.sessions().numSessions()>1)))
+				final List<Room> rooms=new ArrayList<Room>(1);
+				rooms.add(M.location());
+				for(final MOB M2 : M.getGroupMembers(new HashSet<MOB>()))
 				{
-					final List<Room> rooms=new ArrayList<Room>(1);
-					rooms.add(M.location());
-					for(final MOB M2 : M.getGroupMembers(new HashSet<MOB>()))
+					if((M2.location()!=null)&&(!rooms.contains(M2.location())))
+						rooms.add(M2.location());
+				}
+				final CMMsg quitMsg=CMClass.getMsg(mob, CMMsg.MSG_QUIT, null);
+				for(final Room R : rooms)
+				{
+					try
 					{
-						if((M2.location()!=null)&&(!rooms.contains(M2.location())))
-							rooms.add(M2.location());
+						R.send(M, quitMsg);
 					}
-					final CMMsg quitMsg=CMClass.getMsg(mob, CMMsg.MSG_QUIT, null);
-					for(final Room R : rooms)
-					{
-						try
-						{
-							R.send(M, quitMsg);
-						}
-						catch (final Throwable t)
-						{ /* and eat it */
-							Log.errOut(t.getMessage());
-						}
+					catch (final Throwable t)
+					{ /* and eat it */
+						Log.errOut(t.getMessage());
 					}
 				}
-
-				while((getLastPKFight()>0)
-				&&((System.currentTimeMillis()-getLastPKFight())<(2*60*1000))
-				&&(mob!=null))
-					CMLib.s_sleep(1000);
-				String name=M.Name();
-				if(name.trim().length()==0)
-					name="Unknown";
-				if((M.isInCombat())&&(M.location()!=null))
-				{
-					CMLib.commands().postFlee(mob,"NOWHERE");
-					M.makePeace(false);
-				}
-				if(!CMLib.flags().isCloaked(M))
-				{
-					final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.LOGOFFS, M);
-					for(int i=0;i<channels.size();i++)
-						CMLib.commands().postChannel(channels.get(i),M.clans(),L("@x1 has logged out",name),true);
-				}
-				if(!M.isAttributeSet(Attrib.PRIVACY))
-					CMLib.login().notifyFriends(M,L("^X@x1 has logged off.^.^?",M.Name()));
-
-				// the player quit message!
-				CMLib.threads().executeRunnable(groupName,new LoginLogoutThread(M,CMMsg.MSG_QUIT));
-				if(M.playerStats()!=null)
-					M.playerStats().setLastDateTime(System.currentTimeMillis());
-				Log.sysOut("Logout: "+name+" ("+CMLib.time().date2SmartEllapsedTime(System.currentTimeMillis()-userLoginTime,true)+")");
-				if(inTheGame)
-					CMLib.database().DBUpdateFollowers(M);
 			}
-			finally
+
+			while((getLastPKFight()>0)
+			&&((System.currentTimeMillis()-getLastPKFight())<(2*60*1000))
+			&&(mob!=null))
+				CMLib.s_sleep(1000);
+			String name=M.Name();
+			if(name.trim().length()==0)
+				name="Unknown";
+			if((M.isInCombat())&&(M.location()!=null))
 			{
-				loggingOutObj[0]=false;
+				CMLib.commands().postFlee(mob,"NOWHERE");
+				M.makePeace(false);
 			}
+			if(!CMLib.flags().isCloaked(M))
+			{
+				final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.LOGOFFS, M);
+				for(int i=0;i<channels.size();i++)
+					CMLib.commands().postChannel(channels.get(i),M.clans(),L("@x1 has logged out",name),true,M);
+			}
+			if(!M.isAttributeSet(Attrib.PRIVACY))
+				CMLib.login().notifyFriends(M,L("^X@x1 has logged off.^.^?",M.Name()));
+
+			// the player quit message!
+			CMLib.threads().executeRunnable(groupName,new LoginLogoutThread(M,CMMsg.MSG_QUIT));
+			if(M.playerStats()!=null)
+			{
+				M.playerStats().setLastDateTime(System.currentTimeMillis());
+				final PlayerAccount acct=M.playerStats().getAccount();
+				if(acct != null)
+					acct.thinPlayerUpdated(M.Name());
+			}
+			Log.sysOut("Logout: "+name+" ("+CMLib.time().date2SmartEllapsedTime(System.currentTimeMillis()-userLoginTime,true)+")");
+			if(inTheGame)
+				CMLib.database().DBUpdateFollowers(M);
+		}
+		catch(final Exception e)
+		{
+			Log.errOut("LLogout",e.getMessage());
+		}
+		finally
+		{
+			loggingOutObj[0]=false;
 		}
 	}
 
@@ -2791,7 +3087,7 @@ public class DefaultSession implements Session
 	{
 		final MOB M = this.mob;
 		if((M==null)||(M.playerStats()==null))
-			stopSession(false,false,false);
+			stopSession(true,false,false, false);
 		else
 		{
 			preLogout(M);
@@ -2799,6 +3095,12 @@ public class DefaultSession implements Session
 				M.removeFromGame(true, false);
 			M.setSession(null);
 			this.mob=null;
+			final PlayerStats.IMudTransferData fxfer2 = (M.playerStats() != null) ? M.playerStats().getIMudTransferData() : null;
+			if((fxfer2 != null) && (!fxfer2.isLocal))
+			{
+				CMLib.players().delPlayer(M);
+				M.destroy();
+			}
 		}
 	}
 
@@ -2852,7 +3154,7 @@ public class DefaultSession implements Session
 		}
 		if(getClientTelnetMode(TELNET_GMCP))
 		{
-			final byte[] gmcpPingBuf=CMLib.protocol().pingGmcp(this, gmcpPings, gmcpSupports);
+			final byte[] gmcpPingBuf=CMLib.protocol().pingGmcp(this, gmcpPings, gmcpSupports, msdpReportables);
 			if(gmcpPingBuf!=null)
 			{
 				try
@@ -2888,15 +3190,23 @@ public class DefaultSession implements Session
 
 		try
 		{
-			if(killFlag)
-				setStatus(SessionStatus.LOGOUT);
 			final InputCallback callBack=this.inputCallback;
-			if(callBack!=null)
+			if(killFlag)
+			{
+				setStatus(SessionStatus.LOGOUT);
+				if(callBack != null)
+					callBack.timedOut();
+				this.inputCallback=null;
+				preLogout(mob);
+				logoutFinal();
+			}
+			else
+			if((callBack!=null)&&(status.ordinal()<SessionStatus.LOGOUT.ordinal()))
 			{
 				try
 				{
 					setInputLoopTime(); // update the input loop time so we don't get suspicious
-					final String input=readlineContinue();
+					final String input=readlineContinue(PINGTIMEOUT);
 					if(input != null)
 					{
 						callBack.setInput(input);
@@ -3012,6 +3322,8 @@ public class DefaultSession implements Session
 			setMob(mob);
 			if(CMLib.login().completePlayerLogin(this,false) == CharCreationLibrary.LoginResult.NORMAL_LOGIN)
 			{
+				if(mob.session()!=null)
+					mob.session().doPing(SessionPing.PLAYERSAVE, null);
 				this.nonBlockingIn(false);
 			}
 			else
@@ -3026,7 +3338,8 @@ public class DefaultSession implements Session
 		return setLoggedInState(LoginResult.NORMAL_LOGIN);
 	}
 
-	protected boolean setLoggedInState(final LoginResult loginResult)
+	@Override
+	public boolean setLoggedInState(final LoginResult loginResult)
 	{
 		setStatus(SessionStatus.LOGIN2);
 		final MOB mob=this.mob;
@@ -3041,10 +3354,13 @@ public class DefaultSession implements Session
 			if((mob!=null)
 			&&(mob.isAttributeSet(MOB.Attrib.ANSI)&&getClientTelnetMode(Session.TELNET_ANSI)))
 			{
-				if((mob!=null)&&(!mob.isAttributeSet(MOB.Attrib.ANSI16)))
-					ansiStr = " ANSI";
-				else
+				if(mob.isAttributeSet(MOB.Attrib.ANSI16ONLY))
 					ansiStr = " ANSI-16";
+				else
+				if(mob.isAttributeSet(MOB.Attrib.ANSI256ONLY))
+					ansiStr = " ANSI-256";
+				else
+					ansiStr = " ANSI-True";
 			}
 			else
 				ansiStr="";
@@ -3055,10 +3371,10 @@ public class DefaultSession implements Session
 				.append(getClientTelnetMode(Session.TELNET_MSDP)?" MSDP":"")
 				.append(getClientTelnetMode(Session.TELNET_ATCP)?" ATCP":"")
 				.append(getClientTelnetMode(Session.TELNET_GMCP)?" GMCP":"")
-				.append((getClientTelnetMode(Session.TELNET_COMPRESS)||getClientTelnetMode(Session.TELNET_COMPRESS2))?" CMP":"")
+				.append((getClientTelnetMode(Session.TELNET_COMPRESS)||getClientTelnetMode(Session.TELNET_COMPRESS2))?" MCCP":"")
 				.append(ansiStr)
 				.append(", character login: "+mob.Name());
-			Log.sysOut(loginMsg.toString());
+			Log.sysOut(loginMsg.toString()); // the official session announcement
 			if(loginResult != CharCreationLibrary.LoginResult.NO_LOGIN)
 			{
 				final CMMsg msg = CMClass.getMsg(mob,null,CMMsg.MSG_LOGIN,null);
@@ -3089,6 +3405,9 @@ public class DefaultSession implements Session
 				setStatus(SessionStatus.LOGIN);
 			}
 			else
+			if((System.currentTimeMillis()-lastReadTime)>HSIDLETIMEOUT)
+				loginSession=null;
+			else
 			if(!loginSession.skipInputThisTime())
 			{
 				final String lastInput = loginSession.acceptInput(this);
@@ -3102,7 +3421,10 @@ public class DefaultSession implements Session
 					setInputLoopTime();
 			}
 			if(loginSession == null)
+			{
+				doPing(SessionPing.DISCONNECT, null);
 				killFlag = true;
+			}
 			else
 			if(!killFlag)
 			{
@@ -3130,6 +3452,7 @@ public class DefaultSession implements Session
 			{
 				loginSession=null;
 			}
+			doPing(SessionPing.DISCONNECT, null);
 			setStatus(SessionStatus.LOGOUT);
 		}
 		catch(final SocketException e)
@@ -3204,7 +3527,7 @@ public class DefaultSession implements Session
 					{
 						final List<String> channels2=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.ACCOUNTLOGOFFS, M2);
 						for(int i=0;i<channels2.size();i++)
-							CMLib.commands().postChannel(channels2.get(i),null,L("Account @x1 has logged off.",acct.getAccountName()),true);
+							CMLib.commands().postChannel(channels2.get(i),null,L("Account @x1 has logged off.",acct.getAccountName()),true,M);
 					}
 				}
 				catch(final Exception e)
@@ -3286,7 +3609,7 @@ public class DefaultSession implements Session
 
 	private String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	public void mainLoop()
@@ -3303,7 +3626,7 @@ public class DefaultSession implements Session
 				return;
 			}
 			else
-				input=readlineContinue();
+				input=readlineContinue(PINGTIMEOUT);
 			if(input==null)
 			{
 				if((System.currentTimeMillis()-lastWriteTime)>PINGTIMEOUT)
@@ -3343,7 +3666,7 @@ public class DefaultSession implements Session
 					for(final Iterator<List<String>> i=executableCommands.iterator();i.hasNext();)
 					{
 						parsedInput=i.next();
-						setPreviousCmd(parsedInput);
+						addPreviousCmd(parsedInput);
 						milliTotal+=(lastStop-lastStart);
 
 						lastStart=System.currentTimeMillis();
@@ -3383,7 +3706,7 @@ public class DefaultSession implements Session
 					if(minsIdle>=CMath.s_int(V.firstElement()))
 					{
 						println(CMLib.lang().L("\n\r^ZYou are being logged out!^?"));
-						stopSession(true,true,false);
+						stopSession(false,true,true, false);
 					}
 					else
 					if(minsIdle>=CMath.s_int(V.lastElement()))
@@ -3462,6 +3785,25 @@ public class DefaultSession implements Session
 		}
 	}
 
+
+	@Override
+	public boolean isMTTS()
+	{
+		return this.mttsBitmap != null;
+	}
+
+	@Override
+	public boolean getMTTS(final int bitmap)
+	{
+		synchronized(this)
+		{
+			final Long mtts = this.mttsBitmap;
+			if(mtts != null)
+				return (mtts.longValue() & bitmap) == bitmap;
+		}
+		return false;
+	}
+
 	@Override
 	public long activeTimeMillis()
 	{
@@ -3469,6 +3811,73 @@ public class DefaultSession implements Session
 			return 0;
 		return System.currentTimeMillis()-activeMillis;
 	}
+
+	public void initializeDebugSession()
+	{
+		debugStrInput = CMSecurity.isDebugging(CMSecurity.DbgFlag.INPUT);
+		debugBinOutput = CMSecurity.isDebugging(CMSecurity.DbgFlag.BINOUT);
+		debugStrOutput = CMSecurity.isDebugging(CMSecurity.DbgFlag.STROUT);
+		debugBinInput = CMSecurity.isDebugging(CMSecurity.DbgFlag.BININ);
+		if(debugBinInput)
+		{
+			CMLib.threads().startTickDown(new Tickable()
+			{
+				@Override
+				public String ID()
+				{
+					return "SessionTicker";
+				}
+
+				@Override
+				public CMObject newInstance()
+				{
+					return null;
+				}
+
+				@Override
+				public CMObject copyOf()
+				{
+					return null;
+				}
+
+				@Override
+				public void initializeClass()
+				{
+				}
+
+				@Override
+				public int compareTo(final CMObject o)
+				{
+					return 0;
+				}
+
+				@Override
+				public String name()
+				{
+					return ID();
+				}
+
+				@Override
+				public int getTickStatus()
+				{
+					return 0;
+				}
+
+				@Override
+				public boolean tick(final Tickable ticking, final int tickID)
+				{
+					if(debugBinInputBuf.length()>0)
+					{
+						final String name = (mob != null)?mob.name():(acct!=null?acct.getAccountName():getAddress());
+						Log.debugOut(name+" BIN: '"+debugBinInputBuf.toString()+"'");
+						debugBinInputBuf.setLength(0);
+					}
+					return !killFlag;
+				}
+			}, 0, 1, 1);
+		}
+	}
+
 
 	public static class LoginLogoutThread implements CMRunnable, Tickable
 	{
@@ -3572,8 +3981,8 @@ public class DefaultSession implements Session
 				if((M.location()!=null)&&(!skipRooms.contains(M.location())))
 					skipRooms.add(M.location());
 			}
-			if((!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-			&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			if((!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+			&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				final CMMsg msg=CMClass.getMsg(theMOB,null,msgCode,null);
 				Room R=theMOB.location();
@@ -3602,8 +4011,8 @@ public class DefaultSession implements Session
 		public void run()
 		{
 			activeMillis=System.currentTimeMillis();
-			if((!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-			&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			if((!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+			&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				final CMMsg msg=CMClass.getMsg(theMOB,null,msgCode,null);
 				Room R=null;
@@ -3652,10 +4061,77 @@ public class DefaultSession implements Session
 		lastWriteTime=System.currentTimeMillis();
 	}
 
-	private static enum SESS_STAT_CODES {PREVCMD,ISAFK,AFKMESSAGE,ADDRESS,IDLETIME,
-										 LASTMSG,LASTNPCFIGHT,LASTPKFIGHT,TERMTYPE,
+	@Override
+	public void doPing(final SessionPing ping, final Object obj)
+	{
+		switch(ping)
+		{
+		case DISCONNECT:
+			if(getClientTelnetMode(TELNET_MPCP))
+				sendInlineCommand(InProto.MPCP,"Disconnect", "{}");
+			break;
+		case GMCP_PING_ALL:
+			if(getClientTelnetMode(TELNET_GMCP))
+			{
+				this.gmcpPings.clear();
+				this.doProtocolPings();
+			}
+			break;
+		case GMCP_PING_MED:
+			{
+				if(getClientTelnetMode(TELNET_GMCP))
+				{
+					this.gmcpPings.remove("system.nextMedReport");
+					this.doProtocolPings();
+				}
+				break;
+			}
+		case GMCP_PING_EFFECTS:
+		{
+			if(getClientTelnetMode(TELNET_GMCP)
+			&&(this.gmcpSupports.containsKey("char.effects")||this.gmcpSupports.containsKey("char.effects.get")))
+			{
+				this.gmcpPings.remove("system.nextEffReport");
+				this.doProtocolPings();
+				if(obj instanceof Long)
+					this.gmcpPings.put("system.lastEffectHash", (Long)obj);
+			}
+			break;
+		}
+		case ROOMLOOK:
+			if(getClientTelnetMode(TELNET_GMCP))
+			{
+				final byte[] gmcpPingBuf=CMLib.protocol().invokeRoomChangeGmcp(this, gmcpPings, gmcpSupports, msdpReportables);
+				if(gmcpPingBuf==null)
+					break;
+				try
+				{
+					rawBytesOut(rawout, gmcpPingBuf);
+				}
+				catch (final IOException e)
+				{}
+			}
+			break;
+		case PLAYERTRANSFER:
+		case PLAYERSAVE:
+		case SESSIONSWAP:
+			if(!getClientTelnetMode(TELNET_MPCP))
+				break;
+			CMLib.protocol().doMPCPCommand(this, ping, obj);
+			break;
+		}
+	}
+
+	private static enum SESS_STAT_CODES {GROUPNAME,GROUPCHAR,TELNETSCODES,TELNETCCODES,
+										 TERMTYPE,ACCTOUNTNAME,MOBNAME,
+										 PREVCMD,ISAFK,AFKMESSAGE,ADDRESS,IDLETIME,
+										 LASTMSG,LASTNPCFIGHT,LASTPKFIGHT,
 										 TOTALMILLIS,TOTALTICKS,WRAP,LASTLOOPTIME,
-										 ROOMLOOK,TWRAP}
+										 TWRAP,MXPSUPPORTS, MXPVERINFO, MSDPREPORTS,
+										 GMCPSUPPORTS, STRCACHE, MCPKEY, MCPKEYPAIRS,
+										 MCPSUPPORTS,
+										 MTTSBITS,TERMHEIGHT,PSUFFIX,
+										 LOGINTIME,ONLINETIME,ACTIVETIME}
 
 	@Override
 	public int getSaveStatIndex()
@@ -3686,12 +4162,14 @@ public class DefaultSession implements Session
 		final SESS_STAT_CODES stat = getStatIndex(code);
 		if (stat == null)
 		{
+			if(strCache.containsKey(code.toUpperCase().trim()))
+				return strCache.get(code.toUpperCase().trim());
 			return "";
 		}
 		switch (stat)
 		{
 		case PREVCMD:
-			return CMParms.combineQuoted(getPreviousCMD(), 0);
+			return (getHistory().size()>0)?CMParms.combineQuoted(getHistory().getLast(), 0):"";
 		case ISAFK:
 			return "" + isAfk();
 		case AFKMESSAGE:
@@ -3716,10 +4194,83 @@ public class DefaultSession implements Session
 			return "" + getWrap();
 		case LASTLOOPTIME:
 			return CMLib.time().date2String(getInputLoopTime());
-		case ROOMLOOK:
-			break; // do nothing
 		case TWRAP:
 			return ""+this.terminalWidth;
+		case MXPSUPPORTS:
+			return CMParms.toListString(mxpSupportSet);
+		case MXPVERINFO:
+		{
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			obj.putAll(mxpVersionInfo);
+			return obj.toString();
+		}
+		case MSDPREPORTS:
+		{
+			try
+			{
+				final ByteArrayOutputStream bout = new ByteArrayOutputStream();
+				final ObjectOutputStream oout = new ObjectOutputStream(bout);
+				oout.writeObject(msdpReportables);
+				oout.flush();
+				return B64Encoder.B64encodeBytes(bout.toByteArray());
+			}
+			catch (final IOException e)
+			{
+				Log.errOut(e);
+			}
+			break;
+		}
+		case GMCPSUPPORTS:
+		{
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			obj.putAll(gmcpSupports);
+			return obj.toString();
+		}
+		case STRCACHE:
+		{
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			obj.putAll(strCache);
+			return obj.toString();
+		}
+		case MCPKEY:
+			return mcpKey[0]==null?"":mcpKey[0];
+		case MCPKEYPAIRS:
+		{
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			obj.putAll(mcpKeyPairs);
+			return obj.toString();
+		}
+		case MCPSUPPORTS:
+		{
+			final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
+			for(final String key : mcpSupported.keySet())
+				obj.put(key, Double.valueOf(mcpSupported.get(key)[0]));
+			return obj.toString();
+		}
+		case GROUPNAME:
+			return ""+this.groupName;
+		case GROUPCHAR:
+			return ""+this.threadGroupChar;
+		case MOBNAME:
+			return (mob==null)?"":mob.Name();
+		case ACCTOUNTNAME:
+			return (acct==null)?"":acct.getAccountName();
+		case TELNETSCODES:
+			return Bitmap.fromBoolArray(serverTelnetCodes).toHexString();
+		case TELNETCCODES:
+			return Bitmap.fromBoolArray(clientTelnetCodes).toHexString();
+		case MTTSBITS:
+			return (mttsBitmap==null)?"":mttsBitmap.toString();
+		case TERMHEIGHT:
+			return ""+terminalHeight;
+		case PSUFFIX:
+			return (promptSuffix.length==0)?"":B64Encoder.B64encodeBytes(promptSuffix);
+		case LOGINTIME:
+			return ""+userLoginTime;
+		case ONLINETIME:
+			return ""+onlineTime;
+		case ACTIVETIME:
+			return ""+activeMillis;
 		default:
 			Log.errOut("Session", "getStat:Unhandled:" + stat.toString());
 			break;
@@ -3733,12 +4284,13 @@ public class DefaultSession implements Session
 		final SESS_STAT_CODES stat = getStatIndex(code);
 		if (stat == null)
 		{
+			strCache.put(code.toUpperCase().trim(),val);
 			return;
 		}
 		switch (stat)
 		{
 		case PREVCMD:
-			setPreviousCmd(CMParms.parse(val));
+			addPreviousCmd(CMParms.parse(val));
 			break;
 		case ISAFK:
 			setAfkFlag(CMath.s_bool(val));
@@ -3747,6 +4299,8 @@ public class DefaultSession implements Session
 			afkMessage = val;
 			break;
 		case ADDRESS:
+			if(val.length()>0)
+				this.ipAddress=val;
 			return;
 		case IDLETIME:
 			lastKeystroke = CMLib.time().string2Millis(val);
@@ -3779,21 +4333,265 @@ public class DefaultSession implements Session
 		case LASTLOOPTIME:
 			lastLoopTop = CMLib.time().string2Millis(val);
 			break;
-		case ROOMLOOK:
-			if(getClientTelnetMode(TELNET_GMCP))
+		case MXPSUPPORTS:
+		{
+			mxpSupportSet.clear();
+			mxpSupportSet.addAll(CMParms.parseCommas(val, true));
+			break;
+		}
+		case MXPVERINFO:
+		{
+			mxpVersionInfo.clear();
+			if((val.length()>0)&&(val.trim().startsWith("{")))
 			{
-				final byte[] gmcpPingBuf=CMLib.protocol().invokeRoomChangeGmcp(this, gmcpPings, gmcpSupports);
-				if(gmcpPingBuf!=null)
+				try
 				{
-					try
+					final MiniJSON.JSONObject obj = new MiniJSON().parseObject(val);
+					for(final String key : obj.keySet())
 					{
-						rawBytesOut(rawout, gmcpPingBuf);
+						try
+						{
+							mxpVersionInfo.put(key, obj.getCheckedString(key));
+						}
+						catch(final MiniJSON.MJSONException e)
+						{}
 					}
-					catch (final IOException e)
+				}
+				catch(final MiniJSON.MJSONException e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case MSDPREPORTS:
+		{
+			msdpReportables.clear();
+			if(val.trim().length()>0)
+			{
+				try
+				{
+					final byte[] bs = B64Encoder.B64decode(val);
+					final ByteArrayInputStream bout = new ByteArrayInputStream(bs);
+					final ObjectInputStream ooin = new ObjectInputStream(bout);
+					@SuppressWarnings({ "rawtypes", "unchecked" })
+					final Map<Object,Object> m = (Map)ooin.readObject();
+					ooin.close();
+					msdpReportables.putAll(m);
+				}
+				catch (final Exception e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case GMCPSUPPORTS:
+		{
+			gmcpSupports.clear();
+			if((val.length()>0)&&(val.trim().startsWith("{")))
+			{
+				try
+				{
+					final MiniJSON.JSONObject obj = new MiniJSON().parseObject(val);
+					for(final String key : obj.keySet())
 					{
+						try
+						{
+							gmcpSupports.put(key, obj.getCheckedDouble(key));
+						}
+						catch(final MiniJSON.MJSONException e)
+						{}
+					}
+				}
+				catch(final MiniJSON.MJSONException e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case STRCACHE:
+		{
+			strCache.clear();
+			if((val.length()>0)&&(val.trim().startsWith("{")))
+			{
+				try
+				{
+					final MiniJSON.JSONObject obj = new MiniJSON().parseObject(val);
+					for(final String key : obj.keySet())
+					{
+						try
+						{
+							strCache.put(key, obj.getCheckedString(key));
+						}
+						catch(final MiniJSON.MJSONException e)
+						{}
+					}
+				}
+				catch(final MiniJSON.MJSONException e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case MCPKEY:
+			if(val.trim().length()==0)
+				mcpKey[0]=null;
+			else
+				mcpKey[0]=val;
+			break;
+		case MCPKEYPAIRS:
+		{
+			mcpKeyPairs.clear();
+			if((val.length()>0)&&(val.trim().startsWith("{")))
+			{
+				try
+				{
+					final MiniJSON.JSONObject obj = new MiniJSON().parseObject(val);
+					for(final String key : obj.keySet())
+					{
+						try
+						{
+							mcpKeyPairs.put(key, obj.getCheckedString(key));
+						}
+						catch(final MiniJSON.MJSONException e)
+						{}
+					}
+				}
+				catch(final MiniJSON.MJSONException e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case MCPSUPPORTS:
+		{
+			mcpSupported.clear();
+			if((val.length()>0)&&(val.trim().startsWith("{")))
+			{
+				try
+				{
+					final MiniJSON.JSONObject obj = new MiniJSON().parseObject(val);
+					for(final String key : obj.keySet())
+					{
+						try
+						{
+							mcpSupported.put(key, new float[] {(float)obj.getCheckedDouble(key).doubleValue()});
+						}
+						catch(final MiniJSON.MJSONException e)
+						{}
+					}
+				}
+				catch(final MiniJSON.MJSONException e)
+				{
+					Log.errOut(e);
+				}
+			}
+			break;
+		}
+		case GROUPNAME:
+			if((!val.equals(this.groupName))&&(val.length()>0))
+			{
+				this.groupName=val;
+			}
+			//$FALL-THROUGH$
+		case GROUPCHAR:
+			if(val.length()>0)
+			{
+				if(this.threadGroupChar != val.charAt(0))
+				{
+					((Sessions)CMLib.library(this.threadGroupChar, CMLib.Library.SESSIONS)).remove(this);
+					this.threadGroupChar = val.charAt(0);
+					((Sessions)CMLib.library(this.threadGroupChar, CMLib.Library.SESSIONS)).add(this);
+				}
+			}
+			break;
+		case MOBNAME:
+			if(val.length()>0)
+			{
+				if(mob == null)
+				{
+					mob=((PlayerLibrary)CMLib.library(this.threadGroupChar, CMLib.Library.PLAYERS)).getLoadPlayer(val);
+					if((mob!=null)&&(!CMLib.flags().isInTheGame(mob, true)))
+					{
+						mob.setSession(this);
+						connectionComplete=true;
+						setLoggedInState(LoginResult.NORMAL_LOGIN);
+						status=SessionStatus.MAINLOOP;
+						if(mob.location()!=null)
+						{
+							final DefaultSession s = this;
+							CMLib.threads().executeRunnable(threadGroupChar, new Runnable()
+							{
+								final DefaultSession sess = s;
+								@Override
+								public void run()
+								{
+									mob.bringToLife(mob.location(), false);
+									sess.needPrompt=true;
+								}
+							});
+						}
 					}
 				}
 			}
+			break;
+		case ACCTOUNTNAME:
+			if(val.length()>0)
+				acct=((PlayerLibrary)CMLib.library(this.threadGroupChar, CMLib.Library.PLAYERS)).getLoadAccount(val);
+			break;
+		case TELNETSCODES:
+		{
+			try
+			{
+				if(val.trim().length()>0)
+					new Bitmap(val).toBoolArray(serverTelnetCodes);
+			}
+			catch (final Exception e)
+			{
+				Log.errOut(e);
+			}
+			break;
+		}
+		case TELNETCCODES:
+		{
+			try
+			{
+				if(val.trim().length()>0)
+					new Bitmap(val).toBoolArray(clientTelnetCodes);
+			}
+			catch (final Exception e)
+			{
+				Log.errOut(e);
+			}
+			break;
+		}
+		case MTTSBITS:
+			if(val.trim().length()==0)
+				mttsBitmap = null;
+			else
+				mttsBitmap = Long.valueOf(CMath.s_long(val));
+			break;
+		case TERMHEIGHT:
+			terminalHeight = CMath.s_int(val);
+			break;
+		case PSUFFIX:
+			if(val.trim().length()==0)
+				promptSuffix=new byte[0];
+			else
+				promptSuffix=B64Encoder.B64decode(val);
+			break;
+		case LOGINTIME:
+			userLoginTime = CMath.s_long(val);
+			break;
+		case ONLINETIME:
+			onlineTime = CMath.s_long(val);
+			break;
+		case ACTIVETIME:
+			activeMillis = CMath.s_long(val);
 			break;
 		default:
 			Log.errOut("Session", "setStat:Unhandled:" + stat.toString());

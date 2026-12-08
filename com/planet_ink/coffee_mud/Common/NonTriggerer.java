@@ -20,7 +20,7 @@ import java.util.*;
 import java.lang.ref.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -118,7 +118,7 @@ public class NonTriggerer implements Triggerer
 	}
 
 	@Override
-	public String getTriggerDesc(final Object key)
+	public String getTriggerDesc(final Object key, String thePlayer)
 	{
 		return "";
 	}

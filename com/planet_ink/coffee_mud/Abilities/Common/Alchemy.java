@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Abilities.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.Common.CraftingSkill.CraftParms;
 import com.planet_ink.coffee_mud.Abilities.Common.CraftingSkill.CraftingActivity;
@@ -17,13 +18,14 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef;
+import com.planet_ink.coffee_web.util.CWConfig.DisableFlag;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -92,6 +94,13 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 
 	String oldName="";
 	protected Ability theSpell=null;
+	protected boolean fireRequired = true;
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return fireRequired;
+	}
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
@@ -100,7 +109,7 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 		{
 			final MOB mob=(MOB)affected;
 			if((buildingI==null)
-			||((fireRequired)
+			||((isFireRequired())
 				&&(getRequiredFire(mob,0)==null)
 				&&(mob.location()==activityRoom))
 			||(theSpell==null))
@@ -275,6 +284,53 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 		return craftItem(recipe,0,false, false);
 	}
 
+	@Override
+	public CraftedItem craftAnyItemNearLevel(final int minlevel, final int maxlevel)
+	{
+		// Alchemy recipe rows are [SPELL_ID, RESOURCE, POTION|POWDER] with no level
+		// column, so select by the spells qualifying level instead of RCP_LEVEL.
+		int bestDiff=Integer.MAX_VALUE;
+		final List<List<String>> choices=new ArrayList<List<String>>();
+		final List<List<String>> recipes=fetchRecipes();
+		for(int r=0;r<recipes.size();r++)
+		{
+			final List<String> row=recipes.get(r);
+			if((row==null)||(row.size()<1))
+				continue;
+			final int ilevel=CMLib.ableMapper().lowestQualifyingLevel(row.get(0));
+			if(ilevel>0)
+			{
+				final int diff=(ilevel>maxlevel)?CMath.abs(ilevel-maxlevel):(ilevel<minlevel)?CMath.abs(ilevel-minlevel):0;
+				if(diff < bestDiff)
+					bestDiff = diff;
+			}
+		}
+		for(int r=0;r<recipes.size();r++)
+		{
+			final List<String> row=recipes.get(r);
+			if((row==null)||(row.size()<1))
+				continue;
+			final int ilevel=CMLib.ableMapper().lowestQualifyingLevel(row.get(0));
+			if(ilevel>0)
+			{
+				final int diff=(ilevel>maxlevel)?CMath.abs(ilevel-maxlevel):(ilevel<minlevel)?CMath.abs(ilevel-minlevel):0;
+				if(diff == bestDiff)
+					choices.add(row);
+			}
+		}
+		if(choices.size()==0)
+			return null;
+		final List<String> recipe=choices.get(CMLib.dice().roll(1,choices.size(),-1));
+		final Ability theSpell=CMClass.getAbility(recipe.get(0));
+		if(theSpell==null)
+			return null;
+		final int level=CMLib.ableMapper().lowestQualifyingLevel(theSpell.ID());
+		final int duration=Math.max(10,level*5);
+		final boolean powder=(recipe.size()>2)&&(recipe.get(2).equalsIgnoreCase("POWDER"));
+		final Item buildingI=powder?buildPowder(theSpell,level):buildPotion(theSpell,level);
+		return new CraftedItem(buildingI,null,duration);
+	}
+
 	protected Item buildPotion(final Ability theSpell, final int level)
 	{
 		buildingI=CMClass.getItem("GenPotion");
@@ -338,7 +394,8 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 			allFlag=true;
 			mask="";
 		}
-		buf.append(CMStrings.padRight(L("Spell"),cols[0])+" "+CMStrings.padRight(L("Spell"),cols[0])+" "+CMStrings.padRight(L("Spell"),cols[0]));
+		buf.append("^w"+CMStrings.padRight(L("Spell"),cols[0])+" "+CMStrings.padRight(L("Spell"),cols[0])+" "+CMStrings.padRight(L("Spell"),cols[0]));
+		buf.append("\n\r"+CMStrings.repeat("-", (cols[0]*3)+3)+"^N\n\r");
 		int toggler=1;
 		final int toggleTop=3;
 		final List<List<String>> listRecipes=((mask.length()==0) || mask.equalsIgnoreCase("all")) ? recipes : super.matchingRecipes(recipes, mask, true);
@@ -406,7 +463,8 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 		if(commands.size()<1)
 		{
 			final String word = this.triggerStrings()[0].toLowerCase();
-			commonTelL(mob,CMStrings.capitalizeFirstLetter(word)+" what? Enter \""+word+" list\" for a list, or \""+word+" stop\" to cancel.");
+			final String cword = CMStrings.capitalizeFirstLetter(word);
+			commonTelL(mob,"@x1 what? Enter \"@x2 list\" for a list, or \"@x3 stop\" to cancel.",cword,word);
 			return false;
 		}
 		final List<List<String>> recipes=addRecipes(mob,loadRecipes());
@@ -417,12 +475,12 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 			final StringBuilder buf=new StringBuilder();
 			if(hasPotion(recipes))
 			{
-				buf.append(L("Potions you know how to brew:\n\r"));
+				buf.append(L("\n\r^HPotions you know how to brew:^N\n\r"));
 				makeList(mob, "POTION", mask, recipes, buf);
 			}
 			if(hasPowder(recipes))
 			{
-				buf.append(L("Powders/Dusts you know how to make:\n\r"));
+				buf.append(L("\\n\\r^HPowders/Dusts you know how to make:^N\n\r"));
 				makeList(mob, "POWDER", mask, recipes, buf);
 			}
 			commonTell(mob,buf.toString());
@@ -442,27 +500,27 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 				return false;
 			if(!mob.isMine(buildingI))
 			{
-				commonTelL(mob,"You'll need to pick that up first.");
+				commonFaiL(mob,commands,"You'll need to pick that up first.");
 				return false;
 			}
 			if(!(buildingI instanceof Container))
 			{
-				commonTelL(mob,"There's nothing in @x1 to brew!",buildingI.name(mob));
+				commonFaiL(mob,commands,"There's nothing in @x1 to brew!",buildingI.name(mob));
 				return false;
 			}
 			if(!(buildingI instanceof Drink))
 			{
-				commonTelL(mob,"@x1 isn't a liquid container.",buildingI.name(mob));
+				commonFaiL(mob,commands,"@x1 isn't a liquid container.",buildingI.name(mob));
 				return false;
 			}
 			if(((Drink)buildingI).liquidRemaining()==0)
 			{
-				commonTelL(mob,"The @x1 contains no liquid base.  Water is probably fine.",buildingI.name(mob));
+				commonFaiL(mob,commands,"The @x1 contains no liquid base.  Water is probably fine.",buildingI.name(mob));
 				return false;
 			}
 			if(buildingI.material()!=RawMaterial.RESOURCE_GLASS)
 			{
-				commonTelL(mob,"You can only brew into glass containers.");
+				commonFaiL(mob,commands,"You can only brew into glass containers.");
 				return false;
 			}
 			activity = CraftingActivity.CRAFTING;
@@ -492,7 +550,7 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 			}
 			if(theSpell==null)
 			{
-				commonTelL(mob,"You don't know how to brew '@x1'.  Try \"brew list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to brew '@x1'.  Try \"brew list\" for a list.",recipeName);
 				return false;
 			}
 			int experienceToLose=10;
@@ -522,7 +580,7 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 					found=true;
 					if(V.size()>0)
 					{
-						commonTelL(mob,"The extraneous stuff from the @x1 must be removed before starting.",buildingI.name(mob));
+						commonFaiL(mob,commands,"The extraneous stuff from the @x1 must be removed before starting.",buildingI.name(mob));
 						return false;
 					}
 				}
@@ -534,13 +592,13 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 						found=true;
 					else
 					{
-						commonTelL(mob,"The @x1 must be removed from the @x2 before starting.",I.name(mob),buildingI.name(mob));
+						commonFaiL(mob,commands,"The @x1 must be removed from the @x2 before starting.",I.name(mob),buildingI.name(mob));
 						return false;
 					}
 				}
 				if(!found)
 				{
-					commonTelL(mob,"This recipe requires @x1.  Please place some inside the @x2 and try again.",ingredient,buildingI.name(mob));
+					commonFaiL(mob,commands,"This recipe requires @x1.  Please place some inside the @x2 and try again.",ingredient,buildingI.name(mob));
 					return false;
 				}
 			}
@@ -553,13 +611,21 @@ public class Alchemy extends SpellCraftingSkill implements ItemCraftor
 			playSound=null;
 			experienceToLose=getXPCOSTAdjustment(mob,experienceToLose);
 			experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-			commonTelL(mob,"You lose @x1 experience points for the effort.",""+experienceToLose);
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				commonTelL(mob,"You lose @x1 experience points for the effort.",CMLib.leveler().getXPAmountTerm(experienceToLose));
+			if(experienceToLose <= 0)
+			{
+				mob.tell(L("You are unable to complete this brewing."));
+				return false;
+			}
 			oldName=buildingI.name();
 			buildingI.destroy();
 			if(powder)
 				buildingI=buildPowder(theSpell, theSpellLevel);
 			else
 				buildingI=buildPotion(theSpell, theSpellLevel);
+			if(buildingI instanceof SpellHolder)
+				((SpellHolder)buildingI).getSpells(); // force value generation
 			setBrand(mob, buildingI);
 
 			final int duration = getAlchemyDuration(mob, theSpell, asLevel);

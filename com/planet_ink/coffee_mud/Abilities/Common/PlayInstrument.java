@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -119,6 +119,13 @@ public class PlayInstrument extends CommonSkill implements Wand.WandUsage
 	protected Map<String,int[]> proficiencies = new Hashtable<String,int[]>();
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([INSTRUMENT_TYPE(prompt=Instrument type/colh=Instrument)]="
+				+ "[NUMBER(prompt=Proficiency/colh=Proficiency)])...";
+	}
+
+	@Override
 	public void setMiscText(final String text)
 	{
 		proficiencies.clear();
@@ -187,7 +194,7 @@ public class PlayInstrument extends CommonSkill implements Wand.WandUsage
 					&&(mob.fetchFirstWornItem(Wearable.WORN_WIELD)==null)
 					&&(mob.fetchHeldItem()==null));
 		}
-		return mob.isMine(I)&&(!I.amWearingAt(Wearable.IN_INVENTORY));
+		return mob.isMine(I) && I.amBeingWornProperly();
 	}
 
 	@Override
@@ -262,7 +269,7 @@ public class PlayInstrument extends CommonSkill implements Wand.WandUsage
 
 		if(mob.fetchEffect(ID())!=null)
 		{
-			commonTelL(mob,"You are already playing an instrument.  Use PLAYINSTRUMENT STOP to stop.");
+			commonFaiL(mob,commands,"You are already playing an instrument.  Use PLAYINSTRUMENT STOP to stop.");
 			return false;
 		}
 
@@ -271,7 +278,7 @@ public class PlayInstrument extends CommonSkill implements Wand.WandUsage
 		{
 			if(!usingInstrument((MusicalInstrument)mob.riding(),mob))
 			{
-				commonTelL(mob,"You need to free your hands to play @x1.",mob.riding().name());
+				commonFaiL(mob,commands,"You need to free your hands to play @x1.",mob.riding().name());
 				return false;
 			}
 			target=(MusicalInstrument)mob.riding();
@@ -280,7 +287,7 @@ public class PlayInstrument extends CommonSkill implements Wand.WandUsage
 			target=this.getInstrumentPlayed(mob);
 		if(target==null)
 		{
-			commonTelL(mob,"You need an instrument to play one!");
+			commonFaiL(mob,commands,"You need an instrument to play one!");
 			return false;
 		}
 

@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,6 +99,13 @@ public class Labeling extends CommonSkill
 				return I.displayText().substring(y+label.length(),z);
 		}
 		return "";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([ITEM_OBJECT_TYPE(prompt=Item type/colh=Type)]\\/"
+				+ "[ALLITEM_CLASS_ID(prompt=Item ID/colh=Item)]=[NUMBER(prompt=Tag counter/colh=Tag)])...";
 	}
 
 	@Override
@@ -232,7 +239,7 @@ public class Labeling extends CommonSkill
 		}
 		if(commands.size()<1)
 		{
-			commonTelL(mob,"You must specify what you want to label.  Start with the word remove to remove a tag label.");
+			commonFaiL(mob,commands,"You must specify what you want to label.  Start with the word remove to remove a tag label.");
 			return false;
 		}
 		final String what=CMParms.combine(commands);
@@ -243,7 +250,7 @@ public class Labeling extends CommonSkill
 			if((target!=null)&&(CMLib.flags().canBeSeenBy(target,mob)))
 			{
 				/*
-				final Set<MOB> followers=mob.getGroupMembers(new TreeSet<MOB>());
+				final Set<MOB> followers=mob.getGroupMembers(new XTreeSet<MOB>());
 				boolean ok=false;
 				for(final MOB M : followers)
 				{
@@ -252,7 +259,7 @@ public class Labeling extends CommonSkill
 				}
 				if(!ok)
 				{
-					commonTelL(mob,"You aren't allowed to work on '@x1'.",what);
+					commonFaiL(mob,commands,"You aren't allowed to work on '@x1'.",what);
 					return false;
 				}
 				*/
@@ -260,20 +267,20 @@ public class Labeling extends CommonSkill
 		}
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",what);
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",what);
 			return false;
 		}
 
 		final Ability write=mob.fetchAbility("Skill_Write");
 		if(write==null)
 		{
-			commonTelL(mob,"You must know how to write to label.");
+			commonFaiL(mob,commands,"You must know how to write to label.");
 			return false;
 		}
 
 		if(!target.isGeneric())
 		{
-			commonTelL(mob,"You can't label that.");
+			commonFaiL(mob,commands,"You can't label that.");
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
@@ -294,7 +301,7 @@ public class Labeling extends CommonSkill
 		found=target;
 		if((!proficiencyCheck(mob,0,auto))||(!write.proficiencyCheck(mob,0,auto)))
 			writing="";
-		final int duration=getDuration(20,mob,1,11)-super.getXLEVELLevel(mob);
+		final int duration=getDuration(20,mob,1,11-(super.getXLEVELLevel(mob)/2));
 		final CMMsg msg=CMClass.getMsg(mob,target,this,getActivityMessageType(),remove?L("<S-NAME> start(s) untagging <T-NAME>."):L("<S-NAME> start(s) labeling <T-NAME>."));
 		if(mob.location().okMessage(mob,msg))
 		{

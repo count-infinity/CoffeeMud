@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,6 +72,13 @@ public class Herding extends CommonSkill
 	protected int		herdDir			= -1;
 	protected boolean	failed			= false;
 	protected String	foundShortName	= "";
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because never re-cast; sharing collection with parent OK
+	}
 
 	protected void playerRides(final Rider M, final Set<Rider> rides)
 	{
@@ -171,7 +178,7 @@ public class Herding extends CommonSkill
 
 		if(mob.riding() == null)
 		{
-			super.commonTelL(mob,"You need to be mounted to do this.");
+			super.commonFaiL(mob,commands,"You need to be mounted to do this.");
 			return false;
 		}
 
@@ -182,7 +189,7 @@ public class Herding extends CommonSkill
 		{
 			final MOB M = m.nextElement();
 			if((M.isMonster())
-			&&(CMLib.flags().isAnimalIntelligence(M))
+			&&(CMLib.flags().isAnAnimal(M))
 			&&(CMLib.flags().canBeSeenBy(M, mob))
 			&&(mob.riding()!=M)
 			&&((raceName.toLowerCase().startsWith(M.charStats().getMyRace().name().toLowerCase()))
@@ -199,12 +206,12 @@ public class Herding extends CommonSkill
 			||(!exampleM.isMonster())
 			||(!CMLib.flags().canBeSeenBy(exampleM, mob))
 			||(mob.riding()==exampleM)
-			||(!CMLib.flags().isAnimalIntelligence(exampleM)))
+			||(!CMLib.flags().isAnAnimal(exampleM)))
 				exampleM = null;
 		}
 		if(exampleM == null)
 		{
-			super.commonTelL(mob,"You don't see any '@x1' you can herd here.",raceName);
+			super.commonFaiL(mob,commands,"You don't see any '@x1' you can herd here.",raceName);
 			return false;
 		}
 
@@ -212,7 +219,7 @@ public class Herding extends CommonSkill
 		{
 			final MOB M = m.nextElement();
 			if((M.isMonster())
-			&&(CMLib.flags().isAnimalIntelligence(M))
+			&&(CMLib.flags().isAnAnimal(M))
 			&&(CMLib.flags().canBeSeenBy(M, mob))
 			&&(mob.riding()!=M)
 			&&(M.charStats().getMyRace()==exampleM.charStats().getMyRace()))
@@ -223,7 +230,7 @@ public class Herding extends CommonSkill
 		final int direction = CMLib.directions().getDirectionCode(dirName);
 		if(direction < 0)
 		{
-			super.commonTelL(mob,"'@x1' is not a proper direction.",dirName);
+			super.commonFaiL(mob,commands,"'@x1' is not a proper direction.",dirName);
 			return false;
 		}
 
@@ -233,7 +240,7 @@ public class Herding extends CommonSkill
 		||(nR==null)
 		||(!nE.isOpen()))
 		{
-			super.commonTell(mob, "You can't herd them that way.");
+			super.commonTell(mob, L("You can't herd them that way."));
 			return false;
 		}
 
@@ -266,7 +273,7 @@ public class Herding extends CommonSkill
 		}
 		if(herd.size()==0)
 		{
-			commonTelL(mob,"No one seems to be paying attention to you.");
+			commonFaiL(mob,commands,"No one seems to be paying attention to you.");
 			return false;
 		}
 		verb=L("herding @x1 @x2",pluralRaces,finalDirName);

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -193,7 +193,7 @@ public class Thief_Panhandling extends ThiefSkill
 								mob2.addItem(C);
 								mob2.doCommand(CMParms.parse("GIVE \""+C.name()+"\" \""+mob.Name()+"\""),MUDCmdProcessor.METAFLAG_FORCED);
 								if(!C.amDestroyed())
-									C.putCoinsBack();
+									C.autoBundle();
 							}
 						}
 					}
@@ -229,7 +229,7 @@ public class Thief_Panhandling extends ThiefSkill
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already panhandling."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already panhandling."), commands);
 			return false;
 		}
 

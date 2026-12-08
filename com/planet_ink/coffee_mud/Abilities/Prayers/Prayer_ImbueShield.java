@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.Abilities.Prayers;
 import com.planet_ink.coffee_mud.Abilities.StdAbility;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +41,12 @@ public class Prayer_ImbueShield extends Prayer
 	public String ID()
 	{
 		return "Prayer_ImbueShield";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([PRAYER_ID(prompt=Imbued prayer/colh=Prayer)])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Imbue Shield");
@@ -256,7 +263,13 @@ public class Prayer_ImbueShield extends Prayer
 		{
 			experienceToLose=getXPCOSTAdjustment(mob,experienceToLose);
 			experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-			mob.tell(L("You lose @x1 experience points for the effort.",""+experienceToLose));
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				mob.tell(L("You lose @x1 experience points for the effort.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
+			if(experienceToLose <= 0)
+			{
+				mob.tell(L("You are unable to complete this prayer."));
+				return false;
+			}
 			setMiscText(imbuePrayerA.ID()); // important for reliquist discharge
 			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),L("^S<S-NAME> @x1 while holding <T-NAMESELF> tightly.^?",super.prayWord(mob)));
 			if(mob.location().okMessage(mob,msg))
@@ -270,7 +283,8 @@ public class Prayer_ImbueShield extends Prayer
 		{
 			experienceToLose=getXPCOSTAdjustment(mob,experienceToLose);
 			experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-			mob.tell(L("You lose @x1 experience points for the effort.",""+experienceToLose));
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				mob.tell(L("You lose @x1 experience points for the effort.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
 			beneficialWordsFizzle(mob,target,L("<S-NAME> @x1 while holding <T-NAMESELF> tightly, and looking very frustrated.",super.prayWord(mob)));
 		}
 		// return whether it worked

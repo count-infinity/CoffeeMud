@@ -10,6 +10,65 @@
     <title>Award Manager</title>
     <script language=JavaScript>
     <!--
+        function OpenHelpFor(fieldname)
+        {
+        	var field=document.getElementsByName(fieldname)[0];
+        	if((field)&&(field.value)&&(field.value.length>0))
+        		OpenUp('ahelp.cmvp',field.value);
+        }
+        function OpenParmsEditor(txtfield, ablefieldname)
+        {
+            var able = "";
+            var sels = document.getElementsByName(ablefieldname);
+            if(sels.length > 0)
+                able = sels[0].value;
+            var strFeatures = "top=100,left=100,resizeable=yes,scrollbars=yes,height=500,width=700,alwaysRaised=yes,dependent=yes";
+            window.parmsEditorField = txtfield;
+            window.open("parmseditor.cmvp?ABILITY=" + encodeURIComponent(able) + "&FIELD=" + encodeURIComponent(txtfield.name), "ParmsEditor", strFeatures, false);
+        }
+        function EditAffectData(txtfield, ablefieldname)
+        {
+        	if(!window.delays)
+        		window.delays = {};
+        	var txtfieldname = txtfield.name;
+        	var i=txtfieldname.length;
+        	var digits = '';
+        	while ((i>0)&&(txtfieldname[i-1]>='0')&&(txtfieldname[i-1]<='9'))
+        		digits=txtfieldname[--i]+digits;
+        	var ableidfield=document.getElementsByName(ablefieldname+digits)[0];
+        	if(!ableidfield)
+        		return;
+        	var abletxt=txtfield.value;
+        	var ableid=ableidfield.value;
+        	if(!ableid)
+        		return;
+        	if(window.delays[txtfieldname])
+        		clearTimeout(window.delays[txtfieldname]);
+        	window.delays[txtfieldname]=setTimeout(function()
+        	{
+        		var req=new XMLHttpRequest();
+        		req.open("POST","/AbilityParmsCheck",true);
+        		req.setRequestHeader("Content-Type","application/x-www-form-urlencoded");
+        		req.onreadystatechange=function()
+        		{
+        			if(req.readyState==4)
+        			{
+        				var err = req.responseText;
+        				if(err && (err.length>0))
+        				{
+        					txtfield.style.backgroundColor='#FFC0CB';
+        					txtfield.title=err;
+        				}
+        				else
+        				{
+        					txtfield.style.backgroundColor='#FFFFFF';
+        					txtfield.title='double-click for editor';
+        				}
+        			}
+        		};
+        		req.send("ABILITY="+encodeURIComponent(ableid)+"&PARMS="+encodeURIComponent(abletxt));
+        	},1000);
+        }
         function openUp2(named)
         {
             var strFeatures="top=200,left=50,resizeable=no,scrollbars=yes,height=400,width=650,alwaysRaised=yes,dependent=yes";
@@ -79,7 +138,7 @@
         function OpenUp(file,named)
         {
             var strFeatures="top=200,left=50,scrollbars=yes,resizeable=no,height=400,width=650,alwaysRaised=yes,dependent=yes";
-            w=window.open("/"+file+"?HELPTOPIC="+named,
+            w=window.open("/"+file+"?HELPTOPIC="+named+"&ADDFORMAT",
                         "Help",strFeatures, false);
         }
         function Clicked(action)
@@ -87,12 +146,16 @@
             document.RESOURCES.action=action;
             document.RESOURCES.submit();
         }
+
+        function EditABAdata(field)
+        {
+        	EditAffectData(field,'AFFECTBEHAVS_AFFECT');
+        }
     //-->
     </script>
 </head>
 <body BGCOLOR=BLACK>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="autoaward.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
 <INPUT TYPE=HIDDEN NAME=NEWAUTOAWARDID VALUE="">
 <INPUT TYPE=HIDDEN NAME=REPLACE VALUE="">
 <INPUT TYPE=HIDDEN NAME=FUNCTION VALUE="">

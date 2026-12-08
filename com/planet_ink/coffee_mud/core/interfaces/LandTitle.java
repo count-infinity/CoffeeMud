@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,7 +39,7 @@ import java.util.Set;
  * for sale, or implemented as Items representing the sellable title.
  * @author Bo Zimmerman
  */
-public interface LandTitle extends PrivateProperty
+public interface LandTitle extends PrivateProperty, Environmental
 {
 	/**
 	 * Get the roomID or the Area name of the property for sale

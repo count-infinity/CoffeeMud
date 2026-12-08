@@ -22,7 +22,7 @@ import java.util.*;
 import java.util.Map.Entry;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,8 +45,20 @@ public class MOBTeacher extends CombatAbilities
 		return "MOBTeacher";
 	}
 
+	@Override
+	public String parmsFormat()
+	{
+		return "((([CHAR_CLASS(prompt=Teach char class/colh=Class)])"
+				+ "/([ABILITY_ID(prompt=Teach ability/colh=Ability)])"
+				+ "/([EXPERTISE_ID(prompt=Teach expertise/colh=Expertise)])"
+				+ "/([NUMBER(prompt=Teach percent/colh=Pct)]%)"
+				+ "/([CHOICES(choices=NOCOMMON,NOEXPS,NOEXP,NOHLEXPS,NOHLEXP,NOTEACHING,NOTEACH/prompt=Teach flag/colh=Flag)])"
+				+ ")...)";
+	}
+
 	protected MOB		myMOB				= null;
 	protected boolean	teachEverything		= true;
+	protected boolean	noTeaching			= false;
 	protected boolean	noCommon			= false;
 	protected boolean	noExpertises		= false;  // doubles as a "done ticking" flag
 	protected boolean	noHLExpertises		= false;
@@ -74,8 +86,7 @@ public class MOBTeacher extends CombatAbilities
 		&&(mob.baseCharStats().getMyClass(0).ID().equals("StdCharClass"))
 		&&(!C.ID().equals("StdCharClass")))
 		{
-			mob.baseCharStats().setMyClasses(C.ID());
-			mob.baseCharStats().setMyLevels(""+mob.phyStats().level());
+			mob.baseCharStats().setAllClassInfo(C.ID(), ""+mob.phyStats().level());
 			mob.recoverCharStats();
 			return;
 		}
@@ -213,8 +224,7 @@ public class MOBTeacher extends CombatAbilities
 
 	protected void ensureCharClass()
 	{
-		myMOB.baseCharStats().setMyClasses("StdCharClass");
-		myMOB.baseCharStats().setMyLevels(""+myMOB.phyStats().level());
+		myMOB.baseCharStats().setAllClassInfo("StdCharClass", ""+myMOB.phyStats().level());
 		myMOB.recoverCharStats();
 
 		final Map<String,Ability> myAbles=new HashMap<String,Ability>();
@@ -257,6 +267,11 @@ public class MOBTeacher extends CombatAbilities
 				if(s.equalsIgnoreCase("NOHLEXPS")||s.equalsIgnoreCase("NOHLEXP"))
 				{
 					noHLExpertises=true;
+					V.remove(v);
+				}
+				if(s.equalsIgnoreCase("NOTEACH")||s.equalsIgnoreCase("NOTEACHING"))
+				{
+					noTeaching=true;
 					V.remove(v);
 				}
 			}
@@ -332,7 +347,7 @@ public class MOBTeacher extends CombatAbilities
 	@Override
 	public boolean okMessage(final Environmental host, final CMMsg msg)
 	{
-		if(host instanceof MOB)
+		if((!noTeaching)&&(host instanceof MOB))
 		{
 			if(((MOB)host).isAttributeSet(MOB.Attrib.NOTEACH))
 				((MOB)host).setAttribute(MOB.Attrib.NOTEACH,false);
@@ -464,32 +479,38 @@ public class MOBTeacher extends CombatAbilities
 				if(teachA==null)
 				{
 					ExpertiseLibrary.ExpertiseDefinition theExpertise=null;
-					if(trainableExpertises==null)
+					List<ExpertiseLibrary.ExpertiseDefinition> expertises;
+					synchronized(this)
 					{
-						trainableExpertises=new LinkedList<ExpertiseLibrary.ExpertiseDefinition>();
-						trainableExpertises.addAll(CMLib.expertises().myListableExpertises(monster));
-						for(final Enumeration<String> exi=monster.expertises();exi.hasMoreElements();)
+						expertises = this.trainableExpertises;
+						if(expertises==null)
 						{
-							final Pair<String,Integer> EXI=monster.fetchExpertise(exi.nextElement());
-							if(EXI.getValue()==null)
+							expertises=new LinkedList<ExpertiseLibrary.ExpertiseDefinition>();
+							expertises.addAll(CMLib.expertises().myListableExpertises(monster));
+							for(final Enumeration<String> exi=monster.expertises();exi.hasMoreElements();)
 							{
-								final ExpertiseLibrary.ExpertiseDefinition def=CMLib.expertises().getDefinition(EXI.getKey());
-								if((def != null) && (!trainableExpertises.contains(def)))
-									trainableExpertises.add(def);
-							}
-							else
-							{
-								final List<String> childrenIDs=CMLib.expertises().getStageCodes(EXI.getKey());
-								for(final String experID : childrenIDs)
+								final Pair<String,Integer> EXI=monster.fetchExpertise(exi.nextElement());
+								if(EXI.getValue()==null)
 								{
-									final ExpertiseLibrary.ExpertiseDefinition def=CMLib.expertises().getDefinition(experID);
-									if((def != null) && (!trainableExpertises.contains(def)))
-										trainableExpertises.add(def);
+									final ExpertiseLibrary.ExpertiseDefinition def=CMLib.expertises().getDefinition(EXI.getKey());
+									if((def != null) && (!expertises.contains(def)))
+										expertises.add(def);
+								}
+								else
+								{
+									final List<String> childrenIDs=CMLib.expertises().getStageCodes(EXI.getKey());
+									for(final String experID : childrenIDs)
+									{
+										final ExpertiseLibrary.ExpertiseDefinition def=CMLib.expertises().getDefinition(experID);
+										if((def != null) && (!expertises.contains(def)))
+											expertises.add(def);
+									}
 								}
 							}
+							this.trainableExpertises = expertises;
 						}
 					}
-					for(final ExpertiseLibrary.ExpertiseDefinition def : trainableExpertises)
+					for(final ExpertiseLibrary.ExpertiseDefinition def : expertises)
 					{
 						if((def.name().equalsIgnoreCase(s))
 						&&(theExpertise==null))
@@ -497,7 +518,7 @@ public class MOBTeacher extends CombatAbilities
 					}
 					if(theExpertise==null)
 					{
-						for(final ExpertiseLibrary.ExpertiseDefinition def : trainableExpertises)
+						for(final ExpertiseLibrary.ExpertiseDefinition def : expertises)
 						{
 							if((CMLib.english().containsString(def.name(),s)
 							&&(theExpertise==null)))

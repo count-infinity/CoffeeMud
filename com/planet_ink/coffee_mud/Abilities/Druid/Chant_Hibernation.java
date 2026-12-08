@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -95,6 +95,13 @@ public class Chant_Hibernation extends Chant
 	protected boolean fullManaUninvoke=false;
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((DEEP=[CONFIRM(prompt=Deep hibernation/colh=Deep)])/"
+				+ "(FULLMANAREVOKE=[CONFIRM(prompt=Restore mana on end/colh=Full mana revoke)]))...";
+	}
+
+	@Override
 	public void setMiscText(final String newText)
 	{
 		super.setMiscText(newText);
@@ -144,6 +151,7 @@ public class Chant_Hibernation extends Chant
 		final MOB mob=(MOB)affected;
 
 		if((msg.amISource(mob))
+		&&(!CMath.bset(msg.sourceMajor(),CMMsg.MASK_ALWAYS)) // prevents endless loops
 		&&(!CMath.bset(msg.sourceMajor(),CMMsg.MASK_CHANNEL))
 		&&((CMath.bset(msg.sourceMajor(),CMMsg.MASK_MOVE))
 			||(CMath.bset(msg.sourceMajor(),CMMsg.MASK_HANDS))
@@ -188,9 +196,9 @@ public class Chant_Hibernation extends Chant
 		final MOB mob=(MOB)affected;
 
 		if(tickID!=Tickable.TICKID_MOB)
-			return true;
+			return super.tick(ticking, tickID);
 		if(!proficiencyCheck(null,0,false))
-			return true;
+			return super.tick(ticking, tickID);
 
 		if((!mob.isInCombat())
 		&&(CMLib.flags().isSleeping(mob)))

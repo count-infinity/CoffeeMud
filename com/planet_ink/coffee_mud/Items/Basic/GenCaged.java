@@ -17,10 +17,10 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -89,6 +89,9 @@ public class GenCaged extends GenItem implements CagedAnimal
 		basePhyStats().setLevel(M.basePhyStats().level());
 		basePhyStats().setWeight(M.basePhyStats().weight());
 		basePhyStats().setHeight(M.basePhyStats().height());
+		if(CMath.bset(M.basePhyStats().sensesMask(), PhyStats.CAN_NOT_MOVE)
+		&& CMath.bset(M.basePhyStats().sensesMask(), PhyStats.CAN_SEE_GOOD))
+			basePhyStats().setSensesMask(basePhyStats().sensesMask()|PhyStats.SENSE_ITEMNOTGET);
 		final StringBuffer itemstr=new StringBuffer("");
 		itemstr.append("<MOBITEM>");
 		itemstr.append(CMLib.xml().convertXMLtoTag("MICLASS",CMClass.classID(M)));
@@ -134,7 +137,7 @@ public class GenCaged extends GenItem implements CagedAnimal
 		MOB M=null;
 		if(cageText().length()==0)
 			return M;
-		final List<XMLLibrary.XMLTag> buf=CMLib.xml().parseAllXML(cageText());
+		final List<XMLTag> buf=CMLib.xml().parseAllXML(cageText());
 		if(buf==null)
 		{
 			Log.errOut("Caged","Error parsing 'MOBITEM'.");
@@ -149,7 +152,7 @@ public class GenCaged extends GenItem implements CagedAnimal
 		final String itemi=iblk.getValFromPieces("MICLASS");
 		final String startr=iblk.getValFromPieces("MISTART");
 		final Environmental newOne=CMClass.getMOB(itemi);
-		final List<XMLLibrary.XMLTag> idat=iblk.getContentsFromPieces("MIDATA");
+		final List<XMLTag> idat=iblk.getContentsFromPieces("MIDATA");
 		if((idat==null)||(newOne==null)||(!(newOne instanceof MOB)))
 		{
 			Log.errOut("Caged","Error parsing 'MOBITEM' data.");

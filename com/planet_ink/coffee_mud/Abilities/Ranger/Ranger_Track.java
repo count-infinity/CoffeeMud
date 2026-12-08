@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,7 +50,9 @@ public class Ranger_Track extends StdAbility
 		return localizedName;
 	}
 
-	protected String	displayText	= L("(Tracking)");
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Tracking)");
+
+	protected String displayText=DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public String displayText()
@@ -104,6 +106,17 @@ public class Ranger_Track extends StdAbility
 
 	protected List<Room>	theTrail		= null;
 	public int				nextDirection	= -2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Ranger_Track)
+		{
+			Ranger_Track A=(Ranger_Track)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)

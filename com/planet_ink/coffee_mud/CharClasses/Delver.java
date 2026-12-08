@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -161,6 +161,7 @@ public class Delver extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Skill_ShardUse",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Chant_StrikeBarren",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Chant_DeepDarkness",false);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Chant_InspectShard",0,false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),6,"Chant_Mold",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),6,"Chant_MagneticField",false);
@@ -228,6 +229,8 @@ public class Delver extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),25,"Chant_SummonRockGolem",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),25,"Chant_MetalMold",true);
 
+		CMLib.ableMapper().addCharAbilityMapping(ID(),29,"MasterMycology",false,CMParms.parseSemicolons("Mycology(75)",true));
+		
 		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Chant_ExplosiveDecompression",false);
 	}
 

@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -234,7 +234,7 @@ public class ClanData extends StdWebMacro
 			{
 				final boolean webify=parms.containsKey("WEBCOLOR");
 				final boolean decolor=parms.containsKey("NOCOLOR");
-				final MOB M=Authenticate.getAuthenticatedMob(httpReq);
+				final MOB M=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 				boolean authorized = false;
 				if(M!=null)
 				{
@@ -243,7 +243,8 @@ public class ClanData extends StdWebMacro
 					else
 					{
 						final Pair<Clan,Integer> roleP=M.getClanRole(C.clanID());
-						authorized = (roleP.first==C)?(C.getAuthority(roleP.second.intValue(), Clan.Function.LIST_MEMBERS)!=Clan.Authority.CAN_NOT_DO):false;
+						if(roleP != null)
+							authorized = (roleP.first==C)?(C.getAuthority(roleP.second.intValue(), Clan.Function.LIST_MEMBERS)!=Clan.Authority.CAN_NOT_DO):false;
 					}
 				}
 				if(parms.containsKey("MEMBERSONLINE"))
@@ -257,9 +258,7 @@ public class ClanData extends StdWebMacro
 					return Integer.toString(numPlayers);
 				}
 				if(parms.containsKey("AUTHORIZED")||parms.containsKey("AUTH"))
-				{
 					return Boolean.toString(authorized);
-				}
 				StringBuffer str=new StringBuffer("");
 				if(parms.containsKey("PREMISE"))
 				{
@@ -370,7 +369,7 @@ public class ClanData extends StdWebMacro
 						for(final Trophy t : Trophy.values())
 						{
 							if(CMath.bset(C.getTrophies(),t.flagNum()))
-								str.append(t.description+", ");
+								str.append(t.description()+", ");
 						}
 					}
 				}
@@ -383,7 +382,7 @@ public class ClanData extends StdWebMacro
 						for(final Trophy t : Trophy.values())
 						{
 							if(CMath.bset(C.getTrophies(),t.flagNum()))
-								str.append(t.codeString+", ");
+								str.append(t.codeString()+", ");
 						}
 					}
 				}

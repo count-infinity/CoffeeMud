@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -106,14 +106,14 @@ public class StdWormhole extends StdSpaceBody implements SpaceObject.SpaceGatewa
 		{
 			final SpaceObject ship=(SpaceObject)msg.tool();
 			final SpaceObject sobj = this;
-			final double[] shipDir=CMLib.space().getDirection(ship, sobj);
+			final Dir3D shipDir=CMLib.space().getDirection(ship, sobj);
 			final ShipDir dir = CMLib.space().getAbsoluteDirectionalFromDir(shipDir);
 			if (CMParms.contains(this.getPermittedDirections(), dir))
 			{
 				long distance = CMLib.space().getDistanceFrom(ship, sobj);
 				if(distance < ship.radius() + knownTarget().radius() + 2)
 					distance=ship.radius() + knownTarget().radius() + 2;
-				final long[] newCoords = CMLib.space().moveSpaceObject(knownTarget().coordinates(), ship.direction(), distance);
+				final Coord3D newCoords = CMLib.space().moveSpaceObject(knownTarget().coordinates(), ship.direction(), distance);
 				ship.setCoords(newCoords);
 			}
 		}

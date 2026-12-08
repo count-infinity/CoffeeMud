@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -138,6 +138,12 @@ public class ArtisanalFocus extends StdAbility
 	{
 		super.setMiscText(newMiscText);
 		disabled = newMiscText.trim().equalsIgnoreCase("disabled");
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([CHECK(name=DISABLED/prompt=Disabled/colh=Disabled)])";
 	}
 
 	@Override

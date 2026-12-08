@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,6 +54,24 @@ public class RandomItems extends ActiveTicker
 	protected boolean		favorMobs			= false;
 	protected List<Integer>	restrictedLocales	= null;
 	protected boolean		alreadyTriedLoad	= false;
+
+	@Override
+	public String parmsFormat()
+	{
+		final String keys = super.activeParmsFormat() + "/"
+				+ "(MINITEMS=[NUMBER(prompt=Min items/colh=MinItems)])/"
+				+ "(MAXITEMS=[NUMBER(prompt=Max items/colh=MaxItems)])";
+		return "("
+				+ "((" + keys + "/"
+				+ "([CHECK(name=MOBS/prompt=Favor mobs/colh=FavorMobs)])/"
+				+ "([CHOICES(choices=+ALL,-ALL/prompt=All locales/colh=All)])/"
+				+ "(+[LOCALE_DOMAIN_PREFIX(prompt=Allow locale/colh=Locale)])/"
+				+ "(-[LOCALE_DOMAIN_PREFIX(prompt=Restrict locale/colh=Locale)])"
+				+ ")...;([STRING(prompt=Item file or XML/colh=File)])...)"
+				+ "/"
+				+ "((" + keys + ")...)"
+				+ ")";
+	}
 
 	@Override
 	public String accountForYourself()
@@ -319,7 +337,7 @@ public class RandomItems extends ActiveTicker
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
 		super.tick(ticking,tickID);
-		if((!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((!CMProps.isState(CMProps.HostState.RUNNING))
 		||(!(ticking instanceof Environmental))
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.RANDOMITEMS)))
 			return true;

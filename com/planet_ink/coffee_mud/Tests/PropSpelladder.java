@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -61,18 +61,18 @@ public class PropSpelladder extends PropTest
 		resetTest();
 		final Ability SpellAdder = CMClass.getAbility("Prop_SpellAdder");
 		SpellAdder.setMiscText(semiSpellList() + "MASK=-RACE +Dwarf");
-		//mob.tell(L("Test:"+what+"-1: @x1", SpellAdder.accountForYourself()));
+		//mob.tell(("Test:@x2-1: @x1", SpellAdder.accountForYourself(),what));
 		R2.addNonUninvokableEffect(SpellAdder);
 		R2.recoverRoomStats();
 		CMLib.tracking().walk(mobs[0], Directions.UP, false, false);
 		if (!effectCheck(spells, mobs[0]))
 		{
-			return (L("Error#1"));
+			return (("Error#1"));
 		}
 		CMLib.tracking().walk(mobs[0], Directions.DOWN, false, false);
 		if (effectCheck(spells, mobs[0]))
 		{
-			return (L("Error#2"));
+			return (("Error#2"));
 		}
 		return null;
 	}

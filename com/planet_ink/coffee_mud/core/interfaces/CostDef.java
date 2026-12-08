@@ -1,9 +1,11 @@
 package com.planet_ink.coffee_mud.core.interfaces;
 
+import com.planet_ink.coffee_mud.core.CMParms;
+import com.planet_ink.coffee_mud.core.CMath;
 import com.planet_ink.coffee_mud.core.collections.Triad;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 /*
-Copyright 2006-2024 Bo Zimmerman
+Copyright 2022-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -63,37 +65,4 @@ public interface CostDef
 	 * @return the amount formula
 	 */
 	public String costDefinition();
-
-	/**
-	 * A final cost is an integer, and the type, and possibly
-	 * a currency.
-	 *
-	 * @author Bo Zimmerman
-	 *
-	 */
-	public static class Cost extends Triad<Double,CostType, String>
-	{
-		private static final long serialVersionUID = 1386265685565326643L;
-
-		/**
-		 * Construct a Cost object
-		 * @param amt the amount
-		 * @param type the cost type
-		 * @param currency the currency type
-		 */
-		public Cost(final double amt, final CostType type, final String currency)
-		{
-			super(Double.valueOf(amt), type, currency);
-		}
-
-		/**
-		 * Construct a Cost object
-		 * @param amt the amount
-		 * @param type the cost type
-		 */
-		public Cost(final double amt, final CostType type)
-		{
-			super(Double.valueOf(amt), type, "");
-		}
-	}
 }

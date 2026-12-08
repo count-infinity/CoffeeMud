@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -201,6 +201,8 @@ public interface Weapon extends Item
 	public final static int MASK_MOAMMOBITS = 0x007f0000;
 	/** One of the Weapon "armor" mask bits: zero-out more ammo */
 	public final static int MASK_MOAMMOZERO = 0xff00ffff;
+	/** One of the Weapon "armor" mask bits: is invalid mask */
+	public final static int MASK_NOMASK = 0x80000000;
 	/** One of the Weapon "armor" mask bits: more ammo left-shift */
 	public final static int MASK_MOAMMOSHFT = 16;
 

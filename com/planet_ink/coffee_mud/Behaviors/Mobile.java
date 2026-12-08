@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,24 @@ public class Mobile extends ActiveTicker implements MobileBehavior
 	public String ID()
 	{
 		return "Mobile";
+	}
+
+	protected String mobileParmsFormat()
+	{
+		return "(LEASH=[NUMBER(prompt=Leash rooms/colh=Leash)])/"
+			+ "([CHOICES(choices=WANDER,OPENDOORS/prompt=Movement flag/colh=Flag)])/"
+			+ "([CHOICES(choices=+ALL,-ALL/prompt=All locales/colh=All)])/"
+			+ "(+[LOCALE_DOMAIN_PREFIX(prompt=Allow locale/colh=Locale)])/"
+			+ "(-[LOCALE_DOMAIN_PREFIX(prompt=Restrict locale/colh=Locale)])";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+			+ super.activeParmsFormat() + "/"
+			+ mobileParmsFormat()
+			+ ")...)";
 	}
 
 	@Override
@@ -252,11 +270,12 @@ public class Mobile extends ActiveTicker implements MobileBehavior
 	{
 		int tries=30;
 		if((room == null)
-		||(!room.getMobility()))
+		||((room.basePhyStats().sensesMask()&PhyStats.SENSE_ROOMSYNC)>0))
 		{
 			firstRun=true;
 			return false;
 		}
+		int radius = 1;
 		while((--tries>0)&&(!CMLib.flags().canBreatheHere(mob, room))) // the fish exception
 		{
 			if((room instanceof GridLocale)&&(room.getGridParent()==null))
@@ -270,7 +289,7 @@ public class Mobile extends ActiveTicker implements MobileBehavior
 				final TrackingLibrary.TrackingFlags flags = CMLib.tracking().newFlags()
 															.plus(TrackingLibrary.TrackingFlag.AREAONLY)
 															.plus(TrackingLibrary.TrackingFlag.OPENONLY);
-				final List<Room> choices=CMLib.tracking().getRadiantRooms(room, flags, 5);
+				final List<Room> choices=CMLib.tracking().getRadiantRooms(room, flags, radius++);
 				final Room oldRoom=room;
 				for(int i=0;i<choices.size();i++)
 				{
@@ -345,8 +364,7 @@ public class Mobile extends ActiveTicker implements MobileBehavior
 				if(room==null)
 					return true;
 
-				if((room.getArea()!=null)
-				&&(room.getArea().getAreaState()!=Area.State.ACTIVE))
+				if(!CMLib.flags().isActivityAllowedHere(mob,room))
 					return true;
 
 				if((!CMLib.flags().canTrack(mob)) && (CMLib.dice().roll(1,100,0)>1))
@@ -356,6 +374,8 @@ public class Mobile extends ActiveTicker implements MobileBehavior
 				}
 				for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
 				{
+					if(!room.isRoomInDirCached(d)) // skip uncached rooms
+						continue;
 					final Room R=room.getRoomInDir(d);
 					if((R!=null)&&(!okRoomForMe(mob,room,R,false)))
 					{

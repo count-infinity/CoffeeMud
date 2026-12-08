@@ -23,7 +23,7 @@
 		}
 		function Refresh()
 		{
-			document.location.href='banners.cmvp?AUTH=@Authenticate?AUTH@';
+			document.location.href='banners.cmvp';
 		}
 	//-->
 	</script>
@@ -51,11 +51,10 @@
 	</TABLE>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="banners.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
 	<CENTER><FONT COLOR=RED><B>@BanListMgr?DELETE@ @BanListMgr?ADD@</B></FONT></CENTER>
 	<BR>
 	<TABLE WIDTH=100% BORDER=1>
-	<TR><TD WIDTH=100% COLSPAN=4 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud Banned List Management</H2></FONT></TD></TR>
+	<TR><TD WIDTH=100% COLSPAN=4 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Banned List Management</H2></FONT></TD></TR>
 	@BanListMgr?RESET@
 	@loop@
 	<TR>

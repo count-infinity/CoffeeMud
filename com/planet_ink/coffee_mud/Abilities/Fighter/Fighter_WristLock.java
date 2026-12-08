@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -142,7 +142,7 @@ public class Fighter_WristLock extends FighterGrappleSkill
 			if(msg.sourceMinor()==CMMsg.TYP_WIELD)
 			{
 				if(msg.sourceMessage()!=null)
-					msg.source().tell(L("You are in a(n) "+name().toLowerCase()+"!"));
+					msg.source().tell(L("You are in a(n) @x1!",name().toLowerCase()));
 				return false;
 			}
 			else
@@ -150,7 +150,7 @@ public class Fighter_WristLock extends FighterGrappleSkill
 			&&(msg.target()==msg.source().fetchWieldedItem()))
 			{
 				if(msg.sourceMessage()!=null)
-					msg.source().tell(L("You are in a(n) "+name().toLowerCase()+"!"));
+					msg.source().tell(L("You are in a(n) @x1!",name().toLowerCase()));
 				return false;
 			}
 			else
@@ -158,7 +158,7 @@ public class Fighter_WristLock extends FighterGrappleSkill
 			&&(msg.sourceMinor()==CMMsg.TYP_CAST_SPELL))
 			{
 				if(msg.sourceMessage()!=null)
-					msg.source().tell(L("You are in a(n) "+name().toLowerCase()+"!"));
+					msg.source().tell(L("You are in a(n) @x1!",name().toLowerCase()));
 				return false;
 			}
 			else
@@ -218,8 +218,8 @@ public class Fighter_WristLock extends FighterGrappleSkill
 		{
 			invoker=mob;
 			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSK_MALICIOUS_MOVE|CMMsg.TYP_JUSTICE|(auto?CMMsg.MASK_ALWAYS:0),
-					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a(n) "+name().toLowerCase()+"!"):
-						L("^F^<FIGHT^><S-NAME> put(s) <T-NAME> in a "+name().toLowerCase()+"!^</FIGHT^>^?"));
+					auto?L("<T-NAME> get(s) <T-HIMHERSELF> in a(n) @x1!",name().toLowerCase()):
+						L("^F^<FIGHT^><S-NAME> put(s) <T-NAME> in a @x1!^</FIGHT^>^?",name().toLowerCase()));
 			CMLib.color().fixSourceFightColor(msg);
 			if(mob.location().okMessage(mob,msg))
 			{
@@ -231,7 +231,7 @@ public class Fighter_WristLock extends FighterGrappleSkill
 			}
 		}
 		else
-			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to put <T-NAME> in a "+name()+", but fail(s)."));
+			return maliciousFizzle(mob,target,L("<S-NAME> attempt(s) to put <T-NAME> in a @x1, but fail(s).",name().toLowerCase()));
 
 		// return whether it worked
 		return success;

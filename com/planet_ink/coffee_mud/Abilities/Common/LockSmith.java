@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -159,16 +159,17 @@ public class LockSmith extends CraftingSkill
 							}
 							else
 							{
+								final Exit exit = (Exit)workingOn;
 								final Exit exit2=mob.location().getPairedExit(dir);
 								final Room room2=mob.location().getRoomInDir(dir);
-								((Exit)workingOn).basePhyStats().setLevel(xlevel(mob));
-								((Exit)workingOn).recoverPhyStats();
-								((Exit)workingOn).setDoorsNLocks(true,false,true,!delock,!delock,!delock);
+								exit.basePhyStats().setLevel(xlevel(mob));
+								exit.recoverPhyStats();
+								exit.setDoorsNLocks(true,false,true,!delock,!delock,!delock);
 								if(buildingI instanceof DoorKey)
 								{
 									if(((DoorKey)buildingI).getKey().length()==0)
 										((DoorKey)buildingI).setKey(keyCode);
-									((Exit)workingOn).setKeyName(((DoorKey)buildingI).getKey());
+									exit.setKeyName(((DoorKey)buildingI).getKey());
 								}
 								if(CMLib.map().getRoom(mob.location().roomID())==mob.location()) // ensures not an instance or ship
 									CMLib.database().DBUpdateExits(mob.location());
@@ -228,7 +229,7 @@ public class LockSmith extends CraftingSkill
 		if((commands.size()==0)
 		||(CMParms.combine(commands,0).equalsIgnoreCase("list")))
 		{
-			commonTelL(mob,"Locksmith what or where? Enter the name of a container or door direction. Put the word \"boltlock\" in front of the door direction to make a one-way lock.  Put the word \"delock\" in front of the door direction to remove the locks.");
+			commonFaiL(mob,commands,"Locksmith what or where? Enter the name of a container or door direction. Put the word \"boltlock\" in front of the door direction to make a one-way lock.  Put the word \"delock\" in front of the door direction to remove the locks.");
 			return false;
 		}
 		keyCode=""+Math.random();
@@ -274,19 +275,29 @@ public class LockSmith extends CraftingSkill
 
 		if((workingOn==null)||(!CMLib.flags().canBeSeenBy(workingOn,mob)))
 		{
-			commonTelL(mob,"You don't see a '@x1' here.",recipeName);
+			commonFaiL(mob,commands,"You don't see a '@x1' here.",recipeName);
 			return false;
 		}
 		if(workingOn instanceof Exit)
 		{
+			final Room targetR = mob.location().getRoomInDir(dir);
+			final Area targetA = (targetR == null) ? null : targetR.getArea();
+			final Area workA=mob.location().getArea();
+			if((workA != null)
+			&&(targetA != null)
+			&&(CMath.bset(workA.flags(), Area.FLAG_PLAYER_INSTANCE)!=CMath.bset(targetA.flags(), Area.FLAG_PLAYER_INSTANCE)))
+			{
+				commonFaiL(mob,commands,"That door isn't yours to modify.");
+				return false;
+			}
 			if(!((Exit)workingOn).hasADoor())
 			{
-				commonTelL(mob,"There is no door in that direction.");
+				commonFaiL(mob,commands,"There is no door in that direction.");
 				return false;
 			}
 			if(!workingOn.isGeneric())
 			{
-				commonTelL(mob,"That door isn't built right -- it can't be modified.");
+				commonFaiL(mob,commands,"That door isn't built right -- it can't be modified.");
 				return false;
 			}
 			if(!ldelock)
@@ -302,7 +313,7 @@ public class LockSmith extends CraftingSkill
 			&&((otherRoom==null)
 				||(!CMLib.law().doesOwnThisProperty(mob,otherRoom))))
 			{
-				commonTelL(mob,"You'll need the permission of the owner to do that.");
+				commonFaiL(mob,commands,"You'll need the permission of the owner to do that.");
 				return false;
 			}
 		}
@@ -311,12 +322,12 @@ public class LockSmith extends CraftingSkill
 		{
 			if(!((Container)workingOn).hasADoor())
 			{
-				commonTelL(mob,"That doesn't have a lid.");
+				commonFaiL(mob,commands,"That doesn't have a lid.");
 				return false;
 			}
 			if(!workingOn.isGeneric())
 			{
-				commonTelL(mob,"That just isn't built right -- it can't be modified.");
+				commonFaiL(mob,commands,"That just isn't built right -- it can't be modified.");
 				return false;
 			}
 			if(!ldelock)
@@ -330,13 +341,13 @@ public class LockSmith extends CraftingSkill
 			&&(!CMLib.flags().isGettable((Container)workingOn))
 			&&(!CMLib.law().doesHavePriviledgesHere(mob,mob.location())))
 			{
-				commonTelL(mob,"You'll need the permission of the owner of this place to do that.");
+				commonFaiL(mob,commands,"You'll need the permission of the owner of this place to do that.");
 				return false;
 			}
 		}
 		else
 		{
-			commonTelL(mob,"You can't put a lock on that.");
+			commonFaiL(mob,commands,"You can't put a lock on that.");
 			return false;
 		}
 
@@ -372,7 +383,7 @@ public class LockSmith extends CraftingSkill
 		buildingI=getBuilding(workingOn);
 		if(buildingI==null)
 		{
-			commonTelL(mob,"There's no such thing as a GenKey!!!");
+			commonFaiL(mob,commands,"There's no such thing as a GenKey!!!");
 			return false;
 		}
 		if((makeResource>=0)&&(buildingI!=null))

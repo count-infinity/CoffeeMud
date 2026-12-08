@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -62,6 +62,33 @@ public class Areas extends StdCommand
 		for(int i=1;i<commands.size();i++)
 		{
 			final String s=commands.get(i);
+			if((s.toUpperCase().equals("ORDER")||s.toUpperCase().equals("SORT"))
+			&&((i<commands.size()-2)
+			&&(commands.get(i+1).toUpperCase().equals("BY"))))
+			{
+				commands.set(i,"SORT="+CMParms.combine(commands,i+2));
+				while (commands.size() > i + 1)
+					commands.remove(i + 1);
+				break;
+			}
+			if((s.toUpperCase().equals("SORT"))
+			&&(i<commands.size()-1))
+			{
+				if((i<commands.size()-2)
+				&& (commands.get(i + 1).toUpperCase().equals("=")))
+					commands.remove(i+1);
+				if(commands.get(i+1).startsWith("="))
+					commands.set(i,"SORT"+CMParms.combine(commands,i+1));
+				else
+					commands.set(i,"SORT="+CMParms.combine(commands,i+1));
+				while (commands.size() > i + 1)
+					commands.remove(i + 1);
+				break;
+			}
+		}
+		for(int i=1;i<commands.size();i++)
+		{
+			String s=commands.get(i);
 			if(s.toUpperCase().startsWith("SORT=NA"))
 			{
 				append = " (sorted by name)";
@@ -148,14 +175,16 @@ public class Areas extends StdCommand
 			if(s.toUpperCase().startsWith("SORT="))
 			{
 				Area.Stats statVal=null;
+				s=s.substring(5).trim();
+				final String us = (s.startsWith("$")?s.substring(1):s).toUpperCase();
 				for(int x=0;x<Area.Stats.values().length;x++)
 				{
-					if(s.toUpperCase().endsWith("="+Area.Stats.values()[x].name()))
+					if(us.equals(Area.Stats.values()[x].name()))
 						statVal=Area.Stats.values()[x];
 				}
 				if(statVal==null)
 				{
-					mob.tell(L("There was an error in your SORT= qualifier: '@x1' is unknown.",s.substring(5)));
+					mob.tell(L("There was an error in your SORT= qualifier: '@x1' is unknown.",s));
 					return false;
 				}
 				final Area.Stats sortStat=statVal;

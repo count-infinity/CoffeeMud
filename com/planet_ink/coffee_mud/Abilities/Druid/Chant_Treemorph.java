@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -68,6 +68,13 @@ public class Chant_Treemorph extends Chant
 	{
 		return Ability.QUALITY_MALICIOUS;
 	}
+
+	@Override
+	public long flags()
+	{
+		return super.flags() | Ability.FLAG_POLYMORPHING;
+	}
+
 	Item tree=null;
 	Race treeForm=null;
 
@@ -233,6 +240,10 @@ public class Chant_Treemorph extends Chant
 		if(target==null)
 			return false;
 
+		Room R=CMLib.map().roomLocation(target);
+		if(R==null)
+			R=mob.location();
+
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
@@ -244,11 +255,14 @@ public class Chant_Treemorph extends Chant
 		if(success)
 		{
 			invoker=mob;
-			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),auto?"":L("^S<S-NAME> chant(s) at <T-NAMESELF>.^?"));
-			if(mob.location().okMessage(mob,msg))
+			final int malicious=(!target.getGroupMembers(new HashSet<MOB>()).contains(mob))?CMMsg.MASK_MALICIOUS:0;
+			final CMMsg msg=CMClass.getMsg(mob,target,this,malicious|verbalCastCode(mob,target,auto),auto?"":L("^S<S-NAME> chant(s) at <T-NAMESELF>.^?"));
+			final CMMsg msg2=CMClass.getMsg(mob,target,this,malicious|CMMsg.MSK_CAST_VERBAL|CMMsg.TYP_POLYMORPH|(auto?CMMsg.MASK_ALWAYS:0),null);
+			if((R.okMessage(mob,msg))&&((R.okMessage(mob,msg2))))
 			{
-				mob.location().send(mob,msg);
-				if(msg.value()<=0)
+				R.send(mob,msg);
+				R.send(mob,msg2);
+				if((msg.value()<=0)&&(msg2.value()<=0))
 				{
 					int a=0;
 					while(a<target.numEffects()) // personal effects
@@ -269,7 +283,7 @@ public class Chant_Treemorph extends Chant
 					tree.setMaterial(RawMaterial.RESOURCE_OAK);
 					tree.basePhyStats().setWeight(5000);
 					mob.location().show(target,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> turn(s) into a tree!!"));
-					success=maliciousAffect(mob,target,asLevel,(mob.phyStats().level()+(2*getXLEVELLevel(mob)))*25,-1)!=null;
+					success=maliciousAffect(mob,target,asLevel,5+mob.phyStats().level()+levelDiff+(10*getXLEVELLevel(mob)),-1)!=null;
 					final Ability A=target.fetchEffect(ID());
 					if(success&&(A!=null))
 					{

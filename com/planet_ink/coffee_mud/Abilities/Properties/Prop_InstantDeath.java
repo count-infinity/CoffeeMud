@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,6 +85,15 @@ public class Prop_InstantDeath extends Property
 
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "((MASK=(\")[ZAPPERMASK(prompt=Zapper mask/colh=Mask)...](\"))/"
+			+ "(MSG=(\")[STRING(prompt=Death message/colh=Message)...](\"))/"
+			+ "(DAMAGE=[NUMBER(prompt=Flat damage amount/colh=Amount)])/"
+			+ "(DMGPCT=[FREQUENCY(prompt=Damage percent of target/colh=Percent)]))...";
+	}
+	
 	@Override
 	public String accountForYourself()
 	{

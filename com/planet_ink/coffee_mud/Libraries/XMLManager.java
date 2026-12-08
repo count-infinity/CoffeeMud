@@ -22,11 +22,11 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -62,6 +62,8 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	protected StringBuffer	buf;
 	protected List<XMLTag>contents;
 	protected Set<String>	illegalTags;
+	protected int			outerPiecesCompleted = 0;
+	protected int			totalPiecesCompleted = 0;
 
 	public XMLManager()
 	{
@@ -71,9 +73,16 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	private XMLManager(final StringBuffer buf, final int startDex)
 	{
 		bufDex=startDex;
+		this.buf=buf;
+		reset();
+		bufDex=startDex;
+	}
+	
+	protected void reset()
+	{
+		bufDex=0;
 		piece=null;
 		state=State.START;
-		this.buf=buf;
 		beginDex = new int[State.values().length];
 		endDex = new int[State.values().length];
 		contents=new XVector<XMLTag>();
@@ -82,7 +91,6 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 			beginDex[i]=-1;
 			endDex[i]=-1;
 		}
-
 		try
 		{
 			illegalTags=CMLib.coffeeFilter().getPronounSuffixes();
@@ -144,10 +152,10 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 		}
 
 		/* (non-Javadoc)
-		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag)
+		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag)
 		 */
 		/* (non-Javadoc)
-		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag)
+		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag)
 		 */
 		@Override
 		public void addContent(final XMLTag x)
@@ -430,33 +438,27 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	{
 		if(s==null)
 			return "";
-		int x=s.indexOf('<');
-		if(x>=0)
+		if((s.indexOf('<')<0)
+		&&(s.indexOf('>')<0))
+			return s;
+		final StringBuilder str=new StringBuilder(s.length());
+		for(int i=0;i<s.length();i++)
 		{
-			final StringBuilder str=new StringBuilder("");
-			for(int i=0;i<s.length();i++)
+			final char c = s.charAt(i);
+			switch(c)
 			{
-				if(s.charAt(i)=='<')
-					str.append("&lt;");
-				else
-					str.append(s.charAt(i));
+			case '<':
+				str.append("&lt;");
+				break;
+			case '>':
+				str.append("&gt;");
+				break;
+			default:
+				str.append(c);
+				break;
 			}
-			s=str.toString();
 		}
-		x=s.indexOf('>');
-		if(x>=0)
-		{
-			final StringBuilder str=new StringBuilder("");
-			for(int i=0;i<s.length();i++)
-			{
-				if(s.charAt(i)=='>')
-					str.append("&gt;");
-				else
-					str.append(s.charAt(i));
-			}
-			s=str.toString();
-		}
-		return s;
+		return str.toString();
 	}
 
 	@Override
@@ -464,46 +466,31 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	{
 		if(s==null)
 			return "";
-		int x=s.indexOf('<');
-		if(x>=0)
+		if((s.indexOf('<')<0)
+		&&(s.indexOf('>')<0)
+		&&(s.indexOf('\"')<0))
+			return s;
+		final StringBuilder str=new StringBuilder(s.length());
+		for(int i=0;i<s.length();i++)
 		{
-			final StringBuilder str=new StringBuilder("");
-			for(int i=0;i<s.length();i++)
+			final char c = s.charAt(i);
+			switch(c)
 			{
-				if(s.charAt(i)=='<')
-					str.append("&lt;");
-				else
-					str.append(s.charAt(i));
+			case '<':
+				str.append("&lt;");
+				break;
+			case '>':
+				str.append("&gt;");
+				break;
+			case '\"':
+				str.append("&quot;");
+				break;
+			default:
+				str.append(c);
+				break;
 			}
-			s=str.toString();
 		}
-		x=s.indexOf('>');
-		if(x>=0)
-		{
-			final StringBuilder str=new StringBuilder("");
-			for(int i=0;i<s.length();i++)
-			{
-				if(s.charAt(i)=='>')
-					str.append("&gt;");
-				else
-					str.append(s.charAt(i));
-			}
-			s=str.toString();
-		}
-		x=s.indexOf('\"');
-		if(x>=0)
-		{
-			final StringBuilder str=new StringBuilder("");
-			for(int i=0;i<s.length();i++)
-			{
-				if(s.charAt(i)=='\"')
-					str.append("&quot;");
-				else
-					str.append(s.charAt(i));
-			}
-			s=str.toString();
-		}
-		return s;
+		return str.toString();
 	}
 
 	@Override
@@ -561,7 +548,7 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 						break;
 					case 'a':
 					case 'A':
-						if(s.substring(loop+1,loop+6).equalsIgnoreCase("amp;"))
+						if(s.substring(loop+1,loop+5).equalsIgnoreCase("amp;"))
 						{
 							buf.append('&');
 							loop+=4;
@@ -704,6 +691,25 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 		if((Data==null)||(Data.length()==0))
 			return "<"+TName+" />";
 		return "<"+TName+">"+Data+"</"+TName+">";
+	}
+
+	/**
+	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
+	 * Also add an attribute and v alue
+	 *
+  	 * Usage: Data+=XMLoTag("MODELOBJECTONE",VA.ModelObjectOne);
+	 * @param TName Tag name to use
+	 * @param Data the data to embed
+	 * @param attrib the attrib to add
+	 * @param attribValue the attrib value
+	 * @return String Information corresponding to the tname
+	 */
+	@Override
+	public String createXMLAttribValue(final String TName, final String Data, final String attrib, final String attribValue)
+	{
+		if((Data==null)||(Data.length()==0))
+			return "<"+TName+" "+attrib+"\""+attribValue+"\"/>";
+		return "<"+TName+" "+attrib+"\""+attribValue+"\">"+Data+"</"+TName+">";
 	}
 
 	/**
@@ -1102,6 +1108,9 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 			closePiece=closePiece.parent();
 		if(closePiece!=null)
 		{
+			totalPiecesCompleted++;
+			if(closePiece.parent()==null)
+				outerPiecesCompleted++;
 			if(closePiece.innerStartIndex()>=0)
 				closePiece.value = buf.substring(closePiece.innerStartIndex(),beginDex[State.BEFORETAG.ordinal()]-1);
 			piece=closePiece;
@@ -1166,6 +1175,12 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 			abandonTagState(State.BEFORETAG);
 			return;
 		case '>':
+			if(piece != null)
+			{
+				totalPiecesCompleted++;
+				if(piece.parent()==null)
+					outerPiecesCompleted++;
+			}
 			doneWithPiece(bufDex);
 			changeTagState(State.START);
 			return;
@@ -1522,8 +1537,6 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 				break;
 			}
 		}
-		while((piece!=null)&&(piece.parent()!=null))
-			piece=piece.parent();
 		return piece;
 	}
 
@@ -1538,26 +1551,58 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	{
 		final XMLManager manager=new XMLManager(buf, 0);
 		manager.parseXML();
+		while((manager.piece!=null)&&(manager.piece.parent()!=null))
+			manager.piece=manager.piece.parent();
 		return manager.contents;
+	}
+
+	@Override
+	public Runnable getXMLParser(final StringBuffer buf, final List<XMLTag> tags)
+	{
+		final XMLManager manager=new XMLManager(buf, 0);
+		return new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				tags.clear();
+				manager.parseXML();
+				if(manager.outerPiecesCompleted>0)
+				{
+					XMLTag lastTag = null;
+					while(manager.outerPiecesCompleted>0 && manager.contents.size()>=manager.outerPiecesCompleted)
+					{
+						lastTag = manager.contents.remove(0);
+						tags.add(lastTag);
+						manager.outerPiecesCompleted--;
+					}
+					if(lastTag != null)
+					{
+						manager.buf.delete(0, lastTag.outerEndIndex()+1);
+						manager.reset();
+					}
+				}
+			}
+		};
 	}
 
 	@Override
 	public String returnXMLValue(final String Blob)
 	{
-		int start=0;
-
+		if(Blob==null)
+			return "";
 		try
 		{
-			while((start<Blob.length())&&(Blob.charAt(start)!='>'))
-				start++;
-			if((start>=Blob.length())||(Blob.charAt(start-1)!='>')||(Blob.charAt(start-1)=='/'))
+			final List<XMLTag> tags = parseAllXML(Blob);
+			if(tags.isEmpty())
 				return "";
+			final String val = tags.get(0).value();
+			return (val == null) ? "" : val.trim();
 		}
 		catch (final Throwable t)
 		{
 			return "";
 		}
-		return Blob.substring(start+1).trim();
 	}
 
 	@Override
@@ -1611,7 +1656,7 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	@Override
 	public List<String> parseXMLList(final String numberedList)
 	{
-		final List<XMLLibrary.XMLTag> xml=parseAllXML(numberedList);
+		final List<XMLTag> xml=parseAllXML(numberedList);
 		final Vector<String> V=new Vector<String>();
 		for(int v=0;v<xml.size();v++)
 			V.addElement(this.restoreAngleBrackets(xml.get(v).value()));
@@ -1624,7 +1669,8 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	 * @param val the value
 	 * @return the xml value
 	 */
-	protected String fromPOJOFieldtoXML(final Class<?> type, final Object val)
+	@Override
+	public String fromPOJOFieldtoXML(final Class<?> type, final Object val)
 	{
 		final StringBuilder str=new StringBuilder("");
 		if(type.isArray())
@@ -1662,25 +1708,26 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 	public String fromPOJOtoXML(final Object o)
 	{
 		final StringBuilder str=new StringBuilder("");
+		if((o==null)||(o.getClass()==null))
+			return "";
 		final Field[] fields = o.getClass().getDeclaredFields();
+		if(fields==null)
+			return "";
 		for(final Field field : fields)
 		{
 			try
 			{
-				field.setAccessible(true);
-				if(field.isAccessible())
+				try {  field.setAccessible(true);}catch(final Exception e) {}
+				str.append("<").append(field.getName());
+				final Object obj = field.get(o);
+				if(obj == null)
+					str.append(" ISNULL=TRUE />");
+				else
 				{
-					str.append("<").append(field.getName());
-					final Object obj = field.get(o);
-					if(obj == null)
-						str.append(" ISNULL=TRUE />");
-					else
-					{
-						str.append(">");
-						str.append(fromPOJOFieldtoXML(field.getType(),field.get(o)));
-					}
-					str.append("</").append(field.getName()).append(">");
+					str.append(">");
+					str.append(fromPOJOFieldtoXML(field.getType(),field.get(o)));
 				}
+				str.append("</").append(field.getName()).append(">");
 			}
 			catch (final IllegalArgumentException e)
 			{
@@ -1734,9 +1781,9 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 		{
 			try
 			{
-				field.setAccessible(true);
+				try {  field.setAccessible(true);}catch(final Exception e) {}
 				final XMLTag valTag = getPieceFromPieces(xmlObj, field.getName());
-				if(field.isAccessible() && (valTag!=null))
+				if(valTag!=null)
 				{
 					if(valTag.parms().containsKey("ISNULL")
 					&&(valTag.parms().get("ISNULL").equalsIgnoreCase("TRUE")))
@@ -1773,6 +1820,9 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 							else
 							if(cType == Boolean.class)
 								Array.set(tgt, i, Boolean.valueOf(vTag.value()));
+							else
+							if(cType == String.class)
+								Array.set(tgt, i, restoreAngleBrackets(vTag.value()));
 							else
 							if(cType.isPrimitive())
 							{
@@ -1878,7 +1928,7 @@ public class XMLManager extends StdLibrary implements XMLLibrary
 			}
 			catch (final IllegalAccessException e)
 			{
-				throw new IllegalArgumentException(e.getMessage(),e);
+				// just continue
 			}
 			catch (final InstantiationException e)
 			{

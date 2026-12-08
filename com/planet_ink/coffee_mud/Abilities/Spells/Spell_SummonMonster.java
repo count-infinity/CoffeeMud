@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -101,14 +101,47 @@ public class Spell_SummonMonster extends Spell
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
 		super.executeMsg(myHost,msg);
-		if((affected instanceof MOB)
-		&&(msg.amISource((MOB)affected)||msg.amISource(((MOB)affected).amFollowing())||(msg.source()==invoker()))
-		&&(msg.sourceMinor()==CMMsg.TYP_QUIT))
+		if(affected instanceof MOB)
 		{
-			unInvoke();
-			if(msg.source().playerStats()!=null)
-				msg.source().playerStats().setLastUpdated(0);
+			if((msg.amISource((MOB)affected)||msg.amISource(((MOB)affected).amFollowing())||(msg.source()==invoker()))
+			&&(msg.sourceMinor()==CMMsg.TYP_QUIT))
+			{
+				unInvoke();
+				if(msg.source().playerStats()!=null)
+					msg.source().playerStats().setLastUpdated(0);
+			}
+			else
+			if((msg.targetMinor()==CMMsg.TYP_BODYDROP)
+			&&(msg.amISource((MOB)affected))
+			&&(msg.target() instanceof Item))
+			{
+				msg.target().destroy();
+			}
 		}
+	}
+
+	@Override
+	public boolean tick(final Tickable ticking, final int tickID)
+	{
+		if((affected instanceof MOB)
+		&&((((MOB)affected).amFollowing()!=invoker())||(invoker()==null)))
+		{
+			final MOB M = (MOB)affected;
+			if((M!=null)
+			&&(!M.isPlayer())
+			&&(M.fetchEffect("WanderHomeLater")==null))
+			{
+				final Ability A = CMClass.getAbility("WanderHomeLater");
+				if(A != null)
+				{
+					A.setMiscText("IGNOREPCS=true RESPECTFOLLOW=true ONCE=true MINTICKS=4 MAXTICKS=10 DESTROY=true");
+					M.addEffect(A);
+					A.setSavable(false);
+					A.makeLongLasting();
+				}
+			}
+		}
+		return super.tick(ticking, tickID);
 	}
 
 	@Override
@@ -116,6 +149,18 @@ public class Spell_SummonMonster extends Spell
 	{
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
+
+		for(int i=0;i<mob.numFollowers();i++)
+		{
+			final MOB M = mob.fetchFollower(i);
+			if(M!=null)
+			{
+				final Spell_SummonMonster sA = (Spell_SummonMonster)M.fetchEffect(ID());
+				if((sA != null)
+				&&(sA.invoker()==mob))
+					sA.unInvoke();
+			}
+		}
 
 		final boolean success=proficiencyCheck(mob,0,auto);
 
@@ -235,6 +280,7 @@ public class Spell_SummonMonster extends Spell
 		newMOB.basePhyStats().setRejuv(PhyStats.NO_REJUV);
 		newMOB.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		newMOB.setMiscText(newMOB.text());
 		newMOB.recoverCharStats();
 		newMOB.recoverPhyStats();

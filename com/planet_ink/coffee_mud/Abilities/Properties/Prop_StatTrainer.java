@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -106,6 +106,16 @@ public class Prop_StatTrainer extends Property
 					affectableStats.setStat(i,stats[i]);
 			}
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"([CHAR_STAT_CODE(prompt=Stat Name/colh=stat)]=[NUMBER(prompt=Value/colh=Val)])/"
+				+"([CHECK(name=NOTEACH/prompt=NoTeach/colh=NoTeach)])/"
+				+"(BASEVALUE=[NUMBER(prompt=Base Value/colh=Base)])"
+				+")...)";
 	}
 
 	@Override

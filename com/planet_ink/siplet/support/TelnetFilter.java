@@ -11,7 +11,7 @@ import com.planet_ink.siplet.support.MiniJSON.JSONObject;
 import com.planet_ink.siplet.support.MiniJSON.MJSONException;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -1012,7 +1012,7 @@ public class TelnetFilter
 				case '!':
 					if ((i < buf.length() - 3) && (buf.charAt(i + 1) == '!'))
 					{
-						if (MSPsupport())
+						if (MSPsupport()||MXPsupport())
 						{
 							final int endl = mspModule.process(buf, i, codeBase, neverSupportMSP == MSPStatus.External);
 							if (endl == -1)

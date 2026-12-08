@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -101,9 +101,9 @@ public class GenLantern extends GenLightSource implements LiquidHolder
 					if((msg.tool()!=msg.target())
 					&&(msg.tool() instanceof Drink))
 					{
-						if(((Drink)msg.tool()).liquidType()!=liquidType())
+						if(!((Drink)msg.tool()).liquidTypeName().equals(liquidTypeName()))
 						{
-							mob.tell(L("You can only fill @x1 with @x1!",name(),RawMaterial.CODES.NAME(liquidType()).toLowerCase()));
+							mob.tell(L("You can only fill @x1 with @x1!",name(),liquidTypeName()));
 							return false;
 						}
 						final Drink thePuddle=(Drink)msg.tool();
@@ -174,6 +174,16 @@ public class GenLantern extends GenLightSource implements LiquidHolder
 	{
 		return amountOfLiquidRemaining;
 	}
+
+	@Override
+	public String liquidTypeName()
+	{
+		return RawMaterial.CODES.NAME(liquidType()).toLowerCase();
+	}
+
+	@Override
+	public void setLiquidTypeName(final String name)
+	{}
 
 	@Override
 	public int liquidType()

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -71,4 +71,14 @@ public interface ExtendableAbility extends Ability
 	 * @return this
 	 */
 	public ExtendableAbility setTickable(Tickable code);
+	
+	/**
+	 * Registers a callback to be executed whenever this ability is invoked.
+	 * Callbacks execute in registration order, before the normal invocation
+	 * takes place.  If a callback throws, invoke().
+	 *
+	 * @param C the callback to run on invocation, receiving the same five
+	 *          arguments as invoke(), or null for no-op
+	 */
+	public void addInvoke(final CMCallback<Quint<MOB, List<String>, Physical, Boolean, Integer>> C);
 }

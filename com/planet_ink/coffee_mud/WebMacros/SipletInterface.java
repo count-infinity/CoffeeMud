@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -45,7 +45,7 @@ import com.planet_ink.coffee_mud.core.exceptions.HTTPServerException;
 import com.planet_ink.siplet.applet.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -186,7 +186,7 @@ public class SipletInterface extends StdWebMacro
 				{
 					for(final MudHost h : CMLib.hosts())
 					{
-						if(h.getPort()==port)
+						if((h.getPort()==port)||(h.getPublicPort()==port))
 						{
 							try
 							{
@@ -336,7 +336,7 @@ public class SipletInterface extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp) throws HTTPServerException
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return "false;";
 		if(!initialized)
 		{
@@ -357,7 +357,7 @@ public class SipletInterface extends StdWebMacro
 				cript.reset();
 				cript.update(tokenStr.getBytes("utf8"));
 				final String token = B64Encoder.B64encodeBytes(cript.digest());
-				httpResp.setStatusCode(101);
+				httpResp.setStatusCode(HTTPStatus.S101_SWITCHING_PROTOCOLS);
 				exception.getErrorHeaders().put(HTTPHeader.Common.CONNECTION, HTTPHeader.Common.UPGRADE.toString());
 				exception.getErrorHeaders().put(HTTPHeader.Common.UPGRADE, httpReq.getHeader("upgrade"));
 				exception.getErrorHeaders().put(HTTPHeader.Common.SEC_WEBSOCKET_ACCEPT, token);

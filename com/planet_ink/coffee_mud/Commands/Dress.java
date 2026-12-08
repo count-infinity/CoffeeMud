@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,7 +67,11 @@ public class Dress extends StdCommand
 		final MOB target=getVisibleRoomTarget(mob,whom);
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			CMLib.commands().postCommandFail(mob,origCmds,L("I don't see @x1 here.",whom));
+			final Item I = getVisibleRoomITarget(mob,CMParms.combine(commands,0));
+			if(I != null)
+				CMLib.commands().postCommandFail(mob,origCmds,L("You don't know how to dress '@x1'.",I.name(mob)));
+			else
+				CMLib.commands().postCommandFail(mob,origCmds,L("I don't see @x1 here.",whom));
 			return false;
 		}
 		final List<Item> items = new ArrayList<Item>();
@@ -82,7 +86,13 @@ public class Dress extends StdCommand
 			CMLib.commands().postCommandFail(mob,origCmds,L("I don't see @x1 here.",what));
 			return false;
 		}
-		if((!target.willFollowOrdersOf(mob))&&(!CMLib.flags().isBoundOrHeld(target)))
+		final boolean willAllow = target.willFollowOrdersOf(mob)
+				|| CMLib.flags().isBoundOrHeld(target)
+				|| ((target instanceof MOB)
+						&& (target instanceof Rideable)
+						&&(!target.isPlayer())
+						&& CMLib.flags().isAnimalIntelligence(target));
+		if(!willAllow)
 			CMLib.commands().postCommandFail(mob,origCmds,L("@x1 won't let you.",target.name(mob)));
 		else
 		if(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.ORDER)

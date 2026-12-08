@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -107,6 +107,24 @@ public class Prop_WearEnabler extends Prop_HaveEnabler
 	{
 		super.setMiscText(newText);
 		layered=CMParms.parseSemicolons(newText.toUpperCase(),true).indexOf("LAYERED")>=0;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"[CHECK(name=NOUNINVOKE/prompt=No-Uninvoke/colh=NoUnv)]/"
+				+"[CHECK(name=ONCLOSED/prompt=On Closed/colh=OnClose)]/"
+				+"[CHECK(name=LAYERED/prompt=Layered/colh=Layered)]/"
+				+"(LEVEL=[NUMBER(prompt=Level/colh=Lvl)])/"
+				+"(MAXTICKS=[NUMBER(prompt=MaxTicks/colh=MxTk)])/"
+				+"(TICKS=[NUMBER(prompt=Ticks/colh=Ticks)])/"
+				+"([NUMBER(prompt=Chance%/colh=Chance%)]% )"
+				+"([ABILITY_ID(prompt=Ability/colh=Able)]"
+				+"(\\([STRING(prompt=Parameters/colh=Parms)..\\)]\\)   ))"
+				+")..;)(;)"
+				+"(MASK=[ZAPPERMASK(prompt=Player Mask/colh=Mask).. ])"
+				;
 	}
 
 	@Override

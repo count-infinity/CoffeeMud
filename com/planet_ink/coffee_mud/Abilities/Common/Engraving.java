@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -118,7 +118,7 @@ public class Engraving extends CommonSkill
 		if((target!=null)&&(CMLib.flags().canBeSeenBy(target,mob)))
 		{
 			/*
-			final Set<MOB> followers=mob.getGroupMembers(new TreeSet<MOB>());
+			final Set<MOB> followers=mob.getGroupMembers(new XTreeSet<MOB>());
 			boolean ok=false;
 			for(final MOB M : followers)
 			{
@@ -127,15 +127,15 @@ public class Engraving extends CommonSkill
 			}
 			if(!ok)
 			*/
-			if(target.rawSecretIdentity().indexOf(ItemCraftor.CRAFTING_BRAND_STR_PREFIX)<0)
+			if(CMLib.ableParms().getCraftingBrand(target).length()==0)
 			{
-				commonTelL(mob,"You aren't allowed to work on '@x1'.  It must be a crafted item. ",target.name(mob));
+				commonFaiL(mob,commands,"You aren't allowed to work on '@x1'.  It must be a crafted item. ",target.name(mob));
 				return false;
 			}
 		}
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",(commands.get(0)));
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",(commands.get(0)));
 			return false;
 		}
 		commands.remove(commands.get(0));
@@ -143,7 +143,7 @@ public class Engraving extends CommonSkill
 		final Ability write=mob.fetchAbility("Skill_Write");
 		if(write==null)
 		{
-			commonTelL(mob,"You must know how to write to engrave.");
+			commonFaiL(mob,commands,"You must know how to write to engrave.");
 			return false;
 		}
 
@@ -156,7 +156,7 @@ public class Engraving extends CommonSkill
 			&&((target.material()&RawMaterial.MATERIAL_MASK)!=RawMaterial.MATERIAL_MITHRIL))
 		||(!target.isGeneric()))
 		{
-			commonTelL(mob,"You can't engrave onto that material.");
+			commonFaiL(mob,commands,"You can't engrave onto that material.");
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
@@ -167,7 +167,7 @@ public class Engraving extends CommonSkill
 		found=target;
 		if((!proficiencyCheck(mob,0,auto))||(!write.proficiencyCheck(mob,0,auto)))
 			writing="";
-		final int duration=getDuration(30,mob,1,3);
+		final int duration=getDuration(30-(super.getXLEVELLevel(mob)/2),mob,1,3);
 		final CMMsg msg=CMClass.getMsg(mob,target,this,getActivityMessageType(),L("<S-NAME> start(s) engraving on <T-NAME>."));
 		if(mob.location().okMessage(mob,msg))
 		{

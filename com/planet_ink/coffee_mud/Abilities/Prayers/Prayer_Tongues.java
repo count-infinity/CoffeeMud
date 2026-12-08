@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,6 +90,16 @@ public class Prayer_Tongues extends Prayer
 
 	protected static List<Language> allLangs = null;
 
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Prayer_Tongues)
+		{
+			Prayer_Tongues A=(Prayer_Tongues)parentA;
+			langs = (A.langs == null) ? null : new XHashtable<String,Language>(A.langs);
+		}
+	}
 
 	protected Language getLang(final Physical affected)
 	{

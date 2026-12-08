@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.Vector;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -753,17 +753,29 @@ public interface MOB extends Rider, DBIdentifiable, PhysicalAgent, ItemPossessor
 	 * also refer to the room in which this mob/player WOULD be standing if they
 	 * were still in the game.
 	 * @see MOB#setLocation(Room)
-	 * @see com.planet_ink.coffee_mud.Locales.interfaces.Room#isInhabitant(MOB)
+	 * @see MOB#lastLocation()
+	 * @see com.planet_ink.coffee_mud.core.interfaces.MOBCollection#isInhabitant(MOB)
 	 * @return the room in which this mob/player is currently standing
 	 */
 	public Room location();
+
+	/**
+	 * Returns the room in which this mob/player was previously standing.
+	 *
+	 * @see MOB#location()
+	 * @see MOB#setLocation(Room)
+	 * @see com.planet_ink.coffee_mud.core.interfaces.MOBCollection#isInhabitant(MOB)
+	 * @return the room in which this mob/player is currently standing
+	 */
+	public Room lastLocation();
 
 	/**
 	 * Sets the room in which this mob/player is currently standing. It can
 	 * also refer to the room in which this mob/player WOULD be standing if they
 	 * were still in the game.
 	 * @see MOB#location()
-	 * @see com.planet_ink.coffee_mud.Locales.interfaces.Room#isInhabitant(MOB)
+	 * @see MOB#lastLocation()
+	 * @see com.planet_ink.coffee_mud.core.interfaces.MOBCollection#isInhabitant(MOB)
 	 * @param newRoom the room in which this mob/player is currently standing
 	 */
 	public void setLocation(Room newRoom);
@@ -1068,11 +1080,13 @@ public interface MOB extends Rider, DBIdentifiable, PhysicalAgent, ItemPossessor
 		AUTOMAP(true),//24
 		NOBATTLESPAM(false),//25
 		TELNET_GA(false,"TELNET-GA"), // 26
-		ANSI16(false,"16 COLOR"), //27
+		ANSI16ONLY(false,"16 COLOR ONLY"), //27
 		PRIVACY(false), // 28
 		NOREPROMPT(false), // 29
 		NOSPAM(false),//30
 		AUTOATTACK(true),//31
+		ANSI256ONLY(false,"256 COLOR ONLY"), //32
+		LFG(false), //33
 		;
 		private final long bitCode;
 		private final boolean autoReverse;

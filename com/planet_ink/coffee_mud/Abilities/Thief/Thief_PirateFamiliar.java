@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -228,7 +228,7 @@ public class Thief_PirateFamiliar extends ThiefSkill
 		if((CMLib.map().getArea("The Itantan Sea")!=null)
 		&&(caster.charStats().getMyRace().ID().equals("Halfling")))
 		{
-			choiceStr="a hill giant";
+			choiceStr=L("a hill giant");
 			newMOB.setName(L("a hill giant"));
 			newMOB.setDisplayText(L("a hill giant is here"));
 			newMOB.setDescription(L("He doesn't like you, and has said as much."));
@@ -262,7 +262,7 @@ public class Thief_PirateFamiliar extends ThiefSkill
 			}
 			case 2:
 			{
-				choiceStr="spidermonkey";
+				choiceStr=L("spidermonkey");
 				newMOB.setName(L("a spidermonkey"));
 				newMOB.setDisplayText(L("a mischievous monkey is watching you"));
 				newMOB.setDescription(L("Don`t blink, or she may swipe your stuff."));
@@ -272,7 +272,7 @@ public class Thief_PirateFamiliar extends ThiefSkill
 			}
 			case 3:
 			{
-				choiceStr="boa constrictor";
+				choiceStr=L("boa constrictor");
 				newMOB.setName(L("a boa constrictor"));
 				newMOB.setDisplayText(L("a huge boa constrictor is slithering around"));
 				newMOB.setDescription(L("He looks cuddly, but I wouldn`t risk it."));
@@ -292,7 +292,7 @@ public class Thief_PirateFamiliar extends ThiefSkill
 			}
 			case 5:
 			{
-				choiceStr="sea turtle";
+				choiceStr=L("sea turtle");
 				newMOB.setName(L("a sea turtle"));
 				newMOB.setDisplayText(L("a sea turtle is crawling around here"));
 				newMOB.setDescription(L("Not very fast, but pretty cute."));
@@ -315,6 +315,7 @@ public class Thief_PirateFamiliar extends ThiefSkill
 		newMOB.baseCharStats().getMyRace().startRacing(newMOB,false);
 		newMOB.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		CMLib.factions().setAlignment(newMOB,Faction.Align.GOOD);
 		newMOB.setStartRoom(null);
 		newMOB.recoverCharStats();

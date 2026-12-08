@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	private long			expirationDate  = 0;
 	protected boolean   	amDestroyed 	= false;
 	protected String		_name			= "a sailing ship";
-	protected Room			savedDock   	= null;
+	protected Room			savedDock		= null;
 	protected String		displayText 	= "";
 	protected String		description 	= "";
 	protected String		miscText		= "";
@@ -72,6 +72,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	protected SLinkedList<Area>			parents			= new SLinkedList<Area>();
 	protected STreeMap<String,String>	blurbFlags		= new STreeMap<String,String>();
 	protected List<Pair<Room,Integer>>	shipExitCache	= new SLinkedList<Pair<Room,Integer>>();
+	protected STreeSet<String>			tags			= null;
 
 	@Override
 	public void initializeClass()
@@ -241,6 +242,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	public void destroy()
 	{
 		CMLib.map().registerWorldObjectDestroyed(this,null,this);
+		CMLib.threads().deleteTick(this, -1);
 		phyStats=(PhyStats)CMClass.getCommon("DefaultPhyStats");
 		basePhyStats=phyStats;
 		miscText=null;
@@ -435,6 +437,47 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	@Override
 	public void setArchivePath(final String pathFile)
 	{
+	}
+
+	@Override
+	public void addTag(final String tag)
+	{
+		if(tags == null)
+			tags = new STreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+		if(!tags.contains(tag))
+		{
+			tags.add(tag);
+			CMLib.map().addObjectTag(tag, this);
+		}
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+		if(tags == null)
+			return;
+		if(tags.contains(tag))
+		{
+			tags.remove(tag);
+			CMLib.map().delObjectTag(tag, this);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if (tags == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<String>(tags.iterator());
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if (tags == null)
+			return false;
+		return tags.contains(tag);
 	}
 
 	@Override
@@ -735,6 +778,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 			{
 			case CMMsg.TYP_HUH:
 			case CMMsg.TYP_COMMANDFAIL:
+			case CMMsg.TYP_SKILLFAIL:
 			case CMMsg.TYP_COMMAND:
 				if(!this.shipItem.okMessage(myHost, msg))
 					return false;
@@ -909,13 +953,14 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 			{
 			case CMMsg.TYP_HUH:
 			case CMMsg.TYP_COMMANDFAIL:
+			case CMMsg.TYP_SKILLFAIL:
 			case CMMsg.TYP_COMMAND:
 				this.shipItem.executeMsg(myHost, msg);
 				break;
 			case CMMsg.TYP_LIFE:
 				if((msg.source()!=null)
-				&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
-				&&(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+				&&(CMProps.isState(CMProps.HostState.RUNNING))
+				&&(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 				&&(msg.source().isMonster())
 				&&(msg.source().getStartRoom()!=null)
 				&&(msg.source().getStartRoom()==msg.source().location())
@@ -1140,7 +1185,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 		{
 			return affects.elementAt(index);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -1458,7 +1503,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 		{
 			return behaviors.elementAt(index);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -1672,7 +1717,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 					else
 						start=mid+1;
 				}
-				catch(final java.lang.IndexOutOfBoundsException e)
+				catch(final IndexOutOfBoundsException e)
 				{
 					start=0;
 					end=myRooms.size()-1;
@@ -1813,6 +1858,19 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	public Enumeration<Area> getChildren()
 	{
 		return EmptyEnumeration.INSTANCE;
+	}
+
+	@Override
+	public List<Area> getChildrenRecurse()
+	{
+		final LinkedList<Area> V=new LinkedList<Area>();
+		for(final Enumeration<Area> a=this.getChildren();a.hasMoreElements();)
+		{
+			final Area A=a.nextElement();
+			V.add(A);
+			V.addAll(A.getChildrenRecurse());
+		}
+		return V;
 	}
 
 	@Override
@@ -2086,7 +2144,7 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override
@@ -2269,6 +2327,15 @@ public class StdBoardableShip implements Area, Boardable, PrivateProperty
 	public int getPiety(final String deityName)
 	{
 		return 0;
+	}
+
+	@Override
+	public Race getAreaRace()
+	{
+		final AreaIStats stats = this.getAreaIStats();
+		if(stats.isFinished())
+			return stats.getCommonRace();
+		return null;
 	}
 
 	@Override

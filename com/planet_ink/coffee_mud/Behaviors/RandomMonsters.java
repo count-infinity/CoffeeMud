@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,23 @@ public class RandomMonsters extends ActiveTicker
 	public String ID()
 	{
 		return "RandomMonsters";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		final String keys = super.activeParmsFormat() + "/"
+				+ "(MINMONSTERS=[NUMBER(prompt=Min monsters/colh=MinMonsters)])/"
+				+ "(MAXMONSTERS=[NUMBER(prompt=Max monsters/colh=MaxMonsters)])";
+		return "("
+				+ "((" + keys + "/"
+				+ "([CHOICES(choices=+ALL,-ALL/prompt=All locales/colh=All)])/"
+				+ "(+[LOCALE_DOMAIN_PREFIX(prompt=Allow locale/colh=Locale)])/"
+				+ "(-[LOCALE_DOMAIN_PREFIX(prompt=Restrict locale/colh=Locale)])"
+				+ ")...;([STRING(prompt=Monster file or XML/colh=File)])...)"
+				+ "/"
+				+ "((" + keys + ")...)"
+				+ ")";
 	}
 
 	@Override
@@ -308,7 +325,7 @@ public class RandomMonsters extends ActiveTicker
 	{
 		tickStatus=Tickable.STATUS_START;
 		super.tick(ticking,tickID);
-		if((!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((!CMProps.isState(CMProps.HostState.RUNNING))
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.RANDOMMONSTERS)))
 		{
 			tickStatus=Tickable.STATUS_NOT;

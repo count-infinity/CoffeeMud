@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -106,12 +106,18 @@ public class Chant_CharmAnimal extends Chant
 		return charmer;
 	}
 
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Charmer/colh=Charmer).. ])";
+	}
+
 	@Override
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
 		super.executeMsg(myHost,msg);
-		if((affected!=null)
-		&&(affected instanceof MOB)
+		if((affected instanceof MOB)
 		&&(msg.amISource((MOB)affected)||msg.amISource(((MOB)affected).amFollowing())||(msg.source()==invoker()))
 		&&(msg.sourceMinor()==CMMsg.TYP_QUIT))
 		{
@@ -195,6 +201,7 @@ public class Chant_CharmAnimal extends Chant
 		super.unInvoke();
 
 		if((canBeUninvoked())
+		&&(mob!=null)
 		&&(!mob.amDead())
 		&&(mob.location()!=null))
 		{
@@ -224,7 +231,7 @@ public class Chant_CharmAnimal extends Chant
 		{
 			if(target instanceof MOB)
 			{
-				if(!CMLib.flags().isAnimalIntelligence((MOB)target))
+				if(!CMLib.flags().isAnAnimal((MOB)target))
 					return Ability.QUALITY_INDIFFERENT;
 			}
 		}
@@ -241,7 +248,7 @@ public class Chant_CharmAnimal extends Chant
 		if(R==null)
 			R=mob.location();
 
-		if(!CMLib.flags().isAnimalIntelligence(target))
+		if(!CMLib.flags().isAnAnimal(target))
 		{
 			mob.tell(L("@x1 is not an animal!",target.name(mob)));
 			return false;

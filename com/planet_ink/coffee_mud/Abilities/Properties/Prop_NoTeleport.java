@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,18 @@ public class Prop_NoTeleport extends Property
 		interAreaOK=CMParms.getParmBool(newMiscText, "INTERAREAOK", true);
 		redirectID=CMParms.getParmStr(newMiscText, "REDIRECT", null);
 		message=CMParms.getParmStr(newMiscText, "MESSAGE", null);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"(NOSUMMON=[CONFIRM(prompt=NoSummon/colh=NoSummon)])/"
+				+"(INTERAREAOK=[CONFIRM(prompt=Inter-Area OK/colh=Interarea)])/"
+				+"(MESSAGE=(\")[STRING(prompt=Message/colh=Message)...](\"))/"
+				+"(REDIRECT=(\")[ROOM_ID(prompt=Redirect Room ID/colh=Redirect)...](\"))/"
+				+"(EXCEPTIONS=(\")[STRING(prompt=Room Exceptions/colh=Exceptions)...](\"))"
+				+")...)";
 	}
 
 	@Override

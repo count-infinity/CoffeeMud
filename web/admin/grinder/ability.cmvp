@@ -10,6 +10,65 @@
     <title>Ability Manager</title>
     <script language=JavaScript>
     <!--
+        function OpenHelpFor(fieldname)
+        {
+        	var field=document.getElementsByName(fieldname)[0];
+        	if((field)&&(field.value)&&(field.value.length>0))
+        		OpenUp('ahelp.cmvp',field.value);
+        }
+        function OpenParmsEditor(txtfield, ablefieldname)
+        {
+            var able = "";
+            var sels = document.getElementsByName(ablefieldname);
+            if(sels.length > 0)
+                able = sels[0].value;
+            var strFeatures = "top=100,left=100,resizeable=yes,scrollbars=yes,height=500,width=700,alwaysRaised=yes,dependent=yes";
+            window.parmsEditorField = txtfield;
+            window.open("parmseditor.cmvp?ABILITY=" + encodeURIComponent(able) + "&FIELD=" + encodeURIComponent(txtfield.name), "ParmsEditor", strFeatures, false);
+        }
+        function EditAffectData(txtfield, ablefieldname)
+        {
+        	if(!window.delays)
+        		window.delays = {};
+        	var txtfieldname = txtfield.name;
+        	var i=txtfieldname.length;
+        	var digits = '';
+        	while ((i>0)&&(txtfieldname[i-1]>='0')&&(txtfieldname[i-1]<='9'))
+        		digits=txtfieldname[--i]+digits;
+        	var ableidfield=document.getElementsByName(ablefieldname+digits)[0];
+        	if(!ableidfield)
+        		return;
+        	var abletxt=txtfield.value;
+        	var ableid=ableidfield.value;
+        	if(!ableid)
+        		return;
+        	if(window.delays[txtfieldname])
+        		clearTimeout(window.delays[txtfieldname]);
+        	window.delays[txtfieldname]=setTimeout(function()
+        	{
+        		var req=new XMLHttpRequest();
+        		req.open("POST","/AbilityParmsCheck",true);
+        		req.setRequestHeader("Content-Type","application/x-www-form-urlencoded");
+        		req.onreadystatechange=function()
+        		{
+        			if(req.readyState==4)
+        			{
+        				var err = req.responseText;
+        				if(err && (err.length>0))
+        				{
+        					txtfield.style.backgroundColor='#FFC0CB';
+        					txtfield.title=err;
+        				}
+        				else
+        				{
+        					txtfield.style.backgroundColor='#FFFFFF';
+        					txtfield.title='double-click for editor';
+        				}
+        			}
+        		};
+        		req.send("ABILITY="+encodeURIComponent(ableid)+"&PARMS="+encodeURIComponent(abletxt));
+        	},1000);
+        }
         function openUp2(named)
         {
             var strFeatures="top=200,left=50,resizeable=no,scrollbars=yes,height=400,width=600,alwaysRaised=yes,dependent=yes";
@@ -45,6 +104,11 @@
         function EditDone()
         {
             @if?AbilityData?ISNEWABILITY@
+                if(document.RESOURCES.NEWID.value.indexOf(' ')>=0)
+                {
+                    alert('Spaces are not allowed in Ability IDs');
+                    return;
+                }
                 if(confirm('Create this new ability?'))
             @else@
                 @if?AbilityData?ISGENERIC@
@@ -62,7 +126,7 @@
 		function AddNewItem()
 		{
 			var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=600,alwaysRaised=yes,dependent=yes";
-			w=window.open("edititemform.cmvp?AUTH=@Authenticate?AUTH@&ITEM=NEW&ROOM=ANY&RESPONSEFIELD=RESOURCES.NEWITEM&REPLACEFIELD=NEWITEM","Skill_Item",strFeatures, false);
+			w=window.open("edititemform.cmvp?ITEM=NEW&ROOM=ANY&RESPONSEFIELD=RESOURCES.NEWITEM&REPLACEFIELD=NEWITEM","Skill_Item",strFeatures, false);
 		}
 		function EditItemDone()
 		{
@@ -82,6 +146,16 @@
             document.RESOURCES.action='/grinder/ability.cmvp';
             document.RESOURCES.submit();
         }
+        function EditAffect(ME)
+        {
+            if(ME.selectedIndex==0)
+                ReShow();
+        }
+        function AddAffect(ME)
+        {
+            if(ME.selectedIndex>0)
+                ReShow();
+        }
         function Cancel()
         {
             window.close();
@@ -89,7 +163,7 @@
         function OpenUp(file,named)
         {
             var strFeatures="top=200,left=50,scrollbars=yes,resizeable=no,height=400,width=600,alwaysRaised=yes,dependent=yes";
-            w=window.open("/"+file+"?HELPTOPIC="+named,
+            w=window.open("/"+file+"?HELPTOPIC="+named+"&ADDFORMAT",
                         "Help",strFeatures, false);
         }
         function Clicked(action)
@@ -97,12 +171,16 @@
             document.RESOURCES.action=action;
             document.RESOURCES.submit();
         }
+
+        function EditEAdata(field)
+        {
+        	EditAffectData(field,'EFFECTS_AFFECT');
+        }
     //-->
     </script>
 </head>
 <body BGCOLOR=BLACK>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="ability.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
 <INPUT TYPE=HIDDEN NAME=NEWABILITYID VALUE="">
 <INPUT TYPE=HIDDEN NAME=REPLACE VALUE="">
 <INPUT TYPE=HIDDEN NAME=FUNCTION VALUE="">
@@ -114,6 +192,7 @@
 <INPUT TYPE=HIDDEN NAME=NEWWRIGHTSKILL VALUE="@RequestParameter?NEWWRIGHTSKILL@">
 <INPUT TYPE=HIDDEN NAME=NEWGATHERINGSKILL VALUE="@RequestParameter?NEWGATHERINGSKILL@">
 <INPUT TYPE=HIDDEN NAME=NEWTRAP VALUE="@RequestParameter?NEWTRAP@">
+<INPUT TYPE=HIDDEN NAME=NEWPOISON VALUE="@RequestParameter?NEWPOISON@">
 <CENTER>
 @if?CheckReqParm?ABILITY=@
     Select a ability above to view/edit.
@@ -127,6 +206,9 @@
             <TD><FONT COLOR=YELLOW>Name: </FONT></TD>
             <TD><INPUT TYPE=TEXT SIZE=30 MAXLENGTH=100 NAME=NAME VALUE="@AbilityData?NAME@"></TD>
         </TR>
+        @if?AbilityData?ISPOISON@
+        <!-- does not apply, and i wonder how few it really does -->
+        @else@
         <TR>
             <TD><FONT COLOR=YELLOW>Source Verb: </FONT></TD>
             <TD><INPUT TYPE=TEXT SIZE=30 MAXLENGTH=100 NAME=VERB VALUE="@AbilityData?VERB@"></TD>
@@ -135,6 +217,7 @@
             <TD><FONT COLOR=YELLOW>Translation Verb: </FONT></TD>
             <TD><INPUT TYPE=TEXT SIZE=30 MAXLENGTH=100 NAME=TRANSVERB VALUE="@AbilityData?TRANSVERB@"></TD>
         </TR>
+        @endif@
         @if?AbilityData?ISLANGUAGE@
             @AbilityData?WORDLISTS&RESET@
             @AddRequestParameter?WLCOUNTER=0@
@@ -232,6 +315,22 @@
                 </TD>
                 <TD>
                     <INPUT TYPE=CHECKBOX NAME=CANSIT @AbilityData?CANSIT@>
+                </TD>
+            </TR>
+            <TR>
+                <TD>
+                    <FONT COLOR=YELLOW>Fire Required: </FONT><BR>
+                </TD>
+                <TD>
+                    <INPUT TYPE=CHECKBOX NAME=NEEDFIRE @AbilityData?NEEDFIRE@>
+                </TD>
+            </TR>
+            <TR>
+                <TD>
+                    <FONT COLOR=YELLOW>No Hardness Bonus: </FONT><BR>
+                </TD>
+                <TD>
+                    <INPUT TYPE=CHECKBOX NAME=NOHARDBONUS @AbilityData?NOHARDBONUS@>
                 </TD>
             </TR>
             <TR>
@@ -472,6 +571,102 @@
                 </TD>
             </TR>
         @else@
+        @if?AbilityData?ISPOISON@
+            <TR>
+                <TD>
+                    <FONT COLOR=YELLOW>Command Words: </FONT><BR>
+                </TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=30 MAXLENGTH=100 NAME=TRIGSTR VALUE="@AbilityData?TRIGSTR@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Duration Formula: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=40  NAME=TICKS VALUE="@AbilityData?TICKS@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Start Msg: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=STARTMSG VALUE="@AbilityData?STARTMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Target Tell: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=TARGTELLMSG VALUE="@AbilityData?TARGTELLMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Affect Msg: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=AFFECTMSG VALUE="@AbilityData?AFFECTMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Affect Target: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=CHECKBOX NAME=AFFECTTARG @AbilityData?AFFECTTARG@>
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Mood: </FONT></TD>
+                <TD>
+                    <SELECT NAME=MOOD>
+                    @AbilityData?MOOD@
+                    </SELECT>
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Effects: </FONT></TD>
+                <TD>
+                    @AbilityData?EFFECTS@
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Force Peace: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=CHECKBOX NAME=MAKEPEACE @AbilityData?MAKEPEACE@>
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Damage Formula: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=DAMAGE VALUE="@AbilityData?DAMAGE@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Done Msg: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=DONEMSG VALUE="@AbilityData?DONEMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Addiction (0-100): </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=ADDCHANCE VALUE="@AbilityData?ADDCHANCE@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Cast Msg: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=CASTMSG VALUE="@AbilityData?CASTMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Fail Msg: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=FAILMSG VALUE="@AbilityData?FAILMSG@">
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Adjustments: </FONT></TD>
+                <TD>
+                    <INPUT TYPE=TEXT SIZE=50  NAME=ADJUSTMENTS VALUE="@AbilityData?ADJUSTMENTS@">
+                </TD>
+            </TR>
+        @else@
         @if?AbilityData?ISTRAP@
             <TR>
                 <TD><FONT COLOR=YELLOW>Is Bomb: </FONT></TD>
@@ -645,7 +840,106 @@
                     <INPUT TYPE=TEXT SIZE=5 NAME=MOD_ABILTIK VALUE="@AbilityData?MOD_ABILTIK@">
                 </TD>
             </TR>
-            @else@
+        @else@
+        @if?AbilityData?ISTWEAK@
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Original Ability: </FONT></TD>
+			    <TD>
+			        <SELECT NAME=ORIGINAL>
+			            <OPTION VALUE="">Unmodified (GenTweakAbility)
+			            @AbilityData?ORIGINAL_OPTIONS@  <!-- Backend populates with list of all abilities -->
+			        </SELECT>
+			    </TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Name: </FONT></TD>
+			    <TD><INPUT TYPE=TEXT SIZE=30 NAME=NAME VALUE="@AbilityData?NAME@"> (blank = unmodified)</TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Display Text: </FONT></TD>
+			    <TD><INPUT TYPE=TEXT SIZE=50 NAME=DISPLAY VALUE="@AbilityData?DISPLAY@"> (blank = unmodified, "null" for empty)</TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Trigger Strings: </FONT></TD>
+			    <TD><INPUT TYPE=TEXT SIZE=50 NAME=TRIGSTR VALUE="@AbilityData?TRIGSTR@"> (comma-delimited, blank = unmodified)</TD>
+			</TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Type: </FONT></TD>
+                <TD>
+                    <SELECT NAME=CLASSIFICATION_ACODE>
+			            <OPTION VALUE="">Unmodified
+                    @AbilityData?CLASSIFICATION_ACODE@
+                    </SELECT>
+                </TD>
+            </TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Domain: </FONT></TD>
+                <TD>
+                    <SELECT NAME=CLASSIFICATION_DOMAIN>
+			            <OPTION VALUE="">Unmodified
+                    @AbilityData?CLASSIFICATION_DOMAIN@
+                    </SELECT>
+                </TD>
+            </TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Max Range: </FONT></TD>
+			    <TD>
+			        <SELECT NAME=MAXRANGE>
+			            <OPTION VALUE="">Unmodified
+			            @AbilityData?RANGE_OPTIONS@
+			        </SELECT>
+			    </TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Auto-Invoke: </FONT></TD>
+			    <TD>
+			        <SELECT NAME=AUTOINVOKE>
+			            <OPTION VALUE="">Unmodified
+			            <OPTION VALUE="on">Yes
+			            <OPTION VALUE="off">No
+			        </SELECT>
+			    </TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Flags: </FONT></TD>
+			    <TD>
+			        <SELECT NAME=FLAGS MULTIPLE>
+			            <OPTION VALUE="">Unmodified (add/remove via multi-select)
+			            @AbilityData?FLAG_OPTIONS@  <!-- Multi-select with current flags pre-selected -->
+			        </SELECT>
+			    </TD>
+			</TR>
+            <TR>
+                <TD><FONT COLOR=YELLOW>Override Cost: </FONT></TD>
+                <TD>
+                    <SELECT NAME=OVERRIDEMANA>
+			            <OPTION VALUE="">Unmodified
+                    @AbilityData?OVERRIDEMANA@
+                    </SELECT>
+                    <INPUT TYPE=TEXT SIZE=3 MAXLENGTH=5 NAME=CUSTOMOVERRIDEMANA VALUE="@AbilityData?CUSTOMOVERRIDEMANA@">
+                </TD>
+            </TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>May Enchant: </FONT></TD>
+			    <TD>
+			        <SELECT NAME=MAYENCHANT>
+			            <OPTION VALUE="">Unmodified
+			            <OPTION VALUE="on">Yes
+			            <OPTION VALUE="off">No
+			        </SELECT>
+			    </TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>String Overrides: </FONT></TD>
+			    <TD>
+		            @AbilityData?STRING_ROWS@
+			    </TD>
+			</TR>
+			<TR>
+			    <TD><FONT COLOR=YELLOW>Help Text: </FONT></TD>
+			    <TD><TEXTAREA ROWS=5 COLS=50 NAME=HELP>@AbilityData?HELP@</TEXTAREA> (blank = unmodified)</TD>
+			</TR>
+        @else@
             <TR>
                 <TD><FONT COLOR=YELLOW>Type: </FONT></TD>
                 <TD>
@@ -862,6 +1156,8 @@
                     <FONT SIZE=-1 COLOR=WHITE>@x1=caster level, @x2=target level, @x3=level expertise, @x4-@x8=x1-x5 expertise, @x9=adjusted caster level</FONT>
                 </TD>
             </TR>
+        @endif@
+        @endif@
         @endif@
         @endif@
         @endif@

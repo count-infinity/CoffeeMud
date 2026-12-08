@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2007-2024 Bo Zimmerman
+   Copyright 2007-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -184,6 +184,8 @@ public class Wizard extends Mage
 		&&(myChar.isMine(msg.tool())))
 		{
 			if((msg.sourceMinor()==CMMsg.TYP_CAST_SPELL)
+			&&(!msg.sourceMajor(CMMsg.MASK_ALWAYS))
+			&&(myChar.fetchAbility(msg.tool().ID())!=null)
 			&&(!CMLib.ableMapper().getDefaultGain(ID(),true,msg.tool().ID())))
 			{
 				if(CMLib.dice().rollPercentage()>

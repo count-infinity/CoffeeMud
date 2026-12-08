@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -332,6 +332,15 @@ public interface ClanManager extends CMLibrary
 	 * @return all clans and their last-cached accept-positions
 	 */
 	public Iterable<Pair<Clan,Integer>> clanRoles();
+
+	/**
+	 * Returns a permanent mob that belongs to all clans
+	 * at accept roles.  This is typically for clan info
+	 * channel messages for all clans.
+	 *
+	 * @return the all-clan mob
+	 */
+	public MOB getAllClanTalker();
 
 	/**
 	 * Adds the given clan to the games list

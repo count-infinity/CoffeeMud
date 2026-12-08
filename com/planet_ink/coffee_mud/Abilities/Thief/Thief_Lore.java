@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,12 +46,6 @@ public class Thief_Lore extends ThiefSkill
 	public String name()
 	{
 		return localizedName;
-	}
-
-	@Override
-	protected int canAffectCode()
-	{
-		return 0;
 	}
 
 	@Override
@@ -83,6 +77,27 @@ public class Thief_Lore extends ThiefSkill
 	public int classificationCode()
 	{
 		return Ability.ACODE_THIEF_SKILL|Ability.DOMAIN_ARCANELORE;
+	}
+
+	@Override
+	protected int canAffectCode()
+	{
+		return CAN_ITEMS;
+	}
+
+	@Override
+	public void affectPhyStats(final Physical affected, final PhyStats affectableStats)
+	{
+		if((text().length()>0)
+		&&(affected instanceof Item)
+		&&(((Item)affected).owner()==invoker()))
+			affectableStats.setName(affected.Name()+" ("+text()+")");
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Lore Suffix/colh=Suffix).. ])";
 	}
 
 	@Override
@@ -129,15 +144,35 @@ public class Thief_Lore extends ThiefSkill
 
 		if(success)
 		{
-			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSG_DELICATE_HANDS_ACT,auto?"":L("<S-NAME> stud(ys) <T-NAMESELF> and consider(s) for a moment."));
+			final CMMsg msg=CMClass.getMsg(mob,target,this,CMMsg.MSG_DELICATE_HANDS_ACT,auto?"":L("^.^N<S-NAME> stud(ys) <T-NAMESELF>^.^N and consider(s) for a moment."));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
 				final String identity=target.secretIdentity();
 				if(report)
-					CMLib.commands().postSay(mob, L("@x1 idenfies as @x2",target.name(),identity));
+					CMLib.commands().postSay(mob, L("@x1^N^. idenfies as @x2",target.name(),identity));
 				else
 					mob.tell(identity);
+				final String nname = target.Name().toLowerCase();
+				if(target instanceof SpellHolder)
+				{
+					boolean needsIdentity = false;
+					String id = "";
+					for(final Ability A : ((SpellHolder)target).getSpells())
+					{
+						if(nname.indexOf(A.Name().toLowerCase())<0)
+							needsIdentity=true;
+						if(id.length()>0)
+							id += ", ";
+						id += A.Name();
+					}
+					if(needsIdentity)
+					{
+						target.delEffect(target.fetchEffect(ID()));
+						setMiscText(id);
+						super.beneficialAffect(mob, target, asLevel, 5 + mob.charStats().getStat(CharStats.STAT_INTELLIGENCE));
+					}
+				}
 
 			}
 		}

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -112,6 +112,12 @@ public class Prop_WizInvis extends Property
 		super.setMiscText(newMiscText);
 		final List<String> ps=CMParms.parse(newMiscText.toUpperCase());
 		unInvokable = ps.contains("UNINVOKABLE");
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([CHECK(name=UNINVOKABLE/prompt=Uninvokable/colh=Uninvokable)])";
 	}
 
 	@Override

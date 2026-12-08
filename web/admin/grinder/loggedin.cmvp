@@ -9,13 +9,13 @@
 	<meta name="ROBOTS" content="NOINDEX, NOFOLLOW">
 	<link rel="STYLESHEET" TYPE="TEXT/CSS" HREF="/grinder/grinder.css">
  	<link rel="grinder icon" href="/images/grinder.ico" >
-	<title>CoffeeMud MUDGrinder</title>
+	<title>@MudName@ MUDGrinder</title>
 	<script language=JavaScript>
 	<!--
 		function Browse(named)
 		{
 			var strFeatures="top=200,left=50,scrollbars=yes,resizeable=yes,height=500,width=400,alwaysRaised=yes,dependent=yes";
-			var w2=window.open("/grinder/browse.cmvp?AUTH=@Authenticate?AUTH@&PATH="+named,"Browse",strFeatures,false);
+			var w2=window.open("/grinder/browse.cmvp?PATH="+named,"Browse",strFeatures,false);
 		}
 		function Clicked(action)
 		{
@@ -30,6 +30,12 @@
 		function Clicked2(action)
 		{
 			document.SELECTAREA.action=action;
+			document.SELECTAREA.submit();
+		}
+		function Logout(action)
+		{
+			document.cookie = 'CMAUTH=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/';
+			document.SELECTAREA.action='/index.cmvp'
 			document.SELECTAREA.submit();
 		}
 		function SSort(ME,start)
@@ -109,12 +115,16 @@
 		<A target=OtherBrowser HREF="/pub/guides/SMTPServer.html"><FONT COLOR=CYAN>SMTP Server guide</FONT></A><br>
 		<A target=OtherBrowser HREF="/pub/guides/Programming.html"><FONT COLOR=CYAN>Programmers Guide</FONT></A><br>
 		<A target=OtherBrowser HREF="/pub/guides/BuildersFAQ.html"><FONT COLOR=CYAN>Builders FAQ</FONT></A><br>
+		<A target=OtherBrowser HREF="/pub/guides/Protocols.html"><FONT COLOR=CYAN>Protocols Guide</FONT></A><br>
 	</TD>
 </TR>
 </TABLE>
 <TABLE WIDTH=100% BORDER=0>
 <TR>
-	<TD VALIGN=TOP WIDTH=33%><a href="javascript:openplayers();"><FONT COLOR=WHITE ALIGN=LEFT>@NUMPLAYERS@ players online</FONT></a></TD>
+	<TD VALIGN=TOP WIDTH=33%>
+		<font color=WHITE>@MudInfo?NAME@</font>&nbsp;
+		<a href="javascript:openplayers();"><FONT COLOR=GRAY ALIGN=LEFT>@NUMPLAYERS@ players online</FONT></a>
+	</TD>
 	<TD VALIGN=TOP ALIGN=CENTER WIDTH=33%>
 		<IMG SRC="/grinder/images/grinder.gif" WIDTH=78 HEIGHT=122 ALT="" BORDER="0">
 	</TD>
@@ -123,7 +133,7 @@
 </TABLE>
 <FONT SIZE=5 COLOR=WHITE><B>MUDGrinder Main Menu</B></FONT><br>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=SELECTAREA METHOD=POST ACTION="" TARGET=_top>
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 @block?AREAEDITOR@
     <FONT SIZE=-1>
         <INPUT TYPE=RADIO NAME=AREAMASKTYPE VALUE=AREA @if?CheckReqParm?AREAMASKTYPE=&||AREAMASKTYPE=AREA@CHECKED@endif@ ONCLICK="Refresh();">Areas
@@ -236,6 +246,10 @@
 			<BR>
 			@endif@
 		</TD><TD ALIGN=CENTER VALIGN=TOP ROWSPAN=3>
+			@if?CheckAuthCode?AUTH_CMDCOMMANDS=true@
+			<A href="javascript:Clicked('commands.cmvp')"><FONT COLOR=WHITE>Commands</FONT></a>
+			<BR>
+			@endif@
 			@if?CheckAuthCode?AUTH_CMDRACES=true@
 			<A href="javascript:Clicked('races.cmvp')"><FONT COLOR=WHITE>Races</FONT></a>
 			<BR>
@@ -250,10 +264,6 @@
 			@endif@
 			@if?CheckAuthCode?AUTH_CMDRECIPES=true@
 			<A href="javascript:Clicked('recipes.cmvp')"><FONT COLOR=WHITE>Skill Recipes</FONT></a>
-			<BR>
-			@endif@
-			@if?CheckAuthCode?AUTH_COMPONENTS=true@
-			<A href="javascript:Clicked('components.cmvp')"><FONT COLOR=WHITE>Skill Components</FONT></a>
 			<BR>
 			@endif@
 			@if?CheckAuthCode?AUTH_TITLES=true&||AUTH_ACHIEVEMENTS=true&||AUTH_AUTOAWARDS=true@
@@ -303,7 +313,7 @@
 @endif@
 <P>
 <CENTER>
-<INPUT TYPE=BUTTON NAME=LOGOUT VALUE="Log Out" ONCLICK="Clicked2('/index.cmvp');">
+<INPUT TYPE=BUTTON NAME=LOGOUT VALUE="Log Out" ONCLICK="Logout();">
 </CENTER>
 </FORM>
 </BODY>

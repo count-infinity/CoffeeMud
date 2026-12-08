@@ -27,7 +27,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -415,8 +415,7 @@ public class GrinderPlayers extends GrinderMobs
 				num++;
 				aff=httpReq.getUrlParameter("CHARCLASS"+num);
 			}
-			M.baseCharStats().setMyClasses(classList.toString());
-			M.baseCharStats().setMyLevels(levelsList.toString());
+			M.baseCharStats().setAllClassInfo(classList.toString(), levelsList.toString());
 			M.basePhyStats().setLevel(totalLevel);
 		}
 		return "";
@@ -424,7 +423,7 @@ public class GrinderPlayers extends GrinderMobs
 
 	public static String editPlayer(final MOB whom, final HTTPRequest httpReq, final java.util.Map<String,String> parms, final MOB M)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final List<Item> allitems=new ArrayList<Item>();

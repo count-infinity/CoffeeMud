@@ -16,7 +16,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,13 +40,13 @@ public interface SpaceObject extends Environmental, BoundedObject
 	 * The current absolute coordinates of  the object
 	 * @return 3 dimensional array of the coordinates
 	 */
-	public long[] coordinates();
+	public Coord3D coordinates();
 
 	/**
 	 * Sets the current absolute coordinates of the object
 	 * @param coords 3  dimensional array of the coordinates in space
 	 */
-	public void setCoords(long[] coords);
+	public void setCoords(Coord3D coords);
 
 	/**
 	 * The current radius of  the object
@@ -65,7 +65,7 @@ public interface SpaceObject extends Environmental, BoundedObject
 	 * The direction of travel of this object in radians.
 	 * @return 2 dimensional array for the direction of movement
 	 */
-	public double[] direction();
+	public Dir3D direction();
 
 	/**
 	 * Sets the direction of travel of this object in radians.
@@ -73,7 +73,7 @@ public interface SpaceObject extends Environmental, BoundedObject
 	 * direction[1] less than or equal to 2PI
 	 * @param dir 2 dimensional array for the direction of movement
 	 */
-	public void setDirection(double[] dir);
+	public void setDirection(Dir3D dir);
 
 	/**
 	 * The speed of the object through space
@@ -155,24 +155,24 @@ public interface SpaceObject extends Environmental, BoundedObject
 	 */
 	public static enum Distance
 	{
-		Decameter("dm",1L),
-		Hectometer("hm",10L),
-		Kilometer("km",100L),
-		Megameter("Mm",100000L),
-		Gigameter("Gm",100000000L),
+		Decameter("dam",1L), // 10m
+		Hectometer("hm",10L), // 100m
+		Kilometer("km",100L), //1000m
+		Megameter("Mm",100000L), // 1,000,000m
+		Gigameter("Gm",100000000L), // 1,000,000,000m
 		AstroUnit("au",14959787100L),
 		DistanceBetweenStars("sd",946073047258080L*4L),
 		SpaceCombatPointBlank("pb",20000L),
-		LightYear("lY",946073047258080L),
+		LightYear("ly",946073047258080L),
 		LightMonth("lM",946073047258080L/12L),
-		LightDay("lD",946073047258080L/365L),
+		LightDay("ld",946073047258080L/365L),
 		LightHour("lh",946073047258080L/(365L*24L)),
-		LightMinute("lm",946073047258080L/(365L*24L)),
-		LightSecond("ls",946073047258080L/(365L*24L*60L)),
-		Parsec("p",3085677580000000L),
-		GalaxyRadius("xr",946073047258080L*1000L),
+		LightMinute("lm",946073047258080L/(365L*24L*60L)),
+		LightSecond("ls",946073047258080L/(365L*24L*60L*60L)),
+		Parsec("pc",3085677580000000L),
+		GalaxyRadius("xr",946073047258080L*9000L),
 		MoonRadius("mr",173740L),
-		AsteroidRadius("mr",32900L),
+		AsteroidRadius("mr",26300L),
 		PlanetRadius("pr",639875L),
 		SaturnRadius("sr",6026800L),
 		StarGRadius("gr",69550000L),
@@ -237,9 +237,9 @@ public interface SpaceObject extends Environmental, BoundedObject
 	/** constant useful for multiplying by radius -- this one to find the orbiting radius*/
 	public static final double MULTIPLIER_ORBITING_RADIUS_MIN=1.029;
 	/** constant useful for multiplying by radius -- this one to find the orbiting radius*/
-	public static final double MULTIPLIER_ORBITING_RADIUS_MAX=1.031;
+	public static final double MULTIPLIER_ORBITING_RADIUS_MAX=1.037;
 	/** multiplying by radius -- this one to find the gravitational pull radius*/
-	public static final double MULTIPLIER_GRAVITY_EFFECT_RADIUS=1.036;
+	public static final double MULTIPLIER_GRAVITY_EFFECT_RADIUS=1.037;
 
 	/** multiplier by radius to get planets mass -- only off by 15 zeroes or so 9333072865794100410 is the actual number*/
 	public static final long MULTIPLIER_PLANET_MASS=933L;
@@ -263,6 +263,8 @@ public interface SpaceObject extends Environmental, BoundedObject
 	public static final long ACCELERATION_UNCONSCIOUSNESS=ACCELERATION_G*15;
 	/** acceleration at which you are severely damaged (40" fall), in decameters/s */
 	public static final long ACCELERATION_DAMAGED=ACCELERATION_G*30;
+	/** acceleration at which you are severely damaged (40" fall), in decameters/s */
+	public static final long ACCELERATION_ATMOSPHERE=ACCELERATION_G*300;
 	/** acceleration at which you are devestated, in decameters/s */
 	public static final long ACCELERATION_INSTANTDEATH=ACCELERATION_G*60;
 
@@ -288,7 +290,7 @@ public interface SpaceObject extends Environmental, BoundedObject
 	/** velocity constant for the speed of light, numbers are in dm/s */
 	public static final long VELOCITY_LIGHT=29979245;
 	/** velocity constant for the speed of sublight */
-	public static final long VELOCITY_SUBLIGHT=26981325;
+	public static final long VELOCITY_SUBLIGHT=VELOCITY_LIGHT/4;
 	/** velocity constant for the speed of sound */
 	public static final long VELOCITY_SOUND=34;
 	/** velocity constant for the speed of orbiting */

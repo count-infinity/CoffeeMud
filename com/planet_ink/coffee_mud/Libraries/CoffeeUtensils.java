@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -13,15 +14,19 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CMMiscUtils.ItemState;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MoneyLibrary.MoneyDenomination;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
+import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.util.*;
@@ -29,7 +34,7 @@ import java.util.Map.Entry;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -145,14 +150,10 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 	public String getFormattedDate(final Environmental E)
 	{
 		String date=CMStrings.padRight(L("Unknown"),11);
-		if(E!=null)
+		if(E != null)
 		{
 			final Area A=CMLib.map().areaLocation(E);
-			final TimeClock C;
-			if(A != null)
-				C=A.getTimeObj();
-			else
-				C=CMLib.time().globalClock();
+			final TimeClock C = CMLib.time().homeClock(A);
 			if(C!=null)
 				date=CMStrings.padRight(C.getDayOfMonth()+"-"+C.getMonth()+"-"+C.getYear(),11);
 		}
@@ -447,9 +448,116 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 								  ||(owner==R)
 								  ||(I.ultimateContainer(R)==R)))
 		||(owner==null)
-		||((owner instanceof Room)&&(!((Room)owner).isContent(I))))
+		||((owner instanceof Room)&&(!owner.isContent(I))))
 			return true;
 		return false;
+	}
+
+	@Override
+	public long memoryUsage(final Object obj, final List<String> shallowFields, Set<Object> visited)
+	{
+		final int OBJECT_HEADER_SIZE = 12;
+		final int REFERENCE_SIZE = 4;
+		final int ARRAY_HEADER_SIZE = 12;
+		final int ALIGNMENT = 8;
+
+		if (obj == null)
+			return 0;
+		if (visited == null)
+			visited = new HashSet<Object>();
+		if (visited.contains(obj))
+			return 0;
+		visited.add(obj);
+		Class<?> clazz = obj.getClass();
+		long size = 0;
+		if(clazz.isArray())
+		{
+			size += ARRAY_HEADER_SIZE;
+			final int length = Array.getLength(obj);
+			final Class<?> componentType = clazz.getComponentType();
+			if(componentType.isPrimitive())
+			{
+				int primitiveSize;
+				if(componentType == byte.class || componentType == boolean.class)
+					primitiveSize = 1;
+				else
+				if (componentType == char.class || componentType == short.class)
+					primitiveSize = 2;
+				else
+				if (componentType == int.class || componentType == float.class)
+					primitiveSize = 4;
+				else
+				if (componentType == long.class || componentType == double.class)
+					primitiveSize = 8;
+				else
+					primitiveSize = 0;
+				size += (long) length * primitiveSize;
+			}
+			else
+			{
+				size += (long) length * REFERENCE_SIZE;
+				for(int i = 0; i < length; i++)
+				{
+					final Object element = Array.get(obj, i);
+					if(element != null)
+						size += memoryUsage(element, shallowFields, visited);
+				}
+			}
+		}
+		else
+		{
+			size += OBJECT_HEADER_SIZE;
+			while(clazz != null)
+			{
+				for(final Field field : clazz.getDeclaredFields())
+				{
+					if(Modifier.isStatic(field.getModifiers()))
+						continue;
+					field.setAccessible(true);
+					final String fieldName = field.getName();
+					if(shallowFields != null && shallowFields.contains(fieldName))
+					{
+						size += REFERENCE_SIZE;
+						continue;
+					}
+
+					Object fieldValue;
+					try
+					{
+						fieldValue = field.get(obj);
+					}
+					catch (final IllegalAccessException e)
+					{
+						size += REFERENCE_SIZE;
+						continue;
+					}
+					if(field.getType().isPrimitive())
+					{
+						final Class<?> type = field.getType();
+						if(type == byte.class || type == boolean.class)
+							size += 1;
+						else
+						if(type == char.class || type == short.class)
+							size += 2;
+						else
+						if(type == int.class || type == float.class)
+							size += 4;
+						else
+						if(type == long.class || type == double.class)
+							size += 8;
+					}
+					else
+					{
+						size += REFERENCE_SIZE;
+						if(fieldValue != null)
+							size += memoryUsage(fieldValue, shallowFields, visited);
+					}
+				}
+				clazz = clazz.getSuperclass();
+			}
+		}
+		size = ((size + ALIGNMENT - 1) / ALIGNMENT) * ALIGNMENT;
+		return size;
 	}
 
 	@Override
@@ -554,7 +662,7 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 		if((target instanceof Light)
 		&&(((Light)target).isLit()))
 		{
-			((Light)target).tick(target,Tickable.TICKID_LIGHT_FLICKERS);
+			target.tick(target,Tickable.TICKID_LIGHT_FLICKERS);
 			((Light)target).light(false);
 		}
 	}
@@ -603,7 +711,7 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 			if(A!=null)
 				level=level-CMLib.ableMapper().lowestQualifyingLevel(A.ID())+2;
 			((Wand)target).setSpell(null);
-			((Wand)target).setUsesRemaining(0);
+			target.setUsesRemaining(0);
 			doneSomething=true;
 		}
 		else
@@ -614,7 +722,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 		}
 		else
 		if((target.phyStats().ability()>0)
-		&&(!(target instanceof Coins)))
+		&&(!(target instanceof Coins))
+		&&(!(target instanceof PackagedItems)))
 		{
 			level=level-(target.basePhyStats().ability()*3);
 			target.basePhyStats().setAbility(0);
@@ -733,6 +842,9 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				if(newLastTickedDateTime==0)
 				{
 					final List<List<Item>> rivals=new ArrayList<List<Item>>(mob.numItems());
+					final List<List<Item>> corpserivals=new ArrayList<List<Item>>(mob.numItems());
+					@SuppressWarnings("unchecked")
+					final List<List<Item>>[] sets = new List[]{ rivals, corpserivals };
 					for(int i=0;i<mob.numItems();i++)
 					{
 						final Item I=mob.getItem(i);
@@ -740,13 +852,16 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						{
 							this.fixElectronicalItem(I);
 							final int rejuv = I.basePhyStats().rejuv();
+							final boolean corpseDrop = CMath.bset(I.basePhyStats().sensesMask(),PhyStats.SENSE_CORPSEDROP);
 							if(((rejuv>0)&&(rejuv!=PhyStats.NO_REJUV))
-							||(rejuv == PhyStats.ONE_JUV))
+							||(rejuv == PhyStats.ONE_JUV)
+							||(corpseDrop))
 							{
+								final List<List<Item>> set = corpseDrop?corpserivals:rivals;
 								List<Item> V=null;
-								for(int r=0;r<rivals.size();r++)
+								for(int r=0;r<set.size();r++)
 								{
-									final List<Item> V2=rivals.get(r);
+									final List<Item> V2=set.get(r);
 									final Item I2=V2.get(0);
 									if(I2.rawWornCode()==I.rawWornCode())
 									{
@@ -757,73 +872,87 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 								if(V==null)
 								{
 									V=new ArrayList<Item>(1);
-									rivals.add(V);
+									set.add(V);
 								}
 								V.add(I);
 							}
 						}
 					}
-					for(int i=0;i<rivals.size();i++)
+					for(int s=0;s<sets.length;s++)
 					{
-						final List<Item> V=rivals.get(i);
-						if((V.size()==1)||(V.get(0).rawWornCode()==0))
+						final List<List<Item>> set = sets[s];
+						for(int i=0;i<set.size();i++)
 						{
-							for(int r=0;r<V.size();r++)
+							final List<Item> V=set.get(i);
+							if((V.size()==1)||(V.get(0).rawWornCode()==0))
 							{
-								final Item I=V.get(r);
-								final int rejuv=I.basePhyStats().rejuv();
-								if((CMLib.dice().rollPercentage()<rejuv)
-								||((rejuv<0)&&(isRejuv)))
+								for(int r=0;r<V.size();r++)
 								{
-									mob.delItem(I);
-									I.destroy();
-								}
-								else
-								{
-									I.basePhyStats().setRejuv(PhyStats.NO_REJUV);
-									I.phyStats().setRejuv(PhyStats.NO_REJUV);
-								}
-							}
-						}
-						else
-						{
-							int totalChance=0;
-							for(int r=0;r<V.size();r++)
-							{
-								final Item I=V.get(r);
-								if(I.basePhyStats().rejuv()>0)
-									totalChance+=I.basePhyStats().rejuv();
-							}
-							final int chosenChance=CMLib.dice().roll(1,totalChance,0);
-							totalChance=0;
-							Item chosenI=null;
-							for(int r=0;r<V.size();r++)
-							{
-								final Item I=V.get(r);
-								final int rejuv=I.basePhyStats().rejuv();
-								if(rejuv>0)
-								{
-									if(chosenChance<=(totalChance+rejuv))
+									final Item I=V.get(r);
+									final int rejuv=I.basePhyStats().rejuv();
+									if((CMLib.dice().rollPercentage()<rejuv)
+									||((rejuv<0)&&(isRejuv)))
 									{
-										chosenI=I;
-										break;
+										mob.delItem(I);
+										I.destroy();
 									}
-									totalChance+=rejuv;
+									else
+									{
+										I.basePhyStats().setRejuv(PhyStats.NO_REJUV);
+										I.phyStats().setRejuv(PhyStats.NO_REJUV);
+										if(CMath.bset(I.basePhyStats().sensesMask(),PhyStats.SENSE_CORPSEDROP))
+										{
+											I.basePhyStats().setDisposition(I.basePhyStats().disposition()|PhyStats.IS_NOT_SEEN);
+											I.phyStats().setDisposition(I.phyStats().disposition()|PhyStats.IS_NOT_SEEN);
+										}
+									}
 								}
 							}
-							for(int r=0;r<V.size();r++)
+							else
 							{
-								final Item I=V.get(r);
-								if((chosenI!=I)
-								||((I.basePhyStats().rejuv()==PhyStats.ONE_JUV)&&(isRejuv)))
+								int totalChance=0;
+								for(int r=0;r<V.size();r++)
 								{
-									mob.delItem(I);
-									I.destroy();
+									final Item I=V.get(r);
+									if(I.basePhyStats().rejuv()>0)
+										totalChance+=I.basePhyStats().rejuv();
 								}
-								else
+								final int chosenChance=CMLib.dice().roll(1,totalChance,0);
+								totalChance=0;
+								Item chosenI=null;
+								for(int r=0;r<V.size();r++)
 								{
-									I.basePhyStats().setRejuv(PhyStats.NO_REJUV);
-									I.phyStats().setRejuv(PhyStats.NO_REJUV);
+									final Item I=V.get(r);
+									final int rejuv=I.basePhyStats().rejuv();
+									if(rejuv>0)
+									{
+										if(chosenChance<=(totalChance+rejuv))
+										{
+											chosenI=I;
+											break;
+										}
+										totalChance+=rejuv;
+									}
+								}
+								for(int r=0;r<V.size();r++)
+								{
+									final Item I=V.get(r);
+									if((chosenI!=I)
+									||((I.basePhyStats().rejuv()==PhyStats.ONE_JUV)&&(isRejuv)))
+									{
+										mob.delItem(I);
+										I.destroy();
+									}
+									else
+									{
+										I.basePhyStats().setRejuv(PhyStats.NO_REJUV);
+										I.phyStats().setRejuv(PhyStats.NO_REJUV);
+										if(CMath.bset(I.basePhyStats().sensesMask(),PhyStats.SENSE_CORPSEDROP))
+										{
+											I.basePhyStats().setDisposition(I.basePhyStats().disposition()|PhyStats.IS_NOT_SEEN);
+											I.phyStats().setDisposition(I.phyStats().disposition()|PhyStats.IS_NOT_SEEN);
+										}
+									}
 								}
 							}
 						}
@@ -1214,6 +1343,9 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				}
 			}
 		}
+		// re-clear the item cache
+		final CMMsg clearMsg = CMClass.getMsg(mob, null, null,CMMsg.MSG_WIELD, null, CMMsg.NO_EFFECT, null, CMMsg.NO_EFFECT, null);
+			mob.okMessage(mob, clearMsg);
 		// why wasn't that here before?
 		mob.recoverPhyStats();
 		mob.recoverCharStats();
@@ -1282,7 +1414,7 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				ruinDescAdder=L("@x1 is ruined beyond repair.",CMStrings.capitalizeFirstLetter(I2.name()));
 				break;
 		}
-		I2.setDescription(CMStrings.endWithAPeriod(I2.description())+" "+ruinDescAdder);
+		I2.setDescription(CMStrings.endWithAPeriod(I2.description(), '.')+" "+ruinDescAdder);
 		final String oldName=I2.Name();
 		I2.setName(CMLib.english().insertUnColoredAdjective(I2.Name(),L("ruined")));
 		final int x=I2.displayText().toUpperCase().indexOf(oldName.toUpperCase());
@@ -1342,7 +1474,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				{
 					if(M.baseCharStats().getMyClass(c)==oldC)
 					{
-						M.baseCharStats().setMyClasses(M.baseCharStats().getMyClassesStr());
+						final Pair<String, String> classInfo = M.baseCharStats().getAllClassInfo();
+						M.baseCharStats().setAllClassInfo(classInfo.first, classInfo.second);
 						break;
 					}
 				}
@@ -1350,7 +1483,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				{
 					if(M.charStats().getMyClass(c)==oldC)
 					{
-						M.charStats().setMyClasses(M.charStats().getMyClassesStr());
+						final Pair<String, String> classInfo = M.charStats().getAllClassInfo();
+						M.charStats().setAllClassInfo(classInfo.first, classInfo.second);
 						break;
 					}
 				}
@@ -1362,7 +1496,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				{
 					if(M.baseCharStats().getMyClass(c)==oldC)
 					{
-						M.baseCharStats().setMyClasses(M.baseCharStats().getMyClassesStr());
+						final Pair<String, String> classInfo = M.baseCharStats().getAllClassInfo();
+						M.baseCharStats().setAllClassInfo(classInfo.first, classInfo.second);
 						break;
 					}
 				}
@@ -1370,7 +1505,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				{
 					if(M.charStats().getMyClass(c)==oldC)
 					{
-						M.charStats().setMyClasses(M.charStats().getMyClassesStr());
+						final Pair<String, String> classInfo = M.charStats().getAllClassInfo();
+						M.charStats().setAllClassInfo(classInfo.first, classInfo.second);
 						break;
 					}
 				}
@@ -1468,7 +1604,21 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 			if((rejuv==0)||(rejuv==PhyStats.NO_REJUV))
 				rejuv=rejuvedMOB.phyStats().level();
 			if(((!rejuvedMOB.isMonster())&&(rejuvedMOB.soulMate()==null)))
+			{
+				if(rejuvedMOB.isAttributeSet(Attrib.PLAYERKILL))
+				{
+					Ability tempA =rejuvedMOB.fetchEffect("TemporaryAffects");
+					if(tempA == null)
+					{
+						tempA = CMClass.getAbility("TemporaryAffects");
+						tempA.makeLongLasting();
+						rejuvedMOB.addEffect(tempA);
+					}
+					tempA.makeLongLasting();
+					tempA.setMiscText("+PLAYERKILL 4 false");
+				}
 				rejuv=1;
+			}
 			int bodyLevel = body.phyStats().level();
 			if(bodyLevel < 1)
 				bodyLevel = 1;
@@ -1497,7 +1647,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 					{
 						int expLost=(CMath.s_int(whatToDo)+(2*XPLevel))/2;
 						expLost=CMLib.leveler().postExperience(rejuvedMOB,"ABILITY:Prayer_Resurrect",null,null,expLost, false);
-						rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",""+expLost));
+						if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+							rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",CMLib.leveler().getXPAmountTerm(expLost)));
 					}
 				}
 				else
@@ -1509,7 +1660,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 					final int xp=CMath.s_parseIntExpression(whatToDo,vars);
 					int expLost=(xp+(2*XPLevel))/2;
 					expLost=CMLib.leveler().postExperience(rejuvedMOB,"ABILITY:Prayer_Resurrect",null,null,expLost, false);
-					rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",""+expLost));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",CMLib.leveler().getXPAmountTerm(expLost)));
 				}
 				else
 				if(XPLevel>=0)
@@ -1519,7 +1671,8 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						lvl=lvl/2.0;
 					int expRestored=(int)Math.round(((100.0+(2.0*(XPLevel)))*lvl)/2.0);
 					expRestored=CMLib.leveler().postExperience(rejuvedMOB,"ABILITY:Prayer_Resurrect",null,null,expRestored, false);
-					rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",""+expRestored));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						rejuvedMOB.tell(L("^*You regain @x1 experience points.^?^.",CMLib.leveler().getXPAmountTerm(expRestored)));
 				}
 			}
 			return true;
@@ -1673,7 +1826,7 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 			}
 		}
 		if(found)
-			return new CostDef.Cost(amt, typ, curr);
+			return CMLib.utensils().createCost(typ, amt, curr);
 		return null;
 	}
 
@@ -1703,14 +1856,14 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						if(possCost != null)
 						{
 							i++;
-							amt = possCost.first.doubleValue();
-							typ = possCost.second;
-							curr = possCost.third;
+							amt = possCost.priceD();
+							typ = possCost.type();
+							curr = possCost.currency();
 						}
 					}
 					if(vdex>=vals.length)
 						vals = Arrays.copyOf(vals, vdex+1);
-					vals[vdex++]=new Cost(amt,typ,curr);
+					vals[vdex++]=CMLib.utensils().createCost(typ,amt,curr);
 				}
 			}
 			int start=startOfRange;
@@ -2134,7 +2287,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				}
 				case 'h':
 				{
-					buf.append("^<Hp^>" + mob.curState().getHitPoints() + "^</Hp^>");
+					if((c<prompt.length()-1)
+					&&(prompt.charAt(c+1)=='%')
+					&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+					{
+						buf.append("^<Hp^>" + CMath.toPct(CMath.div(mob.curState().getHitPoints(),mob.maxState().getHitPoints())) + "^</Hp^>");
+						c++;
+					}
+					else
+						buf.append("^<Hp^>" + mob.curState().getHitPoints() + "^</Hp^>");
 					c++;
 					break;
 				}
@@ -2189,7 +2350,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						{
 						case 'h':
 						{
-							buf.append(tank.curState().getHitPoints());
+							if((c<prompt.length()-1)
+							&&(prompt.charAt(c+1)=='%')
+							&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+							{
+								buf.append(CMath.toPct(CMath.div(tank.curState().getHitPoints(),tank.maxState().getHitPoints())));
+								c++;
+							}
+							else
+								buf.append(tank.curState().getHitPoints());
 							c++;
 							break;
 						}
@@ -2201,7 +2370,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						}
 						case 'm':
 						{
-							buf.append(tank.curState().getMana());
+							if((c<prompt.length()-1)
+							&&(prompt.charAt(c+1)=='%')
+							&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+							{
+								buf.append(CMath.toPct(CMath.div(tank.curState().getMana(),tank.maxState().getMana())));
+								c++;
+							}
+							else
+								buf.append(tank.curState().getMana());
 							c++;
 							break;
 						}
@@ -2213,7 +2390,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 						}
 						case 'v':
 						{
-							buf.append(tank.curState().getMovement());
+							if((c<prompt.length()-1)
+							&&(prompt.charAt(c+1)=='%')
+							&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+							{
+								buf.append(CMath.toPct(CMath.div(tank.curState().getMovement(),tank.maxState().getMovement())));
+								c++;
+							}
+							else
+								buf.append(tank.curState().getMovement());
 							c++;
 							break;
 						}
@@ -2284,7 +2469,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				}
 				case 'm':
 				{
-					buf.append("^<Mana^>" + mob.curState().getMana() + "^</Mana^>");
+					if((c<prompt.length()-1)
+					&&(prompt.charAt(c+1)=='%')
+					&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+					{
+						buf.append("^<Mana^>" + CMath.toPct(CMath.div(mob.curState().getMana(),mob.maxState().getMana())) + "^</Mana^>");
+						c++;
+					}
+					else
+						buf.append("^<Mana^>" + mob.curState().getMana() + "^</Mana^>");
 					c++;
 					break;
 				}
@@ -2316,7 +2509,7 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				case 'R':
 				{
 					if ((mob.location() != null) && CMSecurity.isAllowed(mob, mob.location(), CMSecurity.SecFlag.SYSMSGS))
-						buf.append(mob.location().roomID());
+						buf.append(CMLib.map().getExtendedRoomID(mob.location()));
 					c++;
 					break;
 				}
@@ -2375,7 +2568,15 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				}
 				case 'v':
 				{
-					buf.append("^<Move^>" + mob.curState().getMovement() + "^</Move^>");
+					if((c<prompt.length()-1)
+					&&(prompt.charAt(c+1)=='%')
+					&&((c>=prompt.length()-2)||(!Character.isLetter(prompt.charAt(c+2)))))
+					{
+						buf.append("^<Move^>" + CMath.toPct(CMath.div(mob.curState().getMovement(),mob.maxState().getMovement())) + "^</Move^>");
+						c++;
+					}
+					else
+						buf.append("^<Move^>" + mob.curState().getMovement() + "^</Move^>");
 					c++;
 					break;
 				}
@@ -2517,6 +2718,40 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 							buf.append((FR==null)?"":FR.name());
 							c+=2;
 							break;
+						case 'w':
+						{
+							final int weatherIndex = A.getClimateObj().weatherType(mob.location());
+							if((weatherIndex>=0)&&(weatherIndex<Climate.WEATHER_DESCS.length))
+								buf.append(Climate.WEATHER_DESCS[weatherIndex].toLowerCase());
+							c+=2;
+							break;
+						}
+						case 'W':
+							buf.append(A.getClimateObj().weatherDescription(mob.location()));
+							c+=2;
+							break;
+						case 't':
+							buf.append(A.getTimeObj().getShortestTimeDescription());
+							c+=2;
+							break;
+						case 'T':
+							buf.append(A.getTimeObj().timeDescription(mob, R));
+							c+=2;
+							break;
+						case 'r':
+						{
+							if(R!=null)
+							{
+								final String domType;
+								if((R.domainType()&Room.INDOORS)==0)
+									domType=Room.DOMAIN_OUTDOOR_DESCS[R.domainType()].toLowerCase();
+								else
+									domType=Room.DOMAIN_INDOORS_DESCS[CMath.unsetb(R.domainType(),Room.INDOORS)].toLowerCase();
+								buf.append(domType);
+							}
+							c+=2;
+							break;
+						}
 						default:
 							c+=1;
 							break;
@@ -2635,7 +2870,9 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 		final Vector<Race> racesToBaseFrom=new Vector<Race>();
 		final Race human=CMClass.getRace("Human");
 		final Race halfling=CMClass.getRace("Halfling");
-		if((raceID.length()>1)&&(!raceID.endsWith("Race"))&&(Character.isUpperCase(raceID.charAt(0))))
+		if((raceID.length()>1)
+		&&(!raceID.endsWith("Race"))
+		&&(Character.isUpperCase(raceID.charAt(0))))
 		{
 			int lastStart=0;
 			int c=1;
@@ -2846,6 +3083,17 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				return R;
 		}
 		return null;
+	}
+
+	private static final String[] ELEMENTS = new String[] {"Earth", "Air", "Water", "Electricity","Fire" };
+
+	private boolean isPureElemental(final Race R)
+	{
+		if(R==null)
+			return false;
+		return R.racialCategory().equals("Elemental")
+				&&R.ID().endsWith("Elemental")
+				&&(CMParms.containsIgnoreCase(ELEMENTS,R.ID().substring(0,R.ID().length()-9)));
 	}
 
 	@Override
@@ -3120,6 +3368,41 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 			}
 		}
 		else
+		if(((isPureElemental(motherR)&&(!isPureElemental(fatherR)))
+			||(isPureElemental(fatherR)&&(!isPureElemental(motherR))))
+		&&(motherR != null)
+		&&(fatherR != null))
+		{
+			final Race elemR=isPureElemental(motherR)?motherR:fatherR;
+			final String elemName = elemR.ID().substring(0,elemR.ID().length()-9);
+			R=isPureElemental(motherR)?fatherR:motherR;
+			if((R!=null)&&(!R.ID().startsWith(elemName)))
+			{
+				final String halfRace=elemName+R.ID();
+				Race testR=CMClass.getRace(halfRace);
+				if((testR!=null)&&(testR.isGeneric()))
+				{
+					if(CMLib.database().isRaceExpired(halfRace))
+					{
+						CMLib.database().DBDeleteRace(halfRace);
+						CMClass.delRace(testR);
+						testR=null;
+					}
+				}
+				if(testR!=null)
+					R=testR;
+				else
+				{
+					R=R.mixRace(elemR,halfRace,CMStrings.capitalizeAndLower(elemName+" "+R.name()));
+					if(R.isGeneric() && (!R.ID().equals(motherRaceID))&& (!R.ID().equals(fatherRaceID)))
+					{
+						CMClass.addRace(R);
+						CMLib.database().DBCreateRace(R.ID(),R.racialParms());
+					}
+				}
+			}
+		}
+		else
 		{
 			String first=null;
 			if(motherRaceID.length()==fatherRaceID.length())
@@ -3270,11 +3553,13 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 		}
 	}
 
-	protected CostManager createCostManager(final CostType costType, final Double value, final String curr)
+	@Override
+	public CostManager createCostManager(final CostType costType, final double value, final String curr)
 	{
 		return new CostManager()
 		{
 			final String currency = curr;
+			final int valuei = (int)Math.round(value);
 			/**
 			 * Returns a simple description of the Type of
 			 * this cost.  A MOB and sample value is required for
@@ -3293,9 +3578,9 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 					break;
 				case GOLD:
 					if(currency != null)
-						ofWhat = CMLib.beanCounter().getDenominationName(currency, value.doubleValue());
+						ofWhat = CMLib.beanCounter().getDenominationName(currency, value);
 					else
-						ofWhat = CMLib.beanCounter().getDenominationName(mob, value.doubleValue());
+						ofWhat = CMLib.beanCounter().getDenominationName(mob, value);
 					break;
 				case PRACTICE:
 					ofWhat = "practice points";
@@ -3330,25 +3615,25 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				switch(costType)
 				{
 				case XP:
-					return value.intValue() + " XP";
+					return valuei + " XP";
 				case QP:
-					return value.intValue() + " quest pts";
+					return valuei + " quest pts";
 				case MANA:
-					return value.intValue() + " mana";
+					return valuei + " mana";
 				case HITPOINT:
-					return value.intValue() + " " + ((value.intValue() == 1) ? "hit point" : "hit points");
+					return valuei + " " + ((valuei == 1) ? "hit point" : "hit points");
 				case GOLD:
 				{
 					if(currency != null)
-						return CMLib.beanCounter().abbreviatedPrice(currency, value.doubleValue());
+						return CMLib.beanCounter().abbreviatedPrice(currency, value);
 					else
 					if (mob == null)
-						return CMLib.beanCounter().abbreviatedPrice("", value.doubleValue());
+						return CMLib.beanCounter().abbreviatedPrice("", value);
 					else
-						return CMLib.beanCounter().abbreviatedPrice(mob, value.doubleValue());
+						return CMLib.beanCounter().abbreviatedPrice(mob, value);
 				}
 				default:
-					return value.intValue() + " " + ((value.intValue() == 1) ? costType.name().toLowerCase() : CMLib.english().makePlural(costType.name().toLowerCase()));
+					return valuei + " " + ((valuei == 1) ? costType.name().toLowerCase() : CMLib.english().makePlural(costType.name().toLowerCase()));
 				}
 			}
 
@@ -3363,24 +3648,24 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				switch(costType)
 				{
 				case XP:
-					return student.getExperience() >= value.intValue();
+					return student.getExperience() >= valuei;
 				case GOLD:
 					if(currency != null)
-						return CMLib.beanCounter().getTotalAbsoluteValue(student,currency) >= value.doubleValue();
+						return CMLib.beanCounter().getTotalAbsoluteValue(student,currency) >= value;
 					else
-						return CMLib.beanCounter().getTotalAbsoluteNativeValue(student) >= value.doubleValue();
+						return CMLib.beanCounter().getTotalAbsoluteNativeValue(student) >= value;
 				case TRAIN:
-					return student.getTrains() >= value.intValue();
+					return student.getTrains() >= valuei;
 				case PRACTICE:
-					return student.getPractices() >= value.intValue();
+					return student.getPractices() >= valuei;
 				case QP:
-					return student.getQuestPoint() >= value.intValue();
+					return student.getQuestPoint() >= valuei;
 				case MANA:
-					return student.curState().getMana() >= value.intValue();
+					return student.curState().getMana() >= valuei;
 				case MOVEMENT:
-					return student.curState().getMovement() >= value.intValue();
+					return student.curState().getMovement() >= valuei;
 				case HITPOINT:
-					return student.curState().getHitPoints() >= value.intValue();
+					return student.curState().getHitPoints() >= valuei;
 				}
 				return false;
 			}
@@ -3395,31 +3680,31 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 				switch(costType)
 				{
 				case XP:
-					CMLib.leveler().postExperience(student, "COST:", null, "", -value.intValue(), true);
+					CMLib.leveler().postExperience(student, "COST:", null, "", -valuei, true);
 					break;
 				case GOLD:
 					if(currency != null)
-						CMLib.beanCounter().subtractMoney(student, currency, value.doubleValue());
+						CMLib.beanCounter().subtractMoney(student, currency, value);
 					else
-						CMLib.beanCounter().subtractMoney(student, value.doubleValue());
+						CMLib.beanCounter().subtractMoney(student, value);
 					break;
 				case TRAIN:
-					student.setTrains(student.getTrains() - value.intValue());
+					student.setTrains(student.getTrains() - valuei);
 					break;
 				case PRACTICE:
-					student.setPractices(student.getPractices() - value.intValue());
+					student.setPractices(student.getPractices() - valuei);
 					break;
 				case QP:
-					student.setQuestPoint(student.getQuestPoint() - value.intValue());
+					student.setQuestPoint(student.getQuestPoint() - valuei);
 					break;
 				case MANA:
-					student.curState().adjMana(-value.intValue(), student.maxState());
+					student.curState().adjMana(-valuei, student.maxState());
 					break;
 				case MOVEMENT:
-					student.curState().adjMovement(-value.intValue(), student.maxState());
+					student.curState().adjMovement(-valuei, student.maxState());
 					break;
 				case HITPOINT:
-					student.curState().adjHitPoints(-value.intValue(), student.maxState());
+					student.curState().adjHitPoints(-valuei, student.maxState());
 					break;
 				}
 			}
@@ -3427,15 +3712,132 @@ public class CoffeeUtensils extends StdLibrary implements CMMiscUtils
 	}
 
 	@Override
-	public CostManager createCostManager(final CostType costType, final Double value)
+	public CostManager createCostManager(final CostType costType, final double value)
 	{
 		return createCostManager(costType, value, null);
 	}
 
-	@Override
-	public CostManager createCostManager(final Cost cost)
+	/**
+	 * A final cost is an integer, and the type, and possibly
+	 * a currency.
+	 *
+	 * @author Bo Zimmerman
+	 *
+	 */
+	public static class CostImpl implements Cost
 	{
-		return createCostManager(cost.second, cost.first, cost.third);
+		/**
+		 * The amount of the cost type as double
+		 */
+		private final double amount;
+		/**
+		 * The amount of the cost type as int
+		 */
+		private final int iamount;
+		/**
+		 * The type of the cost
+		 */
+		private final CostType type;
+		/**
+		 * If the type is gold, in what currency
+		 */
+		private final String currency;
+
+		/**
+		 * Construct a Cost object
+		 * @param amt the amount
+		 * @param type the cost type
+		 * @param currency the currency type
+		 */
+		public CostImpl(final double amt, final CostType type, final String currency)
+		{
+			this.amount=amt;
+			this.type=type;
+			this.currency=currency;
+			this.iamount=(int)Math.round(amount);
+		}
+
+		/**
+		 * Construct a Cost object
+		 * @param amt the amount
+		 * @param type the cost type
+		 */
+		public CostImpl(final double amt, final CostType type)
+		{
+			this(amt,type,"");
+		}
+
+		/**
+		 * Produce a string representation of this cost.
+		 * @return a string representation of this cost.
+		 */
+		@Override
+		public String value()
+		{
+			return amount+" "+type.name()+" "+currency;
+		}
+
+		/**
+		 * Returns the amount;
+		 * @return the amount
+		 */
+		@Override
+		public double priceD()
+		{
+			return amount;
+		}
+
+		/**
+		 * Returns the amount;
+		 * @return the amount
+		 */
+		@Override
+		public int priceI()
+		{
+			return iamount;
+		}
+
+		/**
+		 * Returns the cost type
+		 * @return the cost type
+		 */
+		@Override
+		public CostType type()
+		{
+			return this.type;
+		}
+
+		/**
+		 * Returns the currency
+		 * @return the currency
+		 */
+		@Override
+		public String currency()
+		{
+			return this.currency;
+		}
+
+		/**
+		 * Derive cost from a string representation of this cost.
+		 * @param str a string representation of this cost.
+		 * @return a cost object
+		 */
+		@Override
+		public Cost valueOf(final String str)
+		{
+			final String[] parts = str.split(" ");
+			if(parts.length<3)
+				return null;
+			final double first = CMath.s_double(parts[0]);
+			final CostType typ = (CostType)CMath.s_valueOf(CostType.class, parts[1]);
+			return new CostImpl(first, typ, parts[2]);
+		}
+	}
+
+	@Override
+	public Cost createCost(final CostType costType, final double value, final String curr)
+	{
+		return new CostImpl(value, costType, curr);
 	}
 
 	@Override

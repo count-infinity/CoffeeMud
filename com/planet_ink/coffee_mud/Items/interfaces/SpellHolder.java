@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,6 +46,14 @@ public interface SpellHolder
 	 * @return the list of ability objects that this item contains
 	 */
 	public List<Ability> getSpells();
+
+	/**
+	 * Sets the list of ability objects that this item contains.
+	 * @see SpellHolder#getSpellList()
+	 * @see SpellHolder#setSpellList(String)
+	 * @param spells the list of ability objects that this item contains
+	 */
+	public void setSpells(final List<Ability> spells);
 
 	/**
 	 * Gets the list of abilities that this item contains as

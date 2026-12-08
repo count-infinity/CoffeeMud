@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,6 +55,12 @@ public class Prop_Transporter extends Property implements TriggeredAffect
 	protected int transCode=-1;
 	protected String roomID = "START";
 	protected boolean sendEnter = false;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([ROOM_ID(prompt=Target Room ID/colh=Target)..;](;(SENDENTER=[CONFIRM(prompt=Enter Notify/colh=Notify)])))";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)

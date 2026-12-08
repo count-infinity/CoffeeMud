@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,17 @@ public class MobileAggressive extends Mobile
 	public String ID()
 	{
 		return "MobileAggressive";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+			+ super.activeParmsFormat() + "/"
+			+ mobileParmsFormat() + "/"
+			+ veryA.aggressiveParmsFormat()
+			+ ")...)"
+			+ veryA.aggressiveMaskFormat();
 	}
 
 	protected int	tickWait	= 0;
@@ -84,16 +95,32 @@ public class MobileAggressive extends Mobile
 		attackMsg=CMParms.getParmStr(newParms,"MESSAGE",null);
 		tickDown=tickWait;
 		aggressiveTickDown=tickWait;
-		final Vector<String> V=CMParms.parse(newParms.toUpperCase());
+		final List<String> V=CMParms.parse(newParms.toUpperCase());
 		levelcheck=V.remove("CHECKLEVEL");
 		mobkill=V.remove("MOBKILL");
 		noGangUp=V.remove("NOGANG")||V.remove("NOGANGUP");
 		misbehave=V.remove("MISBEHAVE");
 		V.removeAll(getMobileRemovables());
-		maskStr = CMLib.masking().separateZapperMask(CMParms.combineQuoted(V, 0));
+		maskStr = CMLib.masking().separateZapperMask(V);
+		final Collection<String> removables = getMobileRemovables();
 		this.mask=null;
 		if(maskStr.length()>0)
 			this.mask=CMLib.masking().getPreCompiledMask(maskStr);
+		String fixedParms = newParms;
+		for(int i=0;i<fixedParms.length();i++)
+		{
+			final char c=fixedParms.charAt(i);
+			if((c=='+')||(c=='-'))
+			{
+				int sp = fixedParms.indexOf(' ',i);
+				if(sp<0)
+					sp=fixedParms.length();
+				final String chk = fixedParms.substring(i,sp).toUpperCase();
+				if(removables.contains(chk))
+					fixedParms = fixedParms.substring(0,i)+fixedParms.substring(sp);
+			}
+		}
+		this.veryA.setParms(fixedParms);
 	}
 
 	@Override

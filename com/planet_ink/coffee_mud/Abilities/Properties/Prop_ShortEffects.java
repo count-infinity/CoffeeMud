@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,6 +99,16 @@ public class Prop_ShortEffects extends Property
 		}
 		if(newMiscText.trim().length()>0)
 			mask=CMLib.masking().getPreCompiledMask(newMiscText);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((("
+				+"([CHOICES(choices=OWNER,WEARER,REMOTEOK,LONGTIMEOK/prompt=Flag/colh=Flag)])/"
+				+"([NUMBER(prompt=Max Ticks/colh=Ticks)])/"
+				+"((\")[ROOM_ID(prompt=Room ID/colh=RID)...](\")))..."
+				+";)([ZAPPERMASK(prompt=Mask/colh=Mask).. ]))";
 	}
 
 	protected Set<MOB> getBadInvokers()

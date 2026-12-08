@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -108,10 +108,13 @@ public class Archon extends StdCharClass implements ArchonOnly
 		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Amputation",100,"",true,SecretFlag.SECRET);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Scarring",100,"",true,SecretFlag.SECRET);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Archon_MarkOOC",100,"",true,SecretFlag.SECRET);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Archon_LLMIFY",100,"",true,SecretFlag.SECRET);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Archon_InstanceDisplay",100,"",true,SecretFlag.SECRET);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Chant_AlterTime",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Spell_Majesty",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Chant_MoveSky",true);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Chant_NectarWeave",true);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Prayer_WaterToWine",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),30,"Fighter_Bulldog",true);
 	}
 

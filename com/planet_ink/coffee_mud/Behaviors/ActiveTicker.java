@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -81,6 +81,20 @@ public class ActiveTicker extends StdBehavior
 		tickReset();
 	}
 	
+	protected String activeParmsFormat()
+	{
+		return 	"(MIN=[NUMBER(prompt=Min Ticks/colh=Min)])/"
+				+"(MAX=[NUMBER(prompt=Max Ticks/colh=Max)])/"
+				+"(CHANCE=[NUMBER(prompt=Chance Percent/colh=Chance)])/"
+				+"(MINGRP=[NUMBER(prompt=Min Group/colh=MinG)])";
+	}
+	
+	@Override
+	public String parmsFormat()
+	{
+		return "((" + activeParmsFormat()+")...)";
+	}
+
 	protected Map<String,String> getCleanedParms()
 	{
 		final Map<String,String> ps = CMParms.parseEQParms(parms);
@@ -152,7 +166,7 @@ public class ActiveTicker extends StdBehavior
 				tickReset();
 				if((ticking instanceof MOB)&&(!canActAtAll(ticking)))
 					return false;
-				if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+				if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 					return false;
 				return canChance();
 			}

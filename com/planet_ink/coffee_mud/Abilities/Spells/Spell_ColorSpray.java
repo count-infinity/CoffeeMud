@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,6 +47,12 @@ public class Spell_ColorSpray extends Spell
 	public String name()
 	{
 		return localizedName;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([CHOICES(choices=UNCONSCIOUS,STUNNED/prompt=Effect state/colh=State)])";
 	}
 
 	@Override

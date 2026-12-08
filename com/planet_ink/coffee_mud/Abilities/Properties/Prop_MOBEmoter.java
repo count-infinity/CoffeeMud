@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,6 +66,12 @@ public class Prop_MOBEmoter extends Property
 		emoter = CMClass.getBehavior("Emoter");
 		if(emoter!=null)
 			emoter.setParms(newText);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([BEHAVIOR_ID(prompt=Behavior/colh=Behavior)])[STRING(prompt=Emoter Args/colh=EmoArgs).. ])";
 	}
 
 	@Override

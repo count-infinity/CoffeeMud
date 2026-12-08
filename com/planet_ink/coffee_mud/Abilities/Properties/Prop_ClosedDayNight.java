@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Abilities.Properties;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -133,6 +134,9 @@ public class Prop_ClosedDayNight extends Property
 			if(s.equals("SLEEP"))
 				sleepFlag=true;
 			else
+			if(s.equals("NIGHT"))
+				dayFlag=false;
+			else
 			if(s.equals("LOCKUP"))
 				lockupFlag=true;
 			else
@@ -176,6 +180,17 @@ public class Prop_ClosedDayNight extends Property
 				}
 			}
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((\")(([CHOICES(choices=DAY,NIGHT,SLEEP,LOCKUP,SIT/prompt=Flags/colh=Flags)])/"
+			+ "(HOURS=[NUMBER(prompt=Open Hr/colh=Open)]-[NUMBER(prompt=Close Hr/colh=Close)])/"
+			+ "(HOME=[STRING(prompt=Home/colh=Home)..\"])/"
+			+ "(SHOPMSG=[STRING(prompt=Shop Msg/colh=ShpMsg)..\"])/"
+			+ "(WARNMSG[NUMBER(prompt=Percentage 0-100/colh=Pct)]=[STRING(prompt=Warn Msg/colh=WMsg)..\"]))(\"))..."
+			+ "(MASK=(\")[ZAPPERMASK(prompt=Mask/colh=Mask).. ](\"))";
 	}
 
 	@Override
@@ -384,12 +399,15 @@ public class Prop_ClosedDayNight extends Property
 						final ShopKeeper sk=CMLib.coffeeShops().getShopKeeper(affected);
 						if(sk!=null)
 							CMLib.commands().postSay((MOB)affected,null,(shopMsg!=null)?shopMsg:L("Sorry, I'm off right now.  Try me tomorrow."),false,false);
-						final Ability A=CMClass.getAbility("Skill_Track");
-						if(A!=null)
+						if(!CMSecurity.isDisabled(DisFlag.MOBILITY))
 						{
-							A.setAbilityCode(1);
-							final List<String> lst = new XVector<String>(CMLib.map().getExtendedRoomID(R), "NPC");
-							A.invoke(mob,lst,R,true,0);
+							final Ability A=CMClass.getAbility("Skill_Track");
+							if(A!=null)
+							{
+								A.setAbilityCode(1);
+								final List<String> lst = new XVector<String>(CMLib.map().getExtendedRoomID(R), "NPC");
+								A.invoke(mob,lst,R,true,0);
+							}
 						}
 						return true;
 					}

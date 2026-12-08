@@ -3,6 +3,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Move;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -21,7 +22,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,6 +48,13 @@ public class Patroller extends ActiveTicker
 	protected int canImproveCode()
 	{
 		return Behavior.CAN_MOBS | Behavior.CAN_ITEMS;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(([STRING(prompt=Patrol parm/colh=Parm)])...)"
+				+ "((([;])/([\\/]))(([STRING(prompt=Patrol step/colh=Step)])...))";
 	}
 
 	@Override
@@ -170,7 +178,7 @@ public class Patroller extends ActiveTicker
 
 		if((startRoom.get()==null)&&(ticking instanceof Physical))
 			startRoom=new WeakReference<Room>(CMLib.map().roomLocation((Physical)ticking));
-		if(canAct(ticking,tickID))
+		if(canAct(ticking,tickID) && !CMSecurity.isDisabled(DisFlag.MOBILITY))
 		{
 			tickStatus=Tickable.STATUS_MISC+0;
 			if(!rideOk)
@@ -545,6 +553,7 @@ public class Patroller extends ActiveTicker
 								{
 									if((((Rideable)ticking).rideBasis()!=Rideable.Basis.FURNITURE_SIT)
 									&&(((Rideable)ticking).rideBasis()!=Rideable.Basis.FURNITURE_TABLE)
+									&&(((Rideable)ticking).rideBasis()!=Rideable.Basis.FURNITURE_HOOK)
 									&&(((Rideable)ticking).rideBasis()!=Rideable.Basis.ENTER_IN)
 									&&(((Rideable)ticking).rideBasis()!=Rideable.Basis.FURNITURE_SLEEP)
 									&&(((Rideable)ticking).rideBasis()!=Rideable.Basis.LADDER))
@@ -554,7 +563,7 @@ public class Patroller extends ActiveTicker
 										{
 											tickStatus=Tickable.STATUS_MISC+30;
 											thatRoom.bringMobHere((MOB)R,true);
-											((MOB)R).setRiding((Rideable)ticking);
+											R.setRiding((Rideable)ticking);
 											tickStatus=Tickable.STATUS_MISC+31;
 											CMLib.commands().postLook((MOB)R,true);
 											thatRoom.show((MOB)R,thatRoom,E,CMMsg.MASK_ALWAYS|CMMsg.MSG_ENTER,null);

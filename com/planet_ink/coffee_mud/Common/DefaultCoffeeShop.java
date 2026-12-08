@@ -1,5 +1,7 @@
 package com.planet_ink.coffee_mud.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
+import com.planet_ink.coffee_mud.core.interfaces.Readable;
 import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ViewType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -9,6 +11,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShelfAdjuster;
 import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShelfProduct;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -20,10 +23,10 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,6 +57,8 @@ public class DefaultCoffeeShop implements CoffeeShop
 	WeakReference<ShopKeeper>		shopKeeper			= null;
 	public SVector<Environmental>	enumerableInventory	= new SVector<Environmental>(); // for Only Inventory situations
 	public List<ShelfProduct>		storeInventory		= new SVector<ShelfProduct>();
+	public Map<String,ShopProvider>	shopProviders		= new STreeMap<String, ShopProvider>();
+	public Map<String,ShelfAdjuster>shelfAdjusters		= new STreeMap<String, ShelfAdjuster>();
 	protected volatile Integer		contentHash			= null;
 
 	private static Converter<ShelfProduct,Environmental> converter=new Converter<ShelfProduct,Environmental>()
@@ -61,7 +66,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 		@Override
 		public Environmental convert(final ShelfProduct obj)
 		{
-			return obj.product;
+			return obj.product();
 		}
 	};
 
@@ -152,14 +157,15 @@ public class DefaultCoffeeShop implements CoffeeShop
 		enumerableInventory=new SVector<Environmental>();
 		this.contentHash = null;
 		final Hashtable<Environmental,Environmental> copyFix=new Hashtable<Environmental,Environmental>();
+		final ShoppingLibrary shops = CMLib.coffeeShops();
 		for(final ShelfProduct SP: E.storeInventory)
 		{
-			if(SP.product!=null)
+			if(SP.product()!=null)
 			{
-				final Environmental I3=(Environmental)SP.product.copyOf();
-				copyFix.put(SP.product,I3);
+				final Environmental I3=(Environmental)SP.product().copyOf();
+				copyFix.put(SP.product(),I3);
 				stopTicking(I3);
-				storeInventory.add(new ShelfProduct(I3,SP.number,SP.price));
+				storeInventory.add(shops.createShelfProduct(I3,SP.number(),SP.priceCode(),SP.currency()));
 				this.contentHash = null;
 			}
 		}
@@ -195,7 +201,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 		for(final Environmental E : enumerableInventory)
 			E.destroy();
 		for(final ShelfProduct SP : storeInventory)
-			SP.product.destroy();
+			SP.product().destroy();
 		enumerableInventory.clear();
 		storeInventory.clear();
 		this.contentHash=null;
@@ -316,13 +322,18 @@ public class DefaultCoffeeShop implements CoffeeShop
 	}
 
 	@Override
-	public Environmental addStoreInventory(Environmental thisThang, int number, final int price)
+	public Environmental addStoreInventory(Environmental thisThang, int number, final int priceCode)
 	{
 		if(number<0)
 			number=1;
-		if((thisThang instanceof LandTitle)
-		&&(isSold(ShopKeeper.DEAL_LANDSELLER)||isSold(ShopKeeper.DEAL_CLANDSELLER)))
-			return null; // prevent duplicates, since landsellers auto-generate titles in their inventory
+
+		this.checkInternalProviders();
+		for(final ShopProvider provider : shopProviders.values())
+		{
+			// if the item is already provided by the provider, don't put it on the shelf
+			if(provider.claim(thisThang, null, this, startRoom())!=null)
+				return null;
+		}
 		if((isSold(ShopKeeper.DEAL_INVENTORYONLY))&&(!inEnumerableInventory(thisThang)))
 		{
 			final Environmental E=preSaleCopyFix(thisThang);
@@ -332,6 +343,8 @@ public class DefaultCoffeeShop implements CoffeeShop
 				this.contentHash = null;
 			}
 		}
+		final ShoppingLibrary shops = CMLib.coffeeShops();
+		final String currency = CMLib.beanCounter().getCurrency(shopKeeper());
 		final Environmental originalUncopiedThang=thisThang;
 		if(thisThang instanceof InnKey)
 		{
@@ -342,7 +355,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 				if(!copy.amDestroyed())
 				{
 					((InnKey)copy).hangOnRack(shopKeeper());
-					storeInventory.add(new ShelfProduct(copy,1,-1));
+					storeInventory.add(shops.createShelfProduct(copy,1,-1,currency));
 					this.contentHash = null;
 				}
 			}
@@ -355,22 +368,22 @@ public class DefaultCoffeeShop implements CoffeeShop
 			{
 				for(final ShelfProduct SP : storeInventory)
 				{
-					copy=SP.product;
+					copy=SP.product();
 					if(copy.Name().equals(thisThang.Name()))
 					{
-						SP.number+=number;
-						if(price>0)
-							SP.price=price;
+						SP.adjNumber(number);
+						if(priceCode>0)
+							SP.setPriceCode(priceCode);
 						this.contentHash = null;
 						return copy;
 					}
 				}
-				storeInventory.add(new ShelfProduct(thisThang,number,price));
+				storeInventory.add(shops.createShelfProduct(thisThang,number,priceCode,currency));
 				this.contentHash = null;
 			}
 		}
 		if(originalUncopiedThang instanceof Item)
-			((Item)originalUncopiedThang).destroy();
+			originalUncopiedThang.destroy();
 		return thisThang;
 	}
 
@@ -380,12 +393,12 @@ public class DefaultCoffeeShop implements CoffeeShop
 		int weight=0;
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(SP.product instanceof Physical)
+			if(SP.product() instanceof Physical)
 			{
-				if(SP.number<=1)
-					weight+=((Physical)SP.product).phyStats().weight();
+				if(SP.number()<=1)
+					weight+=((Physical)SP.product()).phyStats().weight();
 				else
-					weight+=(((Physical)SP.product).phyStats().weight()*SP.number);
+					weight+=(((Physical)SP.product()).phyStats().weight()*SP.number());
 			}
 		}
 		return weight;
@@ -397,12 +410,23 @@ public class DefaultCoffeeShop implements CoffeeShop
 		int num=0;
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(SP.number<=1)
+			if(SP.number()<=1)
 				num++;
 			else
-				num+=SP.number;
+				num+=SP.number();
 		}
 		return num;
+	}
+
+	@Override
+	public List<Environmental> createListInventory(final MOB buyer, final Room shopHomeRoom)
+	{
+		final List<Environmental> inventory = new XArrayList<Environmental>(getStoreInventory());
+		this.checkInternalProviders();
+		for(final ShopProvider provider : shopProviders.values())
+			for(final ShelfProduct P : provider.getStock(buyer, this, shopHomeRoom))
+				inventory.add(P.product());
+		return inventory;
 	}
 
 	@Override
@@ -422,13 +446,67 @@ public class DefaultCoffeeShop implements CoffeeShop
 		}
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(shopCompare(SP.product,thisThang))
+			if(shopCompare(SP.product(),thisThang))
 			{
 				storeInventory.remove(SP);
-				SP.product.destroy();
+				SP.product().destroy();
 			}
 		}
 		this.contentHash = null;
+	}
+
+	@Override
+	public boolean hasShopProvider(final String ID)
+	{
+		return shopProviders.containsKey(ID);
+	}
+
+	@Override
+	public void addShopProvider(final ShopProvider provider)
+	{
+		if(hasShopProvider(provider.ID()))
+			return;
+		shopProviders.put(provider.ID(), provider);
+	}
+
+	@Override
+	public void delShopProvider(final ShopProvider provider)
+	{
+		shopProviders.remove(provider.ID());
+	}
+
+	@Override
+	public boolean hasShelfAdjuster(String ID)
+	{
+		return shelfAdjusters.containsKey(ID);
+	}
+
+	@Override
+	public void addShelfAdjuster(ShelfAdjuster adjuster)
+	{
+		if(hasShopProvider(adjuster.ID()))
+			return;
+		shelfAdjusters.put(adjuster.ID(), adjuster);
+	}
+
+	@Override
+	public void delShelfAdjuster(ShelfAdjuster adjuster)
+	{
+		shopProviders.remove(adjuster.ID());
+	}
+
+	private synchronized void checkInternalProviders()
+	{
+		if(isSold(ShopKeeper.DEAL_LANDSELLER)
+		||isSold(ShopKeeper.DEAL_CLANDSELLER)
+		||isSold(ShopKeeper.DEAL_SHIPSELLER)
+		||isSold(ShopKeeper.DEAL_CSHIPSELLER))
+		{
+			final String realEstateID = "RealEstateShopProvider"; //TODO: yuck!
+			if(hasShopProvider(realEstateID))
+				return;
+			addShopProvider(CMLib.coffeeShops().createRealEstateProvider());
+		}
 	}
 
 	@Override
@@ -439,14 +517,19 @@ public class DefaultCoffeeShop implements CoffeeShop
 		if(item==null)
 			item=CMLib.english().fetchEnvironmental(storeInv,name,false);
 		if((item==null)
-		&&(mob!=null)
-		&&((isSold(ShopKeeper.DEAL_LANDSELLER))||(isSold(ShopKeeper.DEAL_CLANDSELLER))
-			||(isSold(ShopKeeper.DEAL_SHIPSELLER))||(isSold(ShopKeeper.DEAL_CSHIPSELLER))))
+		&&(mob!=null))
 		{
-			final List<Environmental> titles=CMLib.coffeeShops().addRealEstateTitles(new ArrayList<Environmental>(0),mob,this,startRoom());
-			item=CMLib.english().fetchEnvironmental(titles,name,true);
-			if(item==null)
-				item=CMLib.english().fetchEnvironmental(titles,name,false);
+			checkInternalProviders();
+			for(final ShopProvider provider : shopProviders.values())
+			{
+				final Collection<ShelfProduct> provideds=provider.getStock(mob,this,startRoom());
+				final Collection<Environmental> provInv=new ConvertingCollection<ShelfProduct,Environmental>(provideds,converter);
+				item=CMLib.english().fetchEnvironmental(provInv,name,true);
+				if(item==null)
+					item=CMLib.english().fetchEnvironmental(provInv,name,false);
+				if(item != null)
+					break;
+			}
 		}
 		if(item!=null)
 			return true;
@@ -454,28 +537,93 @@ public class DefaultCoffeeShop implements CoffeeShop
 	}
 
 	@Override
-	public int stockPrice(final Environmental likeThis)
+	public int stockPriceCode(final Environmental likeThis)
 	{
 		if(likeThis==null)
 			return -1;
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(shopCompare(SP.product,likeThis))
-				return SP.price;
+			if(shopCompare(SP.product(),likeThis))
+				return SP.priceCode();
+		}
+		checkInternalProviders();
+		for(final ShopProvider provider : shopProviders.values())
+		{
+			final Collection<ShelfProduct> provideds=provider.getStock(null,this,startRoom());
+			for(final ShelfProduct E : provideds)
+			{
+				if(shopCompare(E.product(),likeThis))
+					return E.priceCode();
+			}
 		}
 		return -1;
 	}
 
+	private ShelfProduct getBasicShelfStock(final MOB forMob, final Environmental likeThis)
+	{
+		if(likeThis==null)
+			return null;
+		for(final ShelfProduct SP : storeInventory)
+		{
+			if(shopCompare(SP.product(),likeThis))
+				return SP;
+		}
+		checkInternalProviders();
+		for(final ShopProvider provider : shopProviders.values())
+		{
+			final Collection<ShelfProduct> provideds=provider.getStock(forMob,this,startRoom());
+			for(final ShelfProduct E : provideds)
+			{
+				if(shopCompare(E.product(),likeThis))
+					return E;
+			}
+		}
+		for(final ShopProvider provider : shopProviders.values())
+		{
+			final ShelfProduct SP = provider.claim(likeThis, forMob, this, startRoom());
+			if(SP != null)
+				return SP;
+		}
+		return null;
+	}
+	
 	@Override
-	public int numberInStock(final Environmental likeThis)
+	public ShelfProduct getShelfStock(final MOB forMob, final Environmental likeThis)
+	{
+		ShelfProduct P = getBasicShelfStock(forMob, likeThis);
+		if(P == null)
+			return null;
+		for(final ShelfAdjuster adjuster : shelfAdjusters.values())
+		{
+			ShelfProduct p = adjuster.adjustShelf(P, forMob, this, startRoom());
+			if(p != null)
+				P = p;
+		}
+		return P;
+	}
+
+	@Override
+	public int numberInStock(final MOB buyerM, final Environmental likeThis)
 	{
 		if(likeThis==null)
 			return -1;
 		int num=0;
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(shopCompare(SP.product,likeThis))
-				num+=SP.number;
+			if(shopCompare(SP.product(),likeThis))
+				num+=SP.number();
+		}
+		if(buyerM != null)
+		{
+			checkInternalProviders();
+			for(final ShopProvider provider : shopProviders.values())
+			{
+				for(final ShelfProduct SP : provider.getStock(buyerM,this,startRoom()))
+				{
+					if(shopCompare(SP.product(),likeThis))
+						num+=SP.number();
+				}
+			}
 		}
 		return num;
 	}
@@ -488,14 +636,19 @@ public class DefaultCoffeeShop implements CoffeeShop
 		if(item==null)
 			item=CMLib.english().fetchEnvironmental(storeInv,name,false);
 		if((item==null)
-		&&((isSold(ShopKeeper.DEAL_LANDSELLER))||(isSold(ShopKeeper.DEAL_CLANDSELLER))
-		   ||(isSold(ShopKeeper.DEAL_SHIPSELLER))||(isSold(ShopKeeper.DEAL_CSHIPSELLER)))
-		&&(mob!=null))
+		&&(mob != null))
 		{
-			final List<Environmental> titles=CMLib.coffeeShops().addRealEstateTitles(new ArrayList<Environmental>(0),mob,this,startRoom());
-			item=CMLib.english().fetchEnvironmental(titles,name,true);
-			if(item==null)
-				item=CMLib.english().fetchEnvironmental(titles,name,false);
+			checkInternalProviders();
+			for(final ShopProvider provider : shopProviders.values())
+			{
+				final Collection<ShelfProduct> provideds=provider.getStock(mob,this,startRoom());
+				final Collection<Environmental> provInv=new ConvertingCollection<ShelfProduct,Environmental>(provideds,converter);
+				item=CMLib.english().fetchEnvironmental(provInv,name,true);
+				if(item==null)
+					item=CMLib.english().fetchEnvironmental(provInv,name,false);
+				if(item != null)
+					break;
+			}
 		}
 		return item;
 	}
@@ -504,25 +657,23 @@ public class DefaultCoffeeShop implements CoffeeShop
 	public Environmental removeStock(final String name, final MOB mob)
 	{
 		Environmental item=getStock(name,mob);
-		if(item instanceof Ability)
-			return item;
+		for(final ShelfProduct SP : storeInventory)
+		{
+			if(SP.product()==item)
+			{
+				final Environmental copyItem=(Environmental)item.copyOf();
+				if(SP.number()>1)
+					SP.adjNumber(-1);
+				else
+				{
+					storeInventory.remove(SP);
+					item.destroy();
+				}
+				item=copyItem;
+			}
+		}
 		if(item instanceof Physical)
 		{
-			for(final ShelfProduct SP : storeInventory)
-			{
-				if(SP.product==item)
-				{
-					final Environmental copyItem=(Environmental)item.copyOf();
-					if(SP.number>1)
-						SP.number--;
-					else
-					{
-						storeInventory.remove(SP);
-						item.destroy();
-					}
-					item=copyItem;
-				}
-			}
 			((Physical)item).basePhyStats().setRejuv(PhyStats.NO_REJUV);
 			((Physical)item).phyStats().setRejuv(PhyStats.NO_REJUV);
 		}
@@ -535,10 +686,10 @@ public class DefaultCoffeeShop implements CoffeeShop
 		final Environmental item=getStock(name,null);
 		for(final ShelfProduct SP : storeInventory)
 		{
-			if(SP.product==item)
+			if(SP.product()==item)
 			{
-				if(SP.number>1)
-					SP.number--;
+				if(SP.number()>1)
+					SP.adjNumber(-1);
 				else
 				{
 					storeInventory.remove(SP);
@@ -556,8 +707,8 @@ public class DefaultCoffeeShop implements CoffeeShop
 		final TriadList<Environmental,Integer,Integer> addBacks=new TriadArrayList<Environmental,Integer,Integer>();
 		for(final Environmental shopItem : shopItems)
 		{
-			final int num=numberInStock(shopItem);
-			final int price=stockPrice(shopItem);
+			final int num=numberInStock(null, shopItem);
+			final int price=stockPriceCode(shopItem);
 			addBacks.add(shopItem,Integer.valueOf(num),Integer.valueOf(price));
 		}
 		emptyAllShelves();
@@ -596,7 +747,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 			final Container C=((Container)product);
 			for(final ShelfProduct SP : storeInventory)
 			{
-				final Environmental I=SP.product;
+				final Environmental I=SP.product();
 				if((I instanceof Item)&&(((Item)I).container()==product))
 				{
 					if((I instanceof DoorKey)&&(((DoorKey)I).getKey().equals(C.keyName())))
@@ -643,8 +794,8 @@ public class DefaultCoffeeShop implements CoffeeShop
 			final Environmental E=i.next();
 			itemstr.append("<INV>");
 			itemstr.append(CMLib.xml().convertXMLtoTag("ICLASS",CMClass.classID(E)));
-			itemstr.append(CMLib.xml().convertXMLtoTag("INUM",""+numberInStock(E)));
-			itemstr.append(CMLib.xml().convertXMLtoTag("IVAL",""+stockPrice(E)));
+			itemstr.append(CMLib.xml().convertXMLtoTag("INUM",""+numberInStock(null, E)));
+			itemstr.append(CMLib.xml().convertXMLtoTag("IVAL",""+stockPriceCode(E)));
 			itemstr.append(CMLib.xml().convertXMLtoTag("IDATA",CMLib.coffeeMaker().getEnvironmentalMiscTextXML(E,true)));
 			itemstr.append("</INV>");
 		}
@@ -713,7 +864,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 			return;
 		}
 
-		final List<XMLLibrary.XMLTag> xmlV=CMLib.xml().parseAllXML(text);
+		final List<XMLTag> xmlV=CMLib.xml().parseAllXML(text);
 		if(xmlV==null)
 		{
 			Log.errOut("DefaultCoffeeShop","Error parsing data.");
@@ -738,7 +889,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 		if(parm!=null)
 			shop.setIgnoreMask(parm);
 
-		final List<XMLLibrary.XMLTag> iV=CMLib.xml().getContentsFromPieces(xmlV,"INVS");
+		final List<XMLTag> iV=CMLib.xml().getContentsFromPieces(xmlV,"INVS");
 		if(iV==null)
 		{
 			Log.errOut("DefaultCoffeeShop","Error parsing 'INVS'.");
@@ -758,7 +909,7 @@ public class DefaultCoffeeShop implements CoffeeShop
 			PhysicalAgent newOne=CMClass.getItem(itemi);
 			if(newOne==null)
 				newOne=CMClass.getMOB(itemi);
-			final List<XMLLibrary.XMLTag> idat=iblk.getContentsFromPieces("IDATA");
+			final List<XMLTag> idat=iblk.getContentsFromPieces("IDATA");
 			if((idat==null)||(newOne==null))
 			{
 				Log.errOut("DefaultCoffeeShop","Error parsing 'INV' data.");

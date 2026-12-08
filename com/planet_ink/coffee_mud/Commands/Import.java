@@ -15,6 +15,7 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.AchievementLoadFlag;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CatalogLibrary.CataData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
@@ -25,7 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -240,7 +241,7 @@ public class Import extends StdCommand
 		{"target",""+RawMaterial.RESOURCE_LEATHER},
 		{"tatamite",""+RawMaterial.RESOURCE_ADAMANTITE},
 		{"tin",""+RawMaterial.RESOURCE_TIN},
-		{"titanium",""+RawMaterial.RESOURCE_STEEL},
+		{"titanium",""+RawMaterial.RESOURCE_TITANIUM},
 		{"tobacco",""+RawMaterial.RESOURCE_PIPEWEED},
 		{"turkey",""+RawMaterial.RESOURCE_POULTRY},
 		{"turnip",""+RawMaterial.RESOURCE_GREENS},
@@ -258,7 +259,7 @@ public class Import extends StdCommand
 		{"wooden",""+RawMaterial.RESOURCE_WOOD},
 		{"wool",""+RawMaterial.RESOURCE_WOOL},
 		{"yeast",""+RawMaterial.RESOURCE_BREAD},
-		{"yew",""+RawMaterial.RESOURCE_WOOD}
+		{"yew",""+RawMaterial.RESOURCE_YEW}
 	};
 
 	protected static String getAreaName(List<String> V)
@@ -833,18 +834,19 @@ public class Import extends StdCommand
 			boolean otherStyle=true;
 			long num=0;
 			for(int z=0;z<s.length();z++)
+			{
 				if(!Character.isLetter(s.charAt(z)))
 				{
-				   otherStyle=false;
-				   break;
+					otherStyle=false;
+					break;
 				}
 				else
 				if(Character.isUpperCase(s.charAt(z)))
-					num=num|(1<<(s.charAt(z))-('A'));
+					num=num|(1L<<(s.charAt(z))-('A'));
 				else
 				if(Character.isLowerCase(s.charAt(z)))
-					num=num|(1<<(26+((s.charAt(z))-('a'))));
-
+					num=num|(1L<<(26+((s.charAt(z))-('a'))));
+			}
 			if(otherStyle)
 				return num;
 		}
@@ -974,178 +976,15 @@ public class Import extends StdCommand
 	}
 
 	protected void importCustomFiles(final MOB mob, final Map<String,String> files, final Set<String> customBother, final boolean noPrompt, final boolean noDelete)
-	throws IOException
+			throws IOException
 	{
-		if(files.size()==0)
-			return;
-		if((!noPrompt)&&((mob==null)||(mob.session()==null)))
-			return;
-		for(final Iterator<String> e=files.keySet().iterator();e.hasNext();)
-		{
-			String filename=e.next();
-			final String data=files.get(filename);
-			if(customBother.contains(filename))
-				continue;
-
-			if((!filename.startsWith("//"))&&(!filename.startsWith("::")))
-			{
-				if(!filename.startsWith("/"))
-					filename="/"+filename;
-				filename="::"+filename;
-			}
-
-			if(new CMFile(filename,mob).exists())
-			{
-				if(noDelete)
-					continue;
-				else
-				if(!noPrompt)
-					if(!mob.session().confirm(L("\n\rExternal resource '@x1' found, import (Y/n)?",filename),"Y"))
-						continue;
-			}
-			Resources.saveFileResource(filename,mob,new StringBuffer(data));
-		}
+		CMLib.coffeeMaker().importCustomFiles(noPrompt?null:mob.session(), mob, files, customBother, noDelete);
 	}
 
 	protected void importCustomObjects(final MOB mob, final List<CMObject> custom, final Set<String> customBother, final boolean noPrompt, final boolean noDelete)
-	throws IOException
+			throws IOException
 	{
-		if(custom.size()==0)
-			return;
-		if((!noPrompt)&&((mob==null)||(mob.session()==null)))
-			return;
-		for(int c=0;c<custom.size();c++)
-		{
-			if(custom.get(c) instanceof Race)
-			{
-				final Race R=(Race)custom.get(c);
-				if(customBother.contains(R.ID()))
-					continue;
-
-				final Race R2=CMClass.getRace(R.ID());
-				if(R2==null)
-				{
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Race '@x1' found, import (Y/n)?",R.ID()),"Y"))
-							continue;
-					}
-					CMClass.addRace(R);
-					CMLib.database().DBCreateRace(R.ID(),R.racialParms());
-				}
-				else
-				if(!R2.isGeneric())
-				{
-					if(noDelete)
-						continue;
-					else
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Race '@x1' found which would override your standard race.  Import this custom race anyway (Y/n)?",R.ID()),"Y"))
-							continue;
-					}
-					CMClass.addRace(R);
-					CMLib.database().DBCreateRace(R.ID(),R.racialParms());
-				}
-			}
-			else
-			if(custom.get(c) instanceof CharClass)
-			{
-				final CharClass C=(CharClass)custom.get(c);
-				if(customBother.contains(C.ID()))
-					continue;
-
-				final CharClass C2=CMClass.getCharClass(C.ID());
-				if(C2==null)
-				{
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Char Class '@x1' found, import (Y/n)?",C.ID()),"Y"))
-							continue;
-					}
-					CMClass.addCharClass(C);
-					CMLib.database().DBCreateClass(C.ID(),C.classParms());
-				}
-				else
-				if(!C2.isGeneric())
-				{
-					if(noDelete)
-						continue;
-					else
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Char Class '@x1' found which would override your standard class.  Import this custom class anyway (Y/n)?",C.ID()),"Y"))
-							continue;
-					}
-					CMClass.addCharClass(C);
-					CMLib.database().DBCreateClass(C.ID(),C.classParms());
-				}
-			}
-			else
-			if(custom.get(c) instanceof Ability)
-			{
-				final Ability A=(Ability)custom.get(c);
-				if(customBother.contains(A.ID()))
-					continue;
-
-				final Ability A2=CMClass.getAbility(A.ID());
-				if(A2==null)
-				{
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Ability '@x1' found, import (Y/n)?",A.ID()),"Y"))
-							continue;
-					}
-					CMClass.addClass(CMObjectType.ABILITY, A);
-					CMLib.database().DBCreateAbility(A.ID(),CMClass.getSimpleClassName(A),A.getStat("ALLXML"));
-				}
-				else
-				if(!A2.isGeneric())
-				{
-					if(noDelete)
-						continue;
-					else
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Ability '@x1' found which would override your standard Ability.  Import custom ability anyway (Y/n)?",A.ID()),"Y"))
-							continue;
-					}
-					CMClass.delClass(CMObjectType.ABILITY, A2);
-					CMClass.addClass(CMObjectType.ABILITY, A);
-					CMLib.database().DBCreateAbility(A.ID(),CMClass.getSimpleClassName(A),A.getStat("ALLXML"));
-				}
-			}
-			else
-			if(custom.get(c) instanceof Manufacturer)
-			{
-				final Manufacturer M=(Manufacturer)custom.get(c);
-				if(customBother.contains(M.name()))
-					continue;
-
-				final Manufacturer eM=CMLib.tech().getManufacturer(M.name());
-				if(eM==null)
-				{
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Manufacturer '@x1' found, import (Y/n)?",M.name()),"Y"))
-							continue;
-					}
-					CMLib.tech().addManufacturer(eM);
-				}
-				else
-				{
-					if(noDelete)
-						continue;
-					else
-					if(!noPrompt)
-					{
-						if(!mob.session().confirm(L("Custom Manufacturer '@x1' found which would override your existing one.  Import custom manufacturer anyway (Y/n)?",M.name()),"Y"))
-							continue;
-					}
-					eM.setXml(M.getXml());
-				}
-			}
-		}
+		CMLib.coffeeMaker().importCustomObjects(noPrompt?null:mob.session(), custom, customBother, noDelete);
 	}
 
 	protected static String getSpell(String word, int i)
@@ -5461,7 +5300,7 @@ public class Import extends StdCommand
 					if(buf == null)
 						buf = new StringBuffer("");
 					CMStrings.dikufyLineEndings(buf);
-					final List<List<XMLLibrary.XMLTag>> areas=new ArrayList<List<XMLLibrary.XMLTag>>();
+					final List<List<XMLTag>> areas=new ArrayList<List<XMLTag>>();
 					if(session!=null)
 						session.rawPrint(L("Unpacking area(s) from file: '@x1'...",areaFileName));
 					String error=CMLib.coffeeMaker().fillAreasVectorFromXML(buf.toString(),areas,custom,externalFiles);
@@ -5481,7 +5320,7 @@ public class Import extends StdCommand
 					{
 						if(session!=null)
 							session.rawPrint(L("Unpacking area #@x1/@x2...",""+(a+1),""+num));
-						final List<XMLLibrary.XMLTag> area=areas.get(0);
+						final List<XMLTag> area=areas.get(0);
 						error=CMLib.coffeeMaker().unpackAreaFromXML(area,session,areaType,true, true);
 						if(session!=null)
 							session.rawPrintln("!");
@@ -5568,8 +5407,8 @@ public class Import extends StdCommand
 					CMStrings.dikufyLineEndings(buf);
 					if(session!=null)
 						session.rawPrint(L("Unpacking area from file: '@x1'...",areaFileName));
-					final List<XMLLibrary.XMLTag> areaD=new ArrayList<XMLLibrary.XMLTag>();
-					String error=CMLib.coffeeMaker().fillAreaAndCustomVectorFromXML(buf.toString(),areaD,custom,externalFiles);
+					final List<XMLTag> areaD=new ArrayList<XMLTag>();
+					String error=CMLib.coffeeMaker().fillAreaAndCustomObjectsFromXML(buf.toString(),areaD,custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -5624,7 +5463,7 @@ public class Import extends StdCommand
 					CMStrings.dikufyLineEndings(buf);
 					if(session!=null)
 						session.println(L("Unpacking room from file: '@x1'...",areaFileName));
-					String error=CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(),custom,externalFiles);
+					String error=CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(),custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -5691,7 +5530,7 @@ public class Import extends StdCommand
 					CMStrings.dikufyLineEndings(buf);
 					if(session!=null)
 						session.rawPrint(L("Unpacking stuff from file: '@x1'...",areaFileName));
-					final List<XMLLibrary.XMLTag> xmlFirst=CMLib.xml().parseAllXML(buf);
+					final List<XMLTag> xmlFirst=CMLib.xml().parseAllXML(buf);
 					if((xmlFirst.size()==0)||(!xmlFirst.get(0).tag().equalsIgnoreCase("CATALOG")))
 					{
 						returnAnError(session,"No catalog data in '"+areaFileName+"' here.",compileErrors,errorList);
@@ -5700,7 +5539,7 @@ public class Import extends StdCommand
 					buf = new StringBuffer(xmlFirst.get(0).value());
 					xmlFirst.clear();
 
-					String error=CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(),custom,externalFiles);
+					String error=CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(),custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -5730,7 +5569,7 @@ public class Import extends StdCommand
 						final MOB M=mobs.get(m);
 						if(CMLib.catalog().isCatalogObj(M))
 						{
-							if((!prompt)||((session!=null)&&(session.confirm(L("Replace existing catalog mob '@x1' with imported one?",M.name()), L("Y")))))
+							if((!prompt)||((session!=null)&&(session.confirm(L("Replace existing catalog mob '@x1' with imported one?",M.name()), ("Y")))))
 								CMLib.catalog().updateCatalog(M);
 							else
 								continue;
@@ -5752,7 +5591,7 @@ public class Import extends StdCommand
 						final Item I=items.get(m);
 						if(CMLib.catalog().isCatalogObj(I))
 						{
-							if((!prompt)||((session!=null)&&(session.confirm(L("Replace existing catalog item '@x1' with imported one?",I.name()), L("Y")))))
+							if((!prompt)||((session!=null)&&(session.confirm(L("Replace existing catalog item '@x1' with imported one?",I.name()), ("Y")))))
 								CMLib.catalog().updateCatalog(I);
 							else
 								continue;
@@ -5791,7 +5630,7 @@ public class Import extends StdCommand
 					if(session!=null)
 						session.rawPrint(L("Unpacking mobs from file: '@x1'...",areaFileName));
 					final List<MOB> mobs=new ArrayList<MOB>();
-					String error=CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(),custom,externalFiles);
+					String error=CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(),custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -5823,7 +5662,7 @@ public class Import extends StdCommand
 				else
 				if((buf!=null)&&(buf.length()>20)&&(buf.substring(0,20).indexOf("<CUSTOM>")>=0))
 				{
-					final String error = CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(), custom, externalFiles);
+					final String error = CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(), custom, externalFiles);
 					if(error.length()==0)
 					{
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
@@ -5851,7 +5690,7 @@ public class Import extends StdCommand
 						session.rawPrint(L("Unpacking players from file: '@x1'...",areaFileName));
 					final List<MOB> mobs=new ArrayList<MOB>();
 					final List<PlayerAccount> accounts=new ArrayList<PlayerAccount>();
-					String error=CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(),custom,externalFiles);
+					String error=CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(),custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -5959,7 +5798,7 @@ public class Import extends StdCommand
 							CMLib.login().notifyFriends(M,L("^X@x1 has just been created.^.^?",M.Name()));
 						final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.NEWPLAYERS, M);
 						for(int i=0;i<channels.size();i++)
-							CMLib.commands().postChannel(channels.get(i),M.clans(),L("@x1 has just been created.",M.Name()),true);
+							CMLib.commands().postChannel(channels.get(i),M.clans(),L("@x1 has just been created.",M.Name()),true,M);
 						if(M.getStartRoom()==null)
 							M.setStartRoom(CMLib.login().getDefaultStartRoom(M));
 						if(M.location()==null)
@@ -5993,7 +5832,7 @@ public class Import extends StdCommand
 					if(session!=null)
 						session.rawPrint(L("Unpacking items from file: '@x1'...",areaFileName));
 					final List<Item> items=new ArrayList<Item>();
-					String error=CMLib.coffeeMaker().fillCustomVectorFromXML(buf.toString(),custom,externalFiles);
+					String error=CMLib.coffeeMaker().fillCustomObjectsFromXML(buf.toString(),custom,externalFiles);
 					if(error.length()==0)
 						importCustomObjects(mob,custom,customBotherChecker,!prompt,nodelete);
 					if(error.length()==0)
@@ -6793,7 +6632,7 @@ public class Import extends StdCommand
 							else
 							if(CMParms.numBits(codeStr)==5)
 							{
-								/*TODO:BZ all is still well -- from weird modified rom. */
+								/*TODO: all is still well -- from weird modified rom. */
 							}
 							else
 							if(CMParms.numBits(codeStr)!=3)
@@ -7522,8 +7361,8 @@ public class Import extends StdCommand
 					final Room newR = CMClass.getLocale("StoneRoom");
 					newR.setRoomID(A.getNewRoomID(newR,-1));
 					newR.addNonUninvokableEffect(CMClass.getAbility("Prop_Hidden"));
-					newR.setDisplayText("Unused Objects");
-					newR.setDescription("The objects here were defined by the .are file, but not used.");
+					newR.setDisplayText(L("Unused Objects"));
+					newR.setDescription(L("The objects here were defined by the .are file, but not used."));
 					newR.setArea(A);
 					newR.basePhyStats().setSensesMask(newR.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMUNEXPLORABLE);
 					newR.basePhyStats().setSensesMask(newR.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMUNMAPPABLE);

@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.Abilities.Spells;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.ItemCraftor.CraftedItem;
@@ -20,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -81,12 +82,8 @@ public class Spell_PolymorphObject extends Spell
 		if(craftingSkills.size()==0)
 		{
 			final Vector<Ability> V=new Vector<Ability>();
-			for(final Enumeration<Ability> e=CMClass.abilities();e.hasMoreElements();)
-			{
-				final Ability A=e.nextElement();
-				if(A instanceof ItemCraftor)
-					V.addElement((ItemCraftor)A.copyOf());
-			}
+			for(final Enumeration<ItemCraftor> e=CMClass.craftorAbilities();e.hasMoreElements();)
+				V.addElement((ItemCraftor)e.nextElement().copyOf());
 			while(V.size()>0)
 			{
 				int lowest=Integer.MAX_VALUE;
@@ -118,6 +115,19 @@ public class Spell_PolymorphObject extends Spell
 	protected List<Item> previousItems=null;
 
 	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because sharing collection with parent OK
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([XML(prompt=Polymorphed items XML/colh=Items).. ])";
+	}
+
+	@Override
 	public void unInvoke()
 	{
 		final Physical affected = super.affected;
@@ -134,7 +144,7 @@ public class Spell_PolymorphObject extends Spell
 			{
 				((Room)item.owner()).showHappens(CMMsg.MSG_OK_VISUAL, item, L("<S-NAME> reverts to its previous form."));
 				for(final Item I : previousItems)
-					((Room)item.owner()).addItem(I, Expire.Player_Drop);
+					item.owner().addItem(I, Expire.Player_Drop);
 				previousItems = null;
 			}
 			else
@@ -142,7 +152,7 @@ public class Spell_PolymorphObject extends Spell
 			{
 				((MOB)item.owner()).tell(((MOB)item.owner()),item,null,L("<T-NAME> reverts to its previous form."));
 				for(final Item I : previousItems)
-					((MOB)item.owner()).addItem(I);
+					item.owner().addItem(I);
 				previousItems = null;
 			}
 			affected.destroy();
@@ -277,7 +287,13 @@ public class Spell_PolymorphObject extends Spell
 		// but more valuable than Wish.
 		int experienceToLose=getXPCOSTAdjustment(mob,5+intoI.basePhyStats().level());
 		experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-		mob.tell(L("The effort causes you to lose @x1 experience.",""+experienceToLose));
+		if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+			mob.tell(L("The effort causes you to lose @x1 experience.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
+		if(experienceToLose <= 0)
+		{
+			mob.tell(L("You are unable to complete this magic."));
+			return false;
+		}
 
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
@@ -287,12 +303,16 @@ public class Spell_PolymorphObject extends Spell
 		if(success)
 		{
 			invoker=mob;
+			final Room targetR = CMLib.map().roomLocation(targetI);
+			if(targetR==null)
+				return false;
 			final CMMsg msg=CMClass.getMsg(mob,targetI,this,somaticCastCode(mob,targetI,auto),L("^S<S-NAME> wave(s) <S-HIS-HER> hands around <T-NAME> polymorphing it into @x1.^?",intoI.name()));
-			if(mob.location().okMessage(mob,msg))
+			final CMMsg msg2=CMClass.getMsg(mob,targetI,this,CMMsg.MSK_CAST_SOMANTIC|CMMsg.TYP_POLYMORPH|(auto?CMMsg.MASK_ALWAYS:0),null);
+			if((targetR.okMessage(mob,msg))&&((targetR.okMessage(mob,msg2))))
 			{
-				mob.location().send(mob,msg);
-
-				if(msg.value()>0)
+				targetR.send(mob,msg);
+				targetR.send(mob,msg2);
+				if((msg.value()>0)||(msg2.value()>0))
 					return false;
 				final Spell_PolymorphObject A=(Spell_PolymorphObject)super.beneficialAffect(mob, intoI, asLevel, 0);
 				if(A!=null)
@@ -315,7 +335,7 @@ public class Spell_PolymorphObject extends Spell
 				}
 				else
 					mob.addItem(intoI);
-				mob.location().recoverRoomStats();
+				targetR.recoverRoomStats();
 			}
 		}
 		else

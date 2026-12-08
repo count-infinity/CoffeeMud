@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Locales;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.EachApplicable.ApplyAffectPhyStats;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
@@ -23,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -44,9 +45,11 @@ public class StdRoom implements Room
 		return "StdRoom";
 	}
 
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("Standard Room");
+
 	protected String			_roomID				= "";
 	protected String			name				= "the room";
-	protected String			displayText			= L("Standard Room");
+	protected String			displayText			= DEFAULT_DISPLAY_TEXT;
 	protected String			rawImageName		= null;
 	protected String			cachedImageName		= null;
 	protected Object			description			= null;
@@ -56,7 +59,6 @@ public class StdRoom implements Room
 	protected Exit[]			exits				= new Exit[Directions.NUM_DIRECTIONS()];
 	protected Room[]			doors				= new Room[Directions.NUM_DIRECTIONS()];
 	protected String[]			xtraValues			= null;
-	protected boolean			mobility			= true;
 	protected GridLocale		gridParent			= null;
 	protected int				tickStatus			= Tickable.STATUS_NOT;
 	protected long				expirationDate		= 0;
@@ -74,6 +76,7 @@ public class StdRoom implements Room
 	protected SVector<ScriptingEngine>	scripts				= null;
 	protected SVector<MOB>				inhabitants			= new SVector<MOB>(1);
 	protected SVector<Item>				contents			= new SVector<Item>(1);
+	protected STreeSet<String>			tags				= null;
 	protected Room						me					= this;
 
 	@SuppressWarnings("rawtypes")
@@ -257,6 +260,9 @@ public class StdRoom implements Room
 		affects=null;
 		behaviors=null;
 		scripts=null;
+		tags=null;
+		for (final Enumeration<String> t = R.tags(); t.hasMoreElements();)
+			addTag(t.nextElement());
 		exits=new Exit[exits.length];
 		Arrays.fill(exits, null);
 		doors=new Room[doors.length];
@@ -736,18 +742,6 @@ public class StdRoom implements Room
 	}
 
 	@Override
-	public void toggleMobility(final boolean onoff)
-	{
-		mobility=onoff;
-	}
-
-	@Override
-	public boolean getMobility()
-	{
-		return mobility;
-	}
-
-	@Override
 	public boolean okMessage(final Environmental myHost, final CMMsg msg)
 	{
 		if(!getArea().okMessage(this,msg))
@@ -773,12 +767,14 @@ public class StdRoom implements Room
 				break;
 			}
 			case CMMsg.TYP_LEAVE:
-				if((!CMLib.flags().allowsMovement(this))||(!getMobility()))
+				if((!CMLib.flags().allowsMovement(this))
+				||((basePhyStats().sensesMask()&PhyStats.SENSE_ROOMSYNC)>0))
 					return false;
 				break;
 			case CMMsg.TYP_FLEE:
 			case CMMsg.TYP_ENTER:
-				if((!CMLib.flags().allowsMovement(this))||(!getMobility()))
+				if((!CMLib.flags().allowsMovement(this))
+				||((basePhyStats().sensesMask()&PhyStats.SENSE_ROOMSYNC)>0))
 					return false;
 				if(!mob.isMonster())
 				{
@@ -937,7 +933,7 @@ public class StdRoom implements Room
 				&&(msg.source().soulMate()==null))
 				{
 					if(msg.source().playerStats().addRoomVisit(this))
-						CMLib.players().bumpPrideStat(msg.source(),AccountStats.PrideStat.ROOMS_EXPLORED, 1);
+						CMLib.players().bumpPrideStat(msg.source(),PrideStats.PrideStat.ROOMS_EXPLORED, 1);
 				}
 				break;
 			}
@@ -1132,7 +1128,7 @@ public class StdRoom implements Room
 					final ArrayList<Item> bodies=new ArrayList<Item>(1);
 					if(CMSecurity.isSaveFlag(CMSecurity.SaveFlag.ROOMMOBS))
 					{
-						if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+						if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 							CMLib.threads().rejuv(this,Tickable.TICKID_MOB);
 						eachInhabitant(new EachApplicable<MOB>()
 						{
@@ -1151,7 +1147,7 @@ public class StdRoom implements Room
 					else
 					if(CMSecurity.isSaveFlag(CMSecurity.SaveFlag.ROOMSHOPS))
 					{
-						if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+						if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 							CMLib.threads().rejuv(this,Tickable.TICKID_MOB);
 						eachInhabitant(new EachApplicable<MOB>()
 						{
@@ -1170,7 +1166,7 @@ public class StdRoom implements Room
 					// never else
 					if(CMSecurity.isSaveFlag(CMSecurity.SaveFlag.ROOMITEMS))
 					{
-						if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+						if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 							CMLib.threads().rejuv(this,Tickable.TICKID_ROOM_ITEM_REJUV);
 						eachItem(new EachApplicable<Item>()
 						{
@@ -1188,7 +1184,7 @@ public class StdRoom implements Room
 				final Area A=getArea();
 				final String roomID=roomID();
 				setGridParent(null);
-				if(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+				if(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 				{
 					CMLib.map().emptyRoom(this,null,true);
 					destroy();
@@ -1585,7 +1581,7 @@ public class StdRoom implements Room
 			if(o instanceof MOB)
 			{
 				((MOB)o).recoverCharStats();
-				((MOB)o).recoverPhyStats();
+				o.recoverPhyStats();
 				((MOB)o).recoverMaxState();
 			}
 			recoverRoomStats();
@@ -1913,6 +1909,19 @@ public class StdRoom implements Room
 	}
 
 	@Override
+	public boolean isRoomInDirCached(final int direction)
+	{
+		if(direction<doors.length)
+		{
+			if(doors[direction]==null)
+				return false;
+			return !(doors[direction] instanceof ThinRoom);
+		}
+		return false;
+	}
+
+
+	@Override
 	public Room getRawDoor(final int direction)
 	{
 		if(direction<doors.length)
@@ -1932,7 +1941,8 @@ public class StdRoom implements Room
 	{
 		return ((roomID().length()>0)
 				&&((getArea()==null)
-					|| (!CMath.bset(getArea().flags(),Area.FLAG_INSTANCE_CHILD)))
+					|| (!CMath.bset(getArea().flags(),Area.FLAG_INSTANCE_CHILD))
+					|| (CMath.bset(getArea().flags(),Area.FLAG_PLAYER_INSTANCE)))
 				&&(CMLib.flags().isSavable(this)));
 	}
 
@@ -2051,6 +2061,47 @@ public class StdRoom implements Room
 	}
 
 	@Override
+	public void addTag(final String tag)
+	{
+		if(tags == null)
+			tags = new STreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+		if(!tags.contains(tag))
+		{
+			tags.add(tag);
+			CMLib.map().addObjectTag(tag, this);
+		}
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+		if(tags == null)
+			return;
+		if(tags.contains(tag))
+		{
+			tags.remove(tag);
+			CMLib.map().delObjectTag(tag, this);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if (tags == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<String>(tags.iterator());
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if (tags == null)
+			return false;
+		return tags.contains(tag);
+	}
+
+	@Override
 	public MOB fetchRandomInhabitant()
 	{
 		if(inhabitants.isEmpty())
@@ -2080,7 +2131,6 @@ public class StdRoom implements Room
 	private static final ReadOnlyVector<MOB> emptyMOBV=new ReadOnlyVector<MOB>(1);
 
 	@SuppressWarnings("unchecked")
-
 	@Override
 	public List<MOB> fetchInhabitants(final String inhabitantID)
 	{
@@ -2139,7 +2189,7 @@ public class StdRoom implements Room
 		{
 			return inhabitants.elementAt(i);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -2404,7 +2454,7 @@ public class StdRoom implements Room
 		{
 			return contents.elementAt(i);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -2952,7 +3002,7 @@ public class StdRoom implements Room
 		{
 			return affects.elementAt(index);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -3043,7 +3093,7 @@ public class StdRoom implements Room
 		{
 			return behaviors.elementAt(index);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -3178,7 +3228,7 @@ public class StdRoom implements Room
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override
@@ -3187,7 +3237,10 @@ public class StdRoom implements Room
 		return (xtraValues == null) ? getStatCodes().length : getStatCodes().length - xtraValues.length;
 	}
 
-	protected static final String[]	STDCODES	= { "CLASS", "DISPLAY", "DESCRIPTION", "TEXT", "AFFBEHAV", "IMAGE", "CLIMATE", "ATMOSPHERE", "ROOMID" };
+	protected static final String[]	STDCODES	= {
+			"CLASS", "DISPLAY", "DESCRIPTION", "TEXT", "AFFBEHAV",
+			"IMAGE", "CLIMATE", "ATMOSPHERE", "ROOMID", "TAGS"
+	};
 	private static String[]			codes		= null;
 
 	@Override
@@ -3232,6 +3285,8 @@ public class StdRoom implements Room
 			return "" + getAtmosphereCode();
 		case 8:
 			return ""+CMLib.map().getExtendedRoomID(this);
+		case 9:
+			return CMParms.toListString(tags());
 		default:
 			return CMProps.getStatCodeExtensionValue(getStatCodes(), xtraValues, code);
 		}
@@ -3277,6 +3332,12 @@ public class StdRoom implements Room
 		}
 		case 8:
 			this.setRoomID(val);
+			break;
+		case 9:
+			for (final Enumeration<String> e = tags(); e.hasMoreElements();)
+				delTag(e.nextElement());
+			for (final String s : CMParms.parseCommas(val, true))
+				addTag(s);
 			break;
 		default:
 			CMProps.setStatCodeExtensionValue(getStatCodes(), xtraValues, code, val);

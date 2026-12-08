@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,8 +78,11 @@ public class Decorating extends CommonSkill implements RecipeDriven
 	protected static final int	RCP_XLEVEL		= 5;
 	protected static final int	RCP_MISC		= 6;
 
-	protected String	mountWord		= "mounted";
-	protected String	mountedPhrase	= "@x1 is mounted here.";
+	protected static final String	DEFAULT_MOUNTED_WORD		= CMLib.lang().L("mounted");
+	protected static final String	DEFAULT_MOUNTED_SUBPHRASE	= CMLib.lang().L("is mounted here.");
+
+	protected String	mountWord		= DEFAULT_MOUNTED_WORD;
+	protected String	mountedPhrase	= "@x1 "+DEFAULT_MOUNTED_SUBPHRASE;
 	protected Item		mountingI		= null;
 	protected Room		mountingR		= null;
 	protected boolean	messedUp		= false;
@@ -203,7 +206,7 @@ public class Decorating extends CommonSkill implements RecipeDriven
 				{
 					final Item I=mountingI;
 					if((messedUp)||(I==null))
-						commonTelL(mob,"You've failed to "+mountWord+"!");
+						commonTelL(mob,"You've failed to @x1!",mountWord);
 					else
 					{
 						final Room room=CMLib.map().roomLocation(I);
@@ -224,9 +227,9 @@ public class Decorating extends CommonSkill implements RecipeDriven
 							mount.canBeUninvoked = false;
 							I.addNonUninvokableEffect(mount);
 							if(mountedPhrase.trim().length()>0)
-								I.setDisplayText(L(mountedPhrase,I.name()));
+								I.setDisplayText(CMStrings.replaceVariables(mountedPhrase,new String[] {I.name()}));
 							room.moveItemTo(I, Expire.Never);
-							room.show(mob,null,getActivityMessageType(),L("<S-NAME> manage(s) to "+mountWord+" @x1.",I.name()));
+							room.show(mob,null,getActivityMessageType(),L("<S-NAME> manage(s) to @x2 @x1.",I.name(),mountWord));
 							room.recoverRoomStats();
 						}
 					}
@@ -264,6 +267,15 @@ public class Decorating extends CommonSkill implements RecipeDriven
 			}
 		}
 		return super.okMessage(myHost, msg);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([STRING(prompt=Display text/colh=Display).. ])"
+				+ "/(; BLENDED=[CONFIRM(prompt=Blended/colh=Blended)] "
+				+ "HIPS=[CONFIRM(prompt=Hips/colh=Hips)]"
+				+ ";[STRING(prompt=Display text/colh=Display)...]))";
 	}
 
 	@Override
@@ -384,7 +396,7 @@ public class Decorating extends CommonSkill implements RecipeDriven
 		}
 		if(matche == null)
 		{
-			commonTelL(mob,"Decorate what? '@x1' is unknown. Try DECORATE LIST.",word);
+			commonFaiL(mob,commands,"Decorate what? '@x1' is unknown. Try DECORATE LIST.",word);
 			return false;
 		}
 		if(commands.size()==0)
@@ -410,7 +422,7 @@ public class Decorating extends CommonSkill implements RecipeDriven
 
 		if(!CMLib.law().doesHavePriviledgesHere(mob, mob.location()))
 		{
-			commonTelL(mob,"You can't decorate here.");
+			commonFaiL(mob,commands,"You can't decorate here.");
 			return false;
 		}
 
@@ -422,7 +434,7 @@ public class Decorating extends CommonSkill implements RecipeDriven
 		case Room.DOMAIN_INDOORS_WOOD:
 			break;
 		default:
-			commonTelL(mob,"You can't mount anything here.");
+			commonFaiL(mob,commands,"You can't mount anything here.");
 			return false;
 		}
 

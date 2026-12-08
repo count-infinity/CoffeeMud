@@ -3,6 +3,7 @@ import com.planet_ink.coffee_mud.Abilities.StdAbility;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.MiniJSON.MJSONException;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.exceptions.CMException;
@@ -17,7 +18,7 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ExpertiseLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TimeManager;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -25,7 +26,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -111,11 +112,11 @@ public class Prayer_SacredImbuingQuest extends Prayer
 			quest1.enterDormantState();
 			CMLib.quests().delQuest(quest1);
 			if(affected instanceof MOB)
-				((MOB)affected).tell("You have failed the sacred imbuing quest.");
+				((MOB)affected).tell(L("You have failed the sacred imbuing quest."));
 		}
 		else
 		if(affected instanceof MOB)
-			((MOB)affected).tell("You have failed the sacred imbuing quest.");
+			((MOB)affected).tell(L("You have failed the sacred imbuing quest."));
 		super.unInvoke();
 	}
 
@@ -176,7 +177,7 @@ public class Prayer_SacredImbuingQuest extends Prayer
 				quest1.stopQuest();
 				quest1.enterDormantState();
 				CMLib.quests().delQuest(quest1);
-				mob.tell("You have successfully completed the sacred imbuing quest.");
+				mob.tell(L("You have successfully completed the sacred imbuing quest."));
 				final MOB invokerM=invoker();
 				if(invokerM!=null)
 				{
@@ -187,7 +188,8 @@ public class Prayer_SacredImbuingQuest extends Prayer
 						experienceToLose+=(100*CMLib.ableMapper().lowestQualifyingLevel(targetAbility.ID()));
 						experienceToLose=getXPCOSTAdjustment(invokerM,experienceToLose);
 						experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-						mob.tell(L("You lose @x1 experience points for the success of the sacred imbuing quest.",""+experienceToLose));
+						if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+							mob.tell(L("You lose @x1 experience points for the success of the sacred imbuing quest.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
 						lastUsed.add(mob.Name());
 					}
 				}
@@ -274,6 +276,12 @@ public class Prayer_SacredImbuingQuest extends Prayer
 		}
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "[JSON(prompt=Quest data/colh=Quest data)...]";
+	}
+
 	public Quest deviseAndStartQuest(final MOB mob, final MOB targetM, final Map<String,Object> definedIDs)
 	{
 		final Map<String,Object> origDefined=new XHashtable<String,Object>(definedIDs);
@@ -290,7 +298,7 @@ public class Prayer_SacredImbuingQuest extends Prayer
 					Log.errOut("Unable to generate a quest for "+targetM.name()+" because file not found: randareas/example.xml");
 					return null;
 				}
-				final List<XMLLibrary.XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
+				final List<XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
 				if(!definedIDs.containsKey("QUEST_CRITERIA"))
 					definedIDs.put("QUEST_CRITERIA", "-NAME \"+"+targetM.Name()+"\" -NPC");
 				definedIDs.put("DURATION", ""+CMProps.getTicksPerHour());
@@ -328,7 +336,7 @@ public class Prayer_SacredImbuingQuest extends Prayer
 				Q.setScript(s,true);
 				if((Q.name().trim().length()==0)||(Q.duration()<0))
 					throw new CMException("Unable to create your quest.  Please consult the log.");
-				//mob.tell("Generated quest '"+Q.name()+"'");
+				//mob.tell(L("Generated quest '@x1'",Q.name()));
 				final Quest badQ=CMLib.quests().fetchQuest(Q.name());
 				if(badQ!=null)
 					throw new CMException("Unable to create your quest.  One of that name already exists!");
@@ -440,7 +448,7 @@ public class Prayer_SacredImbuingQuest extends Prayer
 		}
 		if(!targetM.charStats().getWorshipCharID().equals(deityName))
 		{
-			mob.tell(L("@x1 must worship also worship @x2 to begin the imbuing.",targetM.Name(),deityName));
+			mob.tell(L("@x1 must also worship @x2 to begin the imbuing.",targetM.Name(),deityName));
 			return false;
 		}
 
@@ -546,15 +554,16 @@ public class Prayer_SacredImbuingQuest extends Prayer
 				{
 					experienceToLose=getXPCOSTAdjustment(mob,50);
 					experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-					mob.tell(L("You lose @x1 experience points for the failure.",""+experienceToLose));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						mob.tell(L("You lose @x1 experience points for the failure.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
 					beneficialWordsFizzle(mob,targetI,L("<S-NAME> fail(s) entirely.",super.prayWord(mob),targetM.Name()));
 					return false;
 				}
-				obj.putString("ability", imbuePrayerA.ID());
-				obj.putString("template1", definedIDs.get("TEMPLATE").toString());
-				obj.putString("quest1", q1.name());
-				obj.putString("itemname", targetI.Name());
-				obj.putString("itemid", ""+targetI);
+				obj.put("ability", imbuePrayerA.ID());
+				obj.put("template1", definedIDs.get("TEMPLATE").toString());
+				obj.put("quest1", q1.name());
+				obj.put("itemname", targetI.Name());
+				obj.put("itemid", ""+targetI);
 				final Prayer_SacredImbuingQuest dA=(Prayer_SacredImbuingQuest)beneficialAffect(mob,targetM,asLevel,(int)(CMProps.getTicksPerHour()*2));
 				if(dA!=null)
 					dA.setMiscText(obj.toString());
@@ -564,7 +573,8 @@ public class Prayer_SacredImbuingQuest extends Prayer
 		{
 			experienceToLose=getXPCOSTAdjustment(mob,50);
 			experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-			mob.tell(L("You lose @x1 experience points for the failure.",""+experienceToLose));
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				mob.tell(L("You lose @x1 experience points for the failure.",CMLib.leveler().getXPAmountTerm(experienceToLose)));
 			beneficialWordsFizzle(mob,targetI,L("<S-NAME> @x1 while pointing at <T-NAMESELF> on @x2, and looking very frustrated.",super.prayWord(mob),targetM.Name()));
 		}
 		// return whether it worked

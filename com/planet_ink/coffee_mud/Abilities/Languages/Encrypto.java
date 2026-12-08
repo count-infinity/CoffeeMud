@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,6 +49,16 @@ public class Encrypto extends StdLanguage
 	public String name()
 	{
 		return localizedName;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((LROT=[NUMBER(prompt=Letter rotation/colh=LROT)])"
+			+"/(WROT=[NUMBER(prompt=Word rotation/colh=WROT)])"
+			+"/(LVL=[NUMBER(prompt=Level/colh=LVL)])"
+			+"/(ALWAYS=[CONFIRM(prompt=Always spoken/colh=Always)])"
+			+"/(SPOKEN=[CONFIRM(prompt=Spoken/colh=Spoken)]))...)";
 	}
 
 	@Override

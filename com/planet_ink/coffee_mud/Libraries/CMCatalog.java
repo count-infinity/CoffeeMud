@@ -6,9 +6,9 @@ import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CatalogLibrary.CataData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CatalogLibrary.RoomContent;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -25,7 +25,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -878,7 +878,7 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 				final Physical cataE=getCatalogObj(P);
 				if((cataE==null)||(data==null))
 				{
-					if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+					if(!CMProps.isState(CMProps.HostState.RUNNING))
 						return null; // if catalog isn't fully loaded, this can be a false correction
 					if(data!=null)
 						data.delReference(P);
@@ -980,6 +980,8 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THCatalog"+Thread.currentThread().getThreadGroup().getName().charAt(0);
@@ -1539,7 +1541,7 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 		@Override
 		public void build(final String catadata)
 		{
-			List<XMLLibrary.XMLTag> V=null;
+			List<XMLTag> V=null;
 			if((catadata!=null)&&(catadata.length()>0))
 			{
 				V=CMLib.xml().parseAllXML(catadata);
@@ -1789,17 +1791,17 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 		return ID.toUpperCase().trim();
 	}
 
-	public Map<String,PlayerData> getBuilderTemplates(final String playerName, final boolean extend)
+	public Map<String,PAData> getBuilderTemplates(final String playerName, final boolean extend)
 	{
-		final Map<String, PlayerData> allMyTemplates=new Hashtable<String, PlayerData>();
+		final Map<String, PAData> allMyTemplates=new Hashtable<String, PAData>();
 		if((playerName==null)
 		||(playerName.length()==0))
 			return allMyTemplates;
-		final List<PlayerData> pDat = CMLib.database().DBReadPlayerData(playerName, templatePersonalSection);
-		final List<PlayerData> sDat = CMLib.database().DBReadPlayerSectionData(templateSharedSection);
-		for(final PlayerData PD : pDat)
+		final List<PAData> pDat = CMLib.database().DBReadPlayerData(playerName, templatePersonalSection);
+		final List<PAData> sDat = CMLib.database().DBReadPlayerSectionData(templateSharedSection);
+		for(final PAData PD : pDat)
 			allMyTemplates.put(PD.key().substring(commonBuilderTemplateKey.length()+1+PD.who().length()+1).toUpperCase().trim(), PD);
-		for(final PlayerData PD : sDat)
+		for(final PAData PD : sDat)
 		{
 			if(PD.who().equalsIgnoreCase(playerName))
 			{
@@ -1816,12 +1818,12 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 	public List<Triad<String, String, String>> getBuilderTemplateList(final String playerName)
 	{
 		final List<Triad<String, String, String>> list = new Vector<Triad<String, String, String>>();
-		final Map<String, PlayerData> PDs=getBuilderTemplates(playerName,false);
+		final Map<String, PAData> PDs=getBuilderTemplates(playerName,false);
 		if((PDs!=null)&&(PDs.size()>0))
 		{
 			for(final String ID : PDs.keySet())
 			{
-				final PlayerData pData = PDs.get(ID);
+				final PAData pData = PDs.get(ID);
 				CMClass.CMObjectType typ=CMLib.coffeeMaker().getUnknownTypeFromXML(pData.xml());
 				if(typ == null)
 					typ=CMClass.CMObjectType.WEBMACRO;
@@ -1845,7 +1847,7 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 	{
 		if((ID==null)||(ID.length()==0))
 			return null;
-		final PlayerData PD=getBuilderTemplates(playerName,true).get(ID.toUpperCase().trim());
+		final PAData PD=getBuilderTemplates(playerName,true).get(ID.toUpperCase().trim());
 		if(PD==null)
 			return null;
 		return CMLib.coffeeMaker().unpackUnknownFromXML(PD.xml());
@@ -1874,7 +1876,7 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 	{
 		if((ID==null)||(ID.length()==0))
 			return false;
-		final PlayerData PD=getBuilderTemplates(playerName,false).get(ID.toUpperCase().trim());
+		final PAData PD=getBuilderTemplates(playerName,false).get(ID.toUpperCase().trim());
 		if(PD==null)
 			return false;
 		if(!PD.who().equalsIgnoreCase(playerName))
@@ -1905,20 +1907,20 @@ public class CMCatalog extends StdLibrary implements CatalogLibrary
 	@Override
 	public String addCataDataFromXML(final String xmlBuffer, final List<CataData> addHere, final List<? extends Physical> nameMatchers, final Session S)
 	{
-		final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
+		final List<XMLTag> xml=CMLib.xml().parseAllXML(xmlBuffer);
 		if(xml==null)
 			return unpackErr("CataDats","null 'xml'");
 		final List<Map<String,CataData>> sets = new ArrayList<Map<String,CataData>>();
-		for(final Iterator<XMLLibrary.XMLTag> t= xml.iterator();t.hasNext();)
+		for(final Iterator<XMLTag> t= xml.iterator();t.hasNext();)
 		{
-			final XMLLibrary.XMLTag tag = t.next();
+			final XMLTag tag = t.next();
 			if(tag.tag().equalsIgnoreCase("CATADATAS"))
 			{
 				final Map<String,CataData> set = new TreeMap<String,CataData>();
 				sets.add(set);
-				for(final Iterator<XMLLibrary.XMLTag> t2= tag.contents().iterator();t2.hasNext();)
+				for(final Iterator<XMLTag> t2= tag.contents().iterator();t2.hasNext();)
 				{
-					final XMLLibrary.XMLTag cataDataTag = t2.next();
+					final XMLTag cataDataTag = t2.next();
 					if(cataDataTag.tag().equalsIgnoreCase("CATALOGDATA"))
 					{
 						final CataData catDat = sampleCataData(cataDataTag.toString());

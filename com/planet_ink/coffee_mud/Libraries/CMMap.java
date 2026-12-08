@@ -3,6 +3,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.TickableGroup.LocalType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMLib.Library;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.collections.MultiEnumeration.MultiEnumeratorBuilder;
@@ -23,14 +24,16 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.io.IOException;
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.concurrent.atomic.AtomicInteger;
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,12 +77,12 @@ public class CMMap extends StdLibrary implements WorldMap
 		}
 	};
 
-	public Map<Integer,List<WeakReference<MsgListener>>>
-								globalHandlers   		= new SHashtable<Integer,List<WeakReference<MsgListener>>>();
-	public Map<String,SLinkedList<LocatedPair>>
-								scriptHostMap			= new STreeMap<String,SLinkedList<LocatedPair>>();
+	public Map<Integer, List<Reference<MsgListener>>>	globalHandlers	= new SHashtable<Integer, List<Reference<MsgListener>>>();
+	public Map<String, List<LocatedPair>>				scriptHostMap	= new STreeMap<String, List<LocatedPair>>();
+	public Map<String, List<Taggable>>					taggedMap		= new STreeMap<String, List<Taggable>>(String.CASE_INSENSITIVE_ORDER);
+	public Map<Triad<String,String,Integer>, Room>		arrivalRooms	= new SHashtable<Triad<String,String,Integer>, Room>();
 
-	private static class LocatedPairImpl implements LocatedPair
+	private static class LocatedPairImpl implements LocatedPair, CMObject
 	{
 		final WeakReference<Room> roomW;
 		final WeakReference<PhysicalAgent> objW;
@@ -100,6 +103,47 @@ public class CMMap extends StdLibrary implements WorldMap
 		public PhysicalAgent obj()
 		{
 			return objW.get();
+		}
+
+		@Override
+		public int compareTo(final CMObject o)
+		{
+			return name().compareTo(o.name());
+		}
+
+		@Override
+		public String ID()
+		{
+			final PhysicalAgent obj=objW.get();
+			if(obj != null)
+				return obj.ID();
+			return "";
+		}
+
+		@Override
+		public String name()
+		{
+			final PhysicalAgent obj=objW.get();
+			if(obj != null)
+				return obj.Name();
+			return "";
+		}
+
+		@Override
+		public CMObject newInstance()
+		{
+			return this; // can't make new ones of these
+		}
+
+		@Override
+		public CMObject copyOf()
+		{
+			return this; // can't copy these
+		}
+
+		@Override
+		public void initializeClass()
+		{
 		}
 	}
 
@@ -141,7 +185,7 @@ public class CMMap extends StdLibrary implements WorldMap
 				else
 					start=mid+1;
 			}
-			catch(final java.lang.ArrayIndexOutOfBoundsException e)
+			catch(final IndexOutOfBoundsException e)
 			{
 				start=0;
 				end=list.size()-1;
@@ -169,6 +213,7 @@ public class CMMap extends StdLibrary implements WorldMap
 	public void addArea(final Area newOne)
 	{
 		areasList.add(newOne);
+		renamedArea(newOne);
 		if((newOne instanceof SpaceObject)&&(!CMLib.space().isObjectInSpace((SpaceObject)newOne)))
 			CMLib.space().addObjectToSpace((SpaceObject)newOne);
 	}
@@ -315,7 +360,7 @@ public class CMMap extends StdLibrary implements WorldMap
 	{
 		return new FilteredEnumeration<Area>(areas(),topLevelAreaFilter);
 	}
-
+	
 	@Override
 	public Enumeration<String> roomIDs()
 	{
@@ -390,15 +435,15 @@ public class CMMap extends StdLibrary implements WorldMap
 	{
 		if(E==null)
 			return;
-		List<WeakReference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
+		List<Reference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
 		if(V==null)
 		{
-			V=new SLinkedList<WeakReference<MsgListener>>();
+			V=new SLinkedList<Reference<MsgListener>>();
 			globalHandlers.put(Integer.valueOf(category),V);
 		}
 		synchronized(V)
 		{
-			for (final WeakReference<MsgListener> W : V)
+			for (final Reference<MsgListener> W : V)
 			{
 				if(W.get()==E)
 					return;
@@ -410,12 +455,12 @@ public class CMMap extends StdLibrary implements WorldMap
 	@Override
 	public void delGlobalHandler(final MsgListener E, final int category)
 	{
-		final List<WeakReference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
+		final List<Reference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
 		if((E==null)||(V==null))
 			return;
 		synchronized(V)
 		{
-			for (final WeakReference<MsgListener> W : V)
+			for (final Reference<MsgListener> W : V)
 			{
 				if(W.get()==E)
 					V.remove(W);
@@ -517,7 +562,7 @@ public class CMMap extends StdLibrary implements WorldMap
 	@Override
 	public boolean sendGlobalMessage(final MOB host, final int category, final CMMsg msg)
 	{
-		final List<WeakReference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
+		final List<Reference<MsgListener>> V=globalHandlers.get(Integer.valueOf(category));
 		if(V==null)
 			return true;
 		synchronized(V)
@@ -526,7 +571,7 @@ public class CMMap extends StdLibrary implements WorldMap
 			{
 				MsgListener O=null;
 				Environmental E=null;
-				for(final WeakReference<MsgListener> W : V)
+				for(final Reference<MsgListener> W : V)
 				{
 					O=W.get();
 					if(O instanceof Environmental)
@@ -550,14 +595,14 @@ public class CMMap extends StdLibrary implements WorldMap
 					else
 						V.remove(W);
 				}
-				for(final WeakReference<MsgListener> W : V)
+				for(final Reference<MsgListener> W : V)
 				{
 					O=W.get();
 					if(O !=null)
 						O.executeMsg(host,msg);
 				}
 			}
-			catch(final java.lang.ArrayIndexOutOfBoundsException xx)
+			catch(final IndexOutOfBoundsException xx)
 			{
 			}
 			catch (final Exception x)
@@ -894,6 +939,35 @@ public class CMMap extends StdLibrary implements WorldMap
 			}
 		}
 		return R;
+	}
+
+	@Override
+	public void registerArrivalRoom(final String originHost, final int originPort, final String originRoom, final Room R)
+	{
+		if((originHost == null)
+		||(originRoom == null))
+			return;
+		final Triad<String,String,Integer> tri = new Triad<String,String,Integer>(originRoom.toLowerCase(), originHost.toLowerCase(), Integer.valueOf(originPort));
+		synchronized(this.arrivalRooms)
+		{
+			if(R == null)
+				arrivalRooms.remove(tri);
+			else
+				arrivalRooms.put(tri, R);
+		}
+	}
+
+	@Override
+	public Room getArrivalRoom(final String originHost, final int originPort, final String originRoom)
+	{
+		if((originHost == null)
+		||(originRoom == null))
+			return null;
+		final Triad<String,String,Integer> tri = new Triad<String,String,Integer>(originRoom.toLowerCase(),originHost.toLowerCase(),Integer.valueOf(originPort));
+		synchronized(this.arrivalRooms)
+		{
+			return this.arrivalRooms.get(tri);
+		}
 	}
 
 	public int numDeities()
@@ -1399,7 +1473,7 @@ public class CMMap extends StdLibrary implements WorldMap
 		try
 		{
 			final Map<Room,Set<Integer>> roomsToDo=new HashMap<Room,Set<Integer>>();
-			if(deadRoom.roomID().length()>0)
+			if(includeDB && (deadRoom.roomID().length()>0))
 			{
 				final Map<Integer,Pair<String,String>> exitIntoMap = CMLib.database().DBReadIncomingRoomExitIDsMap(deadRoom.roomID());
 				for(final Integer key : exitIntoMap.keySet())
@@ -1413,6 +1487,26 @@ public class CMMap extends StdLibrary implements WorldMap
 							if(!roomsToDo.containsKey(R))
 								roomsToDo.put(R, new TreeSet<Integer>());
 							roomsToDo.get(R).add(key);
+						}
+					}
+				}
+			}
+			else
+			{
+				final boolean shutDown = CMProps.isState(HostState.SHUTTINGDOWN);
+				for(int i=0;i<Directions.NUM_DIRECTIONS();i++)
+				{
+					final Room R = shutDown?deadRoom.getRawDoor(i):deadRoom.getRoomInDir(i);
+					if((R != null)
+					&&((linkInRooms == null)||(R.getArea()!=deadRoom.getArea())))
+					{
+						final int opDir = Directions.getOpDirectionCode(i);
+						final Room R2 = shutDown?R.getRawDoor(opDir):R.getRoomInDir(opDir);
+						if(R2 == deadRoom)
+						{
+							if(!roomsToDo.containsKey(R))
+								roomsToDo.put(R, new TreeSet<Integer>());
+							roomsToDo.get(R).add(Integer.valueOf(opDir));
 						}
 					}
 				}
@@ -1870,10 +1964,14 @@ public class CMMap extends StdLibrary implements WorldMap
 			room=getRoom(room);
 			if((rebuildGrids)&&(room instanceof GridLocale))
 				((GridLocale)room).clearGrid(null);
-			final boolean mobile=room.getMobility();
+			if((room.getGridParent() != null)&&(room.getGridParent().amDestroyed()))
+			{
+				room.destroy();
+				return;
+			}
 			try
 			{
-				room.toggleMobility(false);
+				room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()|PhyStats.SENSE_ROOMSYNC);
 				if(resetMsg==null)
 					resetMsg=CMClass.getMsg(CMClass.sampleMOB(),room,CMMsg.MSG_ROOMRESET,null);
 				resetMsg.setTarget(room);
@@ -1896,7 +1994,7 @@ public class CMMap extends StdLibrary implements WorldMap
 			}
 			finally
 			{
-				room.toggleMobility(mobile);
+				room.basePhyStats().setSensesMask(room.basePhyStats().sensesMask()&~PhyStats.SENSE_ROOMSYNC);
 			}
 		}
 	}
@@ -2045,7 +2143,8 @@ public class CMMap extends StdLibrary implements WorldMap
 				area = room.getArea();
 			if(area == null)
 				area =getStartArea(AE);
-			delScriptHost(area, AE);
+			if(area != null)
+				delScriptHost(area.Name(), AE);
 		}
 	}
 
@@ -2079,16 +2178,25 @@ public class CMMap extends StdLibrary implements WorldMap
 				area = room.getArea();
 			if(area == null)
 				area = getStartArea(AE);
-			addScriptHost(area, room, AE);
-			if(o instanceof MOB)
+			if(area != null)
 			{
-				for(final Enumeration<Item> i=((MOB)o).items();i.hasMoreElements();)
-					addScriptHost(area, room, i.nextElement());
+				final String hostKey = area.Name();
+				if(o instanceof MOB)
+				{
+					if(!((MOB)o).isPlayer())
+					{
+						addScriptHost(hostKey, room, AE);
+						for(final Enumeration<Item> i=((MOB)o).items();i.hasMoreElements();)
+							addScriptHost(hostKey, room, i.nextElement());
+					}
+				}
+				else
+					addScriptHost(hostKey, room, AE);
 			}
 		}
 	}
 
-	protected void cleanScriptHosts(final SLinkedList<LocatedPair> hosts, final PhysicalAgent oneToDel, final boolean fullCleaning)
+	protected void cleanScriptHosts(final List<LocatedPair> hosts, final PhysicalAgent oneToDel, final boolean fullCleaning)
 	{
 		PhysicalAgent PA;
 		for (final LocatedPair W : hosts)
@@ -2126,14 +2234,14 @@ public class CMMap extends StdLibrary implements WorldMap
 		return false;
 	}
 
-	protected boolean isAScriptHost(final Area area, final PhysicalAgent host)
+	protected boolean isAScriptHost(final String hostKey, final PhysicalAgent host)
 	{
-		if(area == null)
+		if(hostKey == null)
 			return false;
-		return isAScriptHost(scriptHostMap.get(area.Name()), host);
+		return isAScriptHost(scriptHostMap.get(hostKey), host);
 	}
 
-	protected boolean isAScriptHost(final SLinkedList<LocatedPair> hosts, final PhysicalAgent host)
+	protected boolean isAScriptHost(final List<LocatedPair> hosts, final PhysicalAgent host)
 	{
 		if((hosts==null)||(host==null)||(hosts.size()==0))
 			return false;
@@ -2145,35 +2253,35 @@ public class CMMap extends StdLibrary implements WorldMap
 		return false;
 	}
 
-	protected final Object getScriptHostSemaphore(final Area area)
+	protected final Object getScriptHostSemaphore(final String hostKey)
 	{
 		final Object semaphore;
-		if(SCRIPT_HOST_SEMAPHORES.containsKey(area.Name()))
-			semaphore=SCRIPT_HOST_SEMAPHORES.get(area.Name());
+		if(SCRIPT_HOST_SEMAPHORES.containsKey(hostKey))
+			semaphore=SCRIPT_HOST_SEMAPHORES.get(hostKey);
 		else
 		{
 			synchronized(SCRIPT_HOST_SEMAPHORES)
 			{
 				semaphore=new Object();
-				SCRIPT_HOST_SEMAPHORES.put(area.Name(), semaphore);
+				SCRIPT_HOST_SEMAPHORES.put(hostKey, semaphore);
 			}
 		}
 		return semaphore;
 	}
 
-	protected void addScriptHost(final Area area, final Room room, final PhysicalAgent host)
+	protected void addScriptHost(final String hostKey, final Room room, final PhysicalAgent host)
 	{
-		if((area==null) || (host == null))
+		if((hostKey==null) || (host == null))
 			return;
-		if(!isAQualifyingScriptHost(host))
+		if(!isAQualifyingScriptHost(host)) // filters by actually having a script
 			return;
-		synchronized(getScriptHostSemaphore(area))
+		synchronized(getScriptHostSemaphore(hostKey))
 		{
-			SLinkedList<LocatedPair> hosts = scriptHostMap.get(area.Name());
+			List<LocatedPair> hosts = scriptHostMap.get(hostKey);
 			if(hosts == null)
 			{
 				hosts=new SLinkedList<LocatedPair>();
-				scriptHostMap.put(area.Name(), hosts);
+				scriptHostMap.put(hostKey, hosts);
 			}
 			else
 			{
@@ -2185,26 +2293,26 @@ public class CMMap extends StdLibrary implements WorldMap
 		}
 	}
 
-	protected void delScriptHost(Area area, final PhysicalAgent oneToDel)
+	protected void delScriptHost(String hostKey, final PhysicalAgent oneToDel)
 	{
 		if(oneToDel == null)
 			return;
-		if(area == null)
+		if(hostKey == null)
 		{
 			for(final Area A : areasList)
 			{
-				if(isAScriptHost(A,oneToDel))
+				if(isAScriptHost(A.Name(),oneToDel))
 				{
-					area = A;
+					hostKey = A.Name();
 					break;
 				}
 			}
 		}
-		if(area == null)
+		if(hostKey == null)
 			return;
-		synchronized(getScriptHostSemaphore(area))
+		synchronized(getScriptHostSemaphore(hostKey))
 		{
-			final SLinkedList<LocatedPair> hosts = scriptHostMap.get(area.Name());
+			final List<LocatedPair> hosts = scriptHostMap.get(hostKey);
 			if(hosts==null)
 				return;
 			cleanScriptHosts(hosts, oneToDel, false);
@@ -2223,7 +2331,7 @@ public class CMMap extends StdLibrary implements WorldMap
 		}
 		else
 		{
-			final SLinkedList<LocatedPair> hosts = scriptHostMap.get(area.Name());
+			final List<LocatedPair> hosts = scriptHostMap.get(area.Name());
 			if(hosts==null)
 				return EmptyEnumeration.INSTANCE;
 			V.add(hosts);
@@ -2252,8 +2360,98 @@ public class CMMap extends StdLibrary implements WorldMap
 	}
 
 	@Override
+	public Enumeration<String> getRegisteredTags()
+	{
+		synchronized (taggedMap)
+		{
+			return new IteratorEnumeration<String>(new TreeSet<String>(taggedMap.keySet()).iterator());
+		}
+	}
+
+	@Override
+	public void addObjectTag(final String tag, final Taggable obj)
+	{
+		if((obj==null)||(tag==null))
+			return;
+		final List<Taggable> objs;
+		synchronized(taggedMap)
+		{
+			if(taggedMap.containsKey(tag))
+				objs = taggedMap.get(tag);
+			else
+			{
+				objs = new WeakCMArrayList<Taggable>();
+				taggedMap.put(tag, objs);
+			}
+		}
+		synchronized (objs)
+		{
+			if (objs.contains(obj))
+				return;
+			objs.add(obj);
+		}
+	}
+
+	@Override
+	public void delObjectTag(final String tag, final Taggable obj)
+	{
+		if((obj==null)||(tag==null))
+			return;
+		final List<Taggable> objs;
+		synchronized (taggedMap)
+		{
+			objs = taggedMap.get(tag);
+		}
+		if(objs == null)
+			return;
+		synchronized (objs)
+		{
+			objs.remove(obj);
+			// dont clear empty ones, just let it be
+		}
+	}
+
+	@Override
+	public boolean isTaggedObject(final String tag, final Taggable obj)
+	{
+		if(tag==null)
+			return false;
+		final List<Taggable> objs;
+		synchronized (taggedMap)
+		{
+			objs = taggedMap.get(tag);
+		}
+		if(objs == null)
+			return false;
+		if(obj == null)
+			return true;
+		synchronized (objs)
+		{
+			return objs.contains(obj);
+		}
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public Enumeration<Taggable> getTaggedObjects(final String tag)
+	{
+		if (tag == null)
+			return EmptyEnumeration.INSTANCE;
+		final List<Taggable> objs;
+		synchronized (taggedMap)
+		{
+			objs = taggedMap.get(tag);
+		}
+		if(objs == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<Taggable>(objs.iterator());
+	}
+
+	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THMap"+Thread.currentThread().getThreadGroup().getName().charAt(0);
@@ -2262,11 +2460,29 @@ public class CMMap extends StdLibrary implements WorldMap
 		return true;
 	}
 
+	protected void saveTimeClocks()
+	{
+		final Set<TimeClock> clocks = new HashSet<TimeClock>();
+		for(final Enumeration<Area> e=areas();e.hasMoreElements();)
+		{
+			final Area A=e.nextElement();
+			if((A==null)||(!A.isSavable())||(CMath.bset(A.flags(),Area.FLAG_INSTANCE_CHILD)))
+				continue;
+			final TimeClock C=A.getTimeObj();
+			if((C!=null)&&(!clocks.contains(C)))
+			{
+				clocks.add(C);
+				C.save();
+			}
+		}
+	}
+
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
 		if((!CMSecurity.isDisabled(CMSecurity.DisFlag.SAVETHREAD))
 		&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MAPTHREAD))
+		&&(CMProps.isState(HostState.RUNNING))
 		&&(tickStatus == Tickable.STATUS_NOT))
 		{
 			try
@@ -2274,7 +2490,11 @@ public class CMMap extends StdLibrary implements WorldMap
 				tickStatus=Tickable.STATUS_ALIVE;
 				isDebugging=CMSecurity.isDebugging(DbgFlag.MAPTHREAD);
 				if(checkDatabase())
+				{
 					roomMaintSweep();
+					setThreadStatus(serviceClient,"saving time clocks");
+					saveTimeClocks();
+				}
 				setThreadStatus(serviceClient,"saving props");
 				Resources.savePropResources();
 			}
@@ -2291,68 +2511,108 @@ public class CMMap extends StdLibrary implements WorldMap
 	public boolean shutdown()
 	{
 		final boolean debugMem = CMSecurity.isDebugging(CMSecurity.DbgFlag.SHUTDOWN);
-		for(final Enumeration<Area> a=areasList.elements();a.hasMoreElements();)
+		final Enumeration<Area> aIter = areasList.elements();
+		final AtomicInteger areasDone = new AtomicInteger(0);
+		final int numAreasChk = 0;
+		for(int i=0;i<Runtime.getRuntime().availableProcessors();i++)
 		{
-			try
+			new Thread(new Runnable()
 			{
-				final Area A = a.nextElement();
-				if(A!=null)
+				@Override
+				public void run()
 				{
-					CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down Map area '"+A.Name()+"'...");
-					final LinkedList<Room> rooms=new LinkedList<Room>();
-					for(final Enumeration<Room> r=A.getProperMap();r.hasMoreElements();)
+					while(true)
 					{
+						final Area A;
+						synchronized(aIter)
+						{
+							if(!aIter.hasMoreElements())
+							{
+								break;
+							}
+							A=aIter.nextElement();
+						}
+						if(A==null)
+							continue;
 						try
 						{
-							final Room R=r.nextElement();
-							if(R!=null)
-								rooms.add(R);
+							CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down Map area '"+A.Name()+"'...");
+							final LinkedList<Room> rooms=new LinkedList<Room>();
+							for(final Enumeration<Room> r=A.getProperMap();r.hasMoreElements();)
+							{
+								try
+								{
+									final Room R=r.nextElement();
+									if(R!=null)
+										rooms.add(R);
+								}
+								catch(final Exception e)
+								{
+								}
+							}
+							for(final Iterator<Room> r=rooms.iterator();r.hasNext();)
+							{
+								try
+								{
+									final Room R=r.next();
+									A.delProperRoom(R);
+									R.destroy();
+								}
+								catch(final Exception e)
+								{
+								}
+							}
+							if(debugMem)
+							{
+								try
+								{
+									Object obj = new Object();
+									final WeakReference<Object> ref = new WeakReference<Object>(obj);
+									obj = null;
+									System.gc();
+									System.runFinalization();
+									while(ref.get() != null)
+									{
+										System.gc();
+									}
+									Thread.sleep(3000);
+								}
+								catch (final Exception e)
+								{
+								}
+								final long free=Runtime.getRuntime().freeMemory()/1024;
+								final long total=Runtime.getRuntime().totalMemory()/1024;
+								if(A!=null)
+									Log.debugOut("Memory: CMMap: "+A.Name()+": "+(total-free)+"/"+total);
+							}
 						}
-						catch(final Exception e)
+						catch (final Exception e)
 						{
+							Log.errOut(e);
 						}
-					}
-					for(final Iterator<Room> r=rooms.iterator();r.hasNext();)
-					{
-						try
-						{
-							final Room R=r.next();
-							A.delProperRoom(R);
-							R.destroy();
-						}
-						catch(final Exception e)
-						{
-						}
+						areasDone.addAndGet(1);
 					}
 				}
-				if(debugMem)
-				{
-					try
-					{
-						Object obj = new Object();
-						final WeakReference<Object> ref = new WeakReference<Object>(obj);
-						obj = null;
-						System.gc();
-						System.runFinalization();
-						while(ref.get() != null)
-						{
-							System.gc();
-						}
-						Thread.sleep(3000);
-					}
-					catch (final Exception e)
-					{
-					}
-					final long free=Runtime.getRuntime().freeMemory()/1024;
-					final long total=Runtime.getRuntime().totalMemory()/1024;
-					if(A!=null)
-						Log.debugOut("Memory: CMMap: "+A.Name()+": "+(total-free)+"/"+total);
-				}
-			}
-			catch (final Exception e)
-			{
-			}
+			}).start();
 		}
+		long lastTime = System.currentTimeMillis();
+		while(areasDone.get() < areasList.size())
+		{
+			CMLib.s_sleep(500);
+			if(numAreasChk == areasDone.get())
+			{
+				final long diff = System.currentTimeMillis() - lastTime;
+				if(diff > 30000)
+				{
+					Log.errOut("Timeout in map shutdown.  Cancelling.");
+					break;
+				}
+			}
+			else
+				lastTime = System.currentTimeMillis();
+		}
+		if(areasDone.get()>=areasList.size())
+			Log.infoOut(areasDone.get()+"/"+areasList.size()+" areas cleared.");
 		areasList.clear();
 		deitiesList.clear();
 		shipList.clear();
@@ -2378,7 +2638,7 @@ public class CMMap extends StdLibrary implements WorldMap
 			final List<Environmental> stuffToGo=new LinkedList<Environmental>();
 			final List<Room> roomsToGo=new LinkedList<Room>();
 			final CMMsg expireMsg=CMClass.getMsg(expireM,null,null,CMMsg.MSG_EXPIRE,null);
-			for(final Enumeration<Room> r=roomsFilled();r.hasMoreElements();)
+			for(final Enumeration<Room> r=roomsFilled();r.hasMoreElements() && CMProps.isState(HostState.RUNNING);)
 			{
 				final Room R=r.nextElement();
 				expireM.setLocation(R);
@@ -2413,7 +2673,7 @@ public class CMMap extends StdLibrary implements WorldMap
 						}
 					}
 				}
-				if(stuffToGo.size()>0)
+				if((stuffToGo.size()>0)&&(CMProps.isState(HostState.RUNNING)))
 				{
 					boolean success=true;
 					for(final Environmental E : stuffToGo)
@@ -2430,8 +2690,9 @@ public class CMMap extends StdLibrary implements WorldMap
 					stuffToGo.clear();
 				}
 			}
-			for(final Room R : roomsToGo)
+			for(final Iterator<Room> r=roomsToGo.iterator();r.hasNext() && CMProps.isState(HostState.RUNNING);)
 			{
+				final Room R = r.next();
 				expireM.setLocation(R);
 				expireMsg.setTarget(R);
 				setThreadStatus(serviceClient,"expirating room "+getExtendedRoomID(R));
@@ -2455,7 +2716,7 @@ public class CMMap extends StdLibrary implements WorldMap
 		try
 		{
 			final Set<LandTitle> titlesDone = new HashSet<LandTitle>();
-			for(final Enumeration<Area> a=areas();a.hasMoreElements();)
+			for(final Enumeration<Area> a=areas();a.hasMoreElements() && CMProps.isState(HostState.RUNNING);)
 			{
 				final Area A=a.nextElement();
 				if(A.numEffects()>0)
@@ -2469,7 +2730,7 @@ public class CMMap extends StdLibrary implements WorldMap
 					}
 				}
 			}
-			for(final Enumeration<Room> r=rooms();r.hasMoreElements();)
+			for(final Enumeration<Room> r=rooms();r.hasMoreElements() && CMProps.isState(HostState.RUNNING);)
 			{
 				final Room R=r.nextElement();
 				// roomid > 0? these are unfilled...
@@ -2483,8 +2744,8 @@ public class CMMap extends StdLibrary implements WorldMap
 							final LandTitle T=(LandTitle)A;
 							if(!titlesDone.contains(T))
 							{
-								T.updateLot(playerList);
 								titlesDone.add(T);
+								T.updateLot(playerList);
 							}
 						}
 					}
@@ -2496,14 +2757,17 @@ public class CMMap extends StdLibrary implements WorldMap
 		}
 
 		setThreadStatus(serviceClient,"cleaning scripts");
-		for(final String areaKey : scriptHostMap.keySet())
-			cleanScriptHosts(scriptHostMap.get(areaKey), null, true);
+		if(CMProps.isState(HostState.RUNNING))
+		{
+			for(final String key : scriptHostMap.keySet())
+				cleanScriptHosts(scriptHostMap.get(key), null, true);
+		}
 
 		final long lastDateTime=System.currentTimeMillis()-(5*TimeManager.MILI_MINUTE);
 		setThreadStatus(serviceClient,"checking");
 		try
 		{
-			for(final Enumeration<Room> r=roomsFilled();r.hasMoreElements();)
+			for(final Enumeration<Room> r=roomsFilled();r.hasMoreElements() && CMProps.isState(HostState.RUNNING);)
 			{
 				final Room R=r.nextElement();
 				for(int m=0;m<R.numInhabitants();m++)
@@ -2520,11 +2784,11 @@ public class CMMap extends StdLibrary implements WorldMap
 					&&(mob.lastTickedDateTime()<lastDateTime))
 					{
 						final boolean ticked=CMLib.threads().isTicking(mob,Tickable.TICKID_MOB);
-						final boolean isDead=mob.amDead();
-						final Room startR=mob.getStartRoom();
-						final String wasFrom=(startR!=null)?startR.roomID():"NULL";
 						if(!ticked)
 						{
+							final boolean isDead=mob.amDead();
+							final Room startR=mob.getStartRoom();
+							final String wasFrom=(startR!=null)?startR.roomID():"NULL";
 							if(!mob.isPlayer())
 							{
 								if(ticked)
@@ -2543,20 +2807,43 @@ public class CMMap extends StdLibrary implements WorldMap
 									else
 										Log.errOut(serviceClient.getName(),"Follower "+mob.name()+" in room "+getDescriptiveExtendedRoomID(R)
 										+" unticked (is ticking="+(ticked)+", dead="+isDead+", Home="+wasFrom+") since: "+CMLib.time().date2String(mob.lastTickedDateTime())+"."+(ticked?"":"  This mob is being ignored."));
+									R.delInhabitant(mob);//keeps it from happening again.
 								}
 								else
+								if(startR==null)
 								{
 									Log.errOut(serviceClient.getName(),mob.name()+" in room "+getDescriptiveExtendedRoomID(R)
 									+" unticked (is ticking="+(ticked)+", dead="+isDead+", Home="+wasFrom+") since: "+CMLib.time().date2String(mob.lastTickedDateTime())+"."+(ticked?"":"  This mob has been destroyed. May he rest in peace."));
 									mob.destroy();
+									R.delInhabitant(mob);//keeps it from happening again.
+								}
+								else
+								{
+									Log.errOut(serviceClient.getName(),mob.name()+" in room "+getDescriptiveExtendedRoomID(R)
+									+" unticked (is ticking="+(ticked)+", dead="+isDead+", Home="+wasFrom+") since: "+CMLib.time().date2String(mob.lastTickedDateTime())+"."+(ticked?"":"  Sent home."));
+									R.delInhabitant(mob);
+									mob.bringToLife(startR, true);
 								}
 							}
 							else
 							{
+								R.delInhabitant(mob);//keeps it from happening again.
+								String resolution="This mob has been put aside";
+								if((!ticked)
+								&&(!isDead)
+								&&(!mob.isMonster())
+								&&(mob.session()!=null)
+								&&(!mob.session().isStopped())
+								&&(CMLib.flags().isInTheGame(mob, true)))
+								{
+									mob.bringToLife(mob.location(), true);
+									resolution="This mob has been re-lifed.";
+								}
 								Log.errOut(serviceClient.getName(),"Player "+mob.name()+" in room "+getDescriptiveExtendedRoomID(R)
-										+" unticked (is ticking="+(ticked)+", dead="+isDead+", Home="+wasFrom+") since: "+CMLib.time().date2String(mob.lastTickedDateTime())+"."+(ticked?"":"  This mob has been put aside."));
+										+" unticked (is ticking="+(ticked)+", dead="+isDead+", Home="+wasFrom+") "
+										+ "since: "+CMLib.time().date2String(mob.lastTickedDateTime())+"."+(ticked?"":"  "+resolution+"."));
+
 							}
-							R.delInhabitant(mob);//keeps it from happening again.
 						}
 					}
 				}

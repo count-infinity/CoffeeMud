@@ -20,7 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -157,7 +157,7 @@ public class Transcribing extends CommonSkill
 		if((I!=null)&&(CMLib.flags().canBeSeenBy(I,mob)))
 		{
 			/*
-			final Set<MOB> followers=mob.getGroupMembers(new TreeSet<MOB>());
+			final Set<MOB> followers=mob.getGroupMembers(new XTreeSet<MOB>());
 			boolean ok=false;
 			for(final MOB M : followers)
 			{
@@ -228,12 +228,12 @@ public class Transcribing extends CommonSkill
 		if((copyToI instanceof RecipesBook)
 		&&(((RecipesBook)copyToI).getTotalRecipePages() <= ((RecipesBook)copyToI).getRecipeCodeLines().length))
 		{
-			commonTelL(mob,"@x1 is full.",copyToI.name(mob));
+			commonFaiL(mob,commands,"@x1 is full.",copyToI.name(mob));
 			return false;
 		}
 		if((copyToI instanceof Recipes) != (copyFromI instanceof Recipes))
 		{
-			commonTelL(mob,"@x1 can not be copied to @x2.",copyFromI.name(mob),copyToI.name(mob));
+			commonFaiL(mob,commands,"@x1 can not be copied to @x2.",copyFromI.name(mob),copyToI.name(mob));
 			return false;
 		}
 		if((copyFromI instanceof Recipes)
@@ -242,13 +242,13 @@ public class Transcribing extends CommonSkill
 		&&(CMClass.getAbilityPrototype(((Recipes)copyToI).getCommonSkillID())!=null)
 		&&(CMClass.getAbilityPrototype(((Recipes)copyToI).getCommonSkillID())!=CMClass.getAbilityPrototype(((Recipes)copyFromI).getCommonSkillID())))
 		{
-			commonTelL(mob,"@x1 can not be copied to @x2, as it would break up the recipe types.",copyFromI.name(mob),copyToI.name(mob));
+			commonFaiL(mob,commands,"@x1 can not be copied to @x2, as it would break up the recipe types.",copyFromI.name(mob),copyToI.name(mob));
 			return false;
 		}
 		final Ability write=mob.fetchAbility("Skill_Write");
 		if(write==null)
 		{
-			commonTelL(mob,"You must know how to write.");
+			commonFaiL(mob,commands,"You must know how to write.");
 			return false;
 		}
 
@@ -260,7 +260,7 @@ public class Transcribing extends CommonSkill
 		displayText=L("You are @x1",verb);
 		if((!proficiencyCheck(mob,0,auto))||(!write.proficiencyCheck(mob,0,auto)))
 			foundI = null;
-		final int duration=getDuration(30,mob,1,1);
+		final int duration=getDuration(30-(super.getXLEVELLevel(mob)/2),mob,1,1);
 		final CMMsg msg=CMClass.getMsg(mob,copyFromI,this,getActivityMessageType(),
 				L("<S-NAME> start(s) transcribing <T-NAME> into @x1.",targetI.name()),
 				pageNum,

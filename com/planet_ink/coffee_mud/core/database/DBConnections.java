@@ -23,7 +23,7 @@ import java.util.*;
 import java.sql.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -56,6 +56,8 @@ public class DBConnections
 	protected boolean			lockedUp			= false;
 	/** the number of times the system has failed to get a db */
 	protected int				consecutiveFailures	= 0;
+	/** the first time the system has failed to get a db */
+	protected long				failureStart		= 0;
 	/** the number of times the system has failed a request */
 	protected int				consecutiveErrors	= 0;
 	/** Object to synchronize around on error handling */
@@ -70,8 +72,10 @@ public class DBConnections
 	protected boolean			transact			= false;
 	/** last time resetconnections called (or resetconnections) */
 	private long				lastReset			= 0;
-	/** check for whether these connections are fakedb */
-	private Boolean				isFakeDB			= null;
+	/** For isPostGres, the list of all identifiers that need quoting */
+	private final Set<String> 	allIdentifiers		= new HashSet<String>();
+	/** the db type */
+	private String				dbLType				= "";
 
 	/**
 	 * Initialize this class.  Must be called at first,
@@ -123,6 +127,8 @@ public class DBConnections
 		try
 		{
 			dbConnection=DBFetch();
+			if(dbConnection == null)
+				throw new SQLException("Unable to DBFetch connection.");
 			for (final String updateString2 : updateStrings)
 			{
 				updateString=updateString2;
@@ -145,7 +151,8 @@ public class DBConnections
 				}
 				if(result<0)
 				{
-					Log.errOut(""+dbConnection.getLastError()+"/"+updateString);
+					final String error = (dbConnection != null) ? dbConnection.getLastError() : "NULL DBCONNECTION";
+					Log.errOut(error+"/"+updateString);
 				}
 			}
 		}
@@ -175,6 +182,8 @@ public class DBConnections
 		try
 		{
 			dbConnection=DBFetchEmpty();
+			if(dbConnection == null)
+				throw new SQLException("Unable to DBFetch connection.");
 			for(final DBPreparedBatchEntry entry : entries)
 			{
 				try
@@ -209,7 +218,8 @@ public class DBConnections
 				}
 				if(result<0)
 				{
-					Log.errOut(""+dbConnection.getLastError()+"/"+entry.sql);
+					final String error = (dbConnection != null) ? dbConnection.getLastError() : "NULL DBCONNECTION";
+					Log.errOut(error+"/"+entry.sql);
 				}
 			}
 		}
@@ -446,40 +456,62 @@ public class DBConnections
 			{
 				if((consecutiveFailures++)>=50)
 				{
-					if(consecutiveFailures>50)
-					{
-						if(connections.size()==0)
-							disconnected=true;
-						else
-							lockedUp=true;
-						consecutiveFailures=0;
-					}
+					if(connections.size()==0)
+						disconnected=true;
+					else
+						lockedUp=true;
+					consecutiveFailures=0;
 				}
 				if(connections.size()>=maxConnections)
 				{
 					int inuse=0;
 					for(final DBConnection conn : connections)
 					{
+						if(((!conn.inUse())&&(!conn.ready()))
+						||((conn.lastThread!=null)&&(!conn.lastThread.isAlive())))
+						{
+							if(conn.fetchStack!=null)
+								for(final StackTraceElement e : conn.fetchStack)
+									Log.errOut("DBConnections","Evicting "+(conn.inUse()?"abandoned":"unusable")+" connection, fetched at: "+e);
+							conn.close();
+							connections.remove(conn);
+						}
+						else
 						if(conn.inUse())
 							inuse++;
 					}
-					if(consecutiveFailures==180)
+					if(connections.size()<maxConnections)
 					{
-						Log.errOut("Serious failure obtaining DBConnection ("+inuse+"/"+connections.size()+" in use).");
-						for(final DBConnection conn : connections)
-						{
-							if(conn.inUse())
-								Log.errOut("Last SQL was: "+conn.lastSQL);
-						}
-						if(inuse==0)
-							resetConnections();
+						consecutiveFailures=0;
+						failureStart=0;
+						continue;
 					}
-					else
-					if(consecutiveFailures==90)
-						Log.errOut("Moderate failure obtaining DBConnection ("+inuse+"/"+connections.size()+" in use).");
-					else
+					if(failureStart == 0)
+						failureStart = System.currentTimeMillis();
 					if(consecutiveFailures==30)
-						Log.errOut("Minor failure obtaining DBConnection("+inuse+"/"+connections.size()+" in use).");
+					{
+						if((System.currentTimeMillis()-failureStart)>5L*60L*1000L)
+						{
+							Log.errOut("Serious failure obtaining DBConnection ("+inuse+"/"+connections.size()+" in use).");
+							for(final DBConnection conn : connections)
+							{
+								if(conn.inUse())
+								{
+									Log.errOut("Last SQL was: "+conn.lastSQL);
+									if(conn.fetchStack!=null)
+										for(final StackTraceElement e : conn.fetchStack)
+											Log.errOut("DBConnections","   Fetched at: "+e);
+								}
+							}
+							if(inuse==0)
+								resetConnections();
+						}
+						else
+						if((System.currentTimeMillis()-failureStart)>1L*60L*1000L)
+							Log.errOut("Moderate failure obtaining DBConnection ("+inuse+"/"+connections.size()+" in use).");
+						else
+							Log.errOut("Minor failure obtaining DBConnection("+inuse+"/"+connections.size()+" in use).");
+					}
 					try
 					{
 						Thread.sleep(Math.round(Math.random()*500));
@@ -491,6 +523,10 @@ public class DBConnections
 			}
 			else
 			{
+				failureStart = 0;
+				consecutiveFailures=0;
+				disconnected=false;
+				lockedUp=false;
 				switch(type)
 				{
 				case PREPAREDSTATEMENT:
@@ -507,35 +543,65 @@ public class DBConnections
 			}
 		}
 
-		consecutiveFailures=0;
-		disconnected=false;
-		lockedUp=false;
-		if((isFakeDB==null)&&(newConn!=null))
+		if(newConn != null)
 		{
-			isFakeDB=Boolean.valueOf(newConn.isFakeDB());
+			if((dbLType==null)||(dbLType.length()==0))
+			{
+				synchronized(this)
+				{
+					if((dbLType==null)||(dbLType.length()==0))
+					{
+						final DatabaseMetaData data = newConn.getMetaData();
+						try
+						{
+							dbLType = (data != null) ? data.getDatabaseProductName().toLowerCase() : "";
+							if(dbLType.contains("postgres"))
+								setupPostGres(newConn);
+						}
+						catch(final Exception e)
+						{
+							Log.errOut(e);
+						}
+					}
+				}
+			}
 		}
 		return newConn;
 	}
 
-	public boolean isFakeDB()
+	private void setupPostGres(final DBConnection newConn)
 	{
-		if(isFakeDB==null)
+		this.allIdentifiers.clear();
+		try(BufferedReader br = new BufferedReader(new FileReader("guides"+File.separator+"database"+File.separator+"fakedb.schema")))
 		{
-			final DBConnection c = DBFetchAny("",DBConnection.FetchType.EMPTY);
-			if(c!=null)
+			String s = br.readLine();
+			while(s != null)
 			{
-				if(isFakeDB==null)
+				s=s.trim();
+				if(!s.startsWith("#"))
 				{
-					isFakeDB=Boolean.valueOf(c.isFakeDB());
+					final int x = s.indexOf(' ');
+					if(x>0)
+						s=s.substring(0,x);
+					allIdentifiers.add(s.toUpperCase());
 				}
-				c.doneUsing("");
+				s=br.readLine();
 			}
 		}
-		if(isFakeDB!=null)
+		catch(final IOException e)
 		{
-			return isFakeDB.booleanValue();
+			Log.errOut(e);
 		}
-		return false;
+	}
+
+	public boolean isFakeDB()
+	{
+		return dbLType.toLowerCase().contains("fakedb");
+	}
+
+	public String getDBType()
+	{
+		return dbLType;
 	}
 
 	public DBConnection DBFetchPrepared(final String SQL)
@@ -976,8 +1042,9 @@ public class DBConnections
 	 *
 	 * Usage: listConnections(out);
 	 * @param out    place to send the list out to
+	 * @param stackDump also include stack traces on active connections
 	 */
-	public void listConnections(final PrintStream out)
+	public void listConnections(final PrintStream out, final boolean stackDump)
 	{
 		out.println("\nDatabase connections:");
 		if((lockedUp)||(disconnected))
@@ -988,18 +1055,24 @@ public class DBConnections
 		{
 			String OKString="OK";
 			if((conn.isProbablyDead())&&(conn.isProbablyLockedUp()))
-				OKString="Completely dead"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"")+".";
+				OKString="Completely dead"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"");
 			else
 			if(conn.isProbablyDead())
-				OKString="Dead"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"")+".";
+				OKString="Dead"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"");
 			else
 			if(conn.isProbablyLockedUp())
-				OKString="Locked up"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"")+".";
+				OKString="Locked up"+(conn.inSQLServerCommunication()?" (SERVER COMM)":"");
 			out.println(Integer.toString(p)
 						+". Connected="+conn.ready()
 						+", In use="+conn.inUse()
-						+", Status="+OKString
+						+", Status="+OKString+"."
 						);
+			if(stackDump && conn.isThreadAlive())
+			{
+				final java.lang.StackTraceElement[] s=conn.getStackTrace();
+				for (final StackTraceElement element : s)
+					out.println("\n   "+element.getClassName()+": "+element.getMethodName()+"("+element.getFileName()+": "+element.getLineNumber()+")");
+			}
 			p++;
 		}
 		out.println("\n");
@@ -1041,5 +1114,76 @@ public class DBConnections
 				DBDone(conn);
 		}
 		return status;
+	}
+
+	/**
+	 * Wraps table and column names in double quotes for a given SQL statement,
+	 * using a map of table names to their column names for lookup and validation.
+	 * Skips quoting inside single-quoted string literals and handles escaped single quotes ('').
+	 * Assumes identifiers are case-sensitive as per the map and SQL.
+	 * Only quotes known tables/columns from the map; does not blindly replace all occurrences.
+	 *
+	 * @param sql The input SQL statement
+	 * @return The modified SQL with quoted identifiers
+	 */
+	public String fixIdentifiers(final String sql)
+	{
+		if(allIdentifiers.size()==0)
+			return sql;
+		final StringBuilder result = new StringBuilder();
+		final StringBuilder currentIdentifier = new StringBuilder();
+		boolean inString = false;
+		final char quoteChar = '"';
+		for (int i = 0; i < sql.length(); i++)
+		{
+			final char c = sql.charAt(i);
+			if (inString)
+			{
+				result.append(c);
+				if (c == '\'')
+				{
+					if (i + 1 < sql.length() && sql.charAt(i + 1) == '\'')
+					{
+						result.append('\'');
+						i++; // Skip the next '
+					}
+					else
+						inString = false;
+				}
+			}
+			else
+			{
+				if (c == '\'')
+				{
+					result.append(c);
+					inString = true;
+				}
+				else
+				if (Character.isLetterOrDigit(c) || c == '_')
+					currentIdentifier.append(c);
+				else
+				{
+					if (currentIdentifier.length() > 0)
+					{
+						final String id = currentIdentifier.toString();
+						if (allIdentifiers.contains(id.toUpperCase()))
+							result.append(quoteChar).append(id).append(quoteChar);
+						else
+							result.append(id);
+						currentIdentifier.setLength(0);
+					}
+					result.append(c);
+				}
+			}
+		}
+		if (currentIdentifier.length() > 0)
+		{
+			final String id = currentIdentifier.toString();
+			if (allIdentifiers.contains(id.toUpperCase()))
+				result.append(quoteChar).append(id).append(quoteChar);
+			else
+				result.append(id);
+		}
+		return result.toString();
 	}
 }

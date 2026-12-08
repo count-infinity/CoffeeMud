@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -175,7 +175,7 @@ public class Spell_DetectWater extends Spell
 				final StringBuffer msg2=new StringBuffer("");
 				waterCheck(mob,I,container,msg2);
 				if(msg2.length()>0)
-					return L("@x1 is carrying some liquids.",E.name());
+					return L("@x1 is carrying some liquids.  ",E.name());
 			}
 			final ShopKeeper SK=CMLib.coffeeShops().getShopKeeper(E);
 			if(SK!=null)
@@ -187,7 +187,7 @@ public class Spell_DetectWater extends Spell
 					if(E2 instanceof Item)
 						waterCheck(mob,(Item)E2,container,msg2);
 					if(msg2.length()>0)
-						return L("@x1 has some liquids in stock.",E.name());
+						return L("@x1 has some liquids in stock.  ",E.name());
 				}
 			}
 		}
@@ -314,7 +314,7 @@ public class Spell_DetectWater extends Spell
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already detecting liquid things."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already detecting liquid things."), commands);
 			return false;
 		}
 

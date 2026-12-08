@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,19 @@ public class Prop_Trainer extends Prop_StatTrainer
 			mob.baseCharStats().setCurrentClass(C);
 			mob.baseCharStats().setClassLevel(C,0);
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"([CHAR_STAT_CODE(prompt=Stat Name/colh=stat)]=[NUMBER(prompt=Value/colh=Val)])/"
+				+"([CHECK(name=NOTEACH/prompt=NoTeach/colh=NoTeach)])/"
+				+"(BASEVALUE=[NUMBER(prompt=Base Value/colh=Base)])/"
+				+"([CHAR_CLASS(prompt=Char Class ID/colh=class)])/"
+				+"([EXPERTISE(prompt=Expertise ID/colh=exper)])/"
+				+"([CHOICES(choices=ALL,SKILL,SKILLS,NOEXPER,NOEXPERTISE/prompt=ALL/colh=all)])"
+				+")...)";
 	}
 
 	@Override
@@ -148,8 +161,7 @@ public class Prop_Trainer extends Prop_StatTrainer
 				mob.addExpertise(allowedExpertises.get(e).ID());
 			if(alsoSkills && (allowedClasses.size()>0))
 			{
-				mob.baseCharStats().setMyClasses("");
-				mob.charStats().setMyClasses("");
+				mob.baseCharStats().setAllClassInfo("StdCharClass", "0");
 				for(int c=0;c<allowedClasses.size();c++)
 				{
 					currC=allowedClasses.get(c);

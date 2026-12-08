@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,6 +78,14 @@ public class Prop_WeakBridge extends Property implements TriggeredAffect
 		max=CMParms.getParmInt(newText,"max",400);
 		chance=CMParms.getParmInt(newText,"chance",75);
 		ticksDown=CMParms.getParmInt(newText,"down",300);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((MAX=[NUMBER(prompt=Max weight/colh=MaxWeight)])"
+			+ "/(CHANCE=[NUMBER(prompt=Chance/colh=Chance)])"
+			+ "/(DOWN=[NUMBER(prompt=Down ticks/colh=Down)]))...";
 	}
 
 	@Override

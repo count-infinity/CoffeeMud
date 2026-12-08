@@ -9,11 +9,13 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.Basic.StdItem;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.AbilityMapping;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -23,7 +25,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -195,7 +197,8 @@ public class StdAbility implements Ability
 		return false;
 	}
 
-	protected int getTicksBetweenCasts()
+	@Override
+	public int getTicksBetweenCasts()
 	{
 		return 0;
 	}
@@ -231,10 +234,10 @@ public class StdAbility implements Ability
 			{
 				Integer val=O[AbilityMapper.AbilCostType.TRAIN.ordinal()];
 				if(val!=null)
-					return CMLib.utensils().createCostManager(CostType.TRAIN,Double.valueOf(val.intValue()));
+					return CMLib.utensils().createCostManager(CostType.TRAIN,val.intValue());
 				val=O[AbilityMapper.AbilCostType.PRAC.ordinal()];
 				if(val!=null)
-					return CMLib.utensils().createCostManager(CostType.PRACTICE,Double.valueOf(val.intValue()));
+					return CMLib.utensils().createCostManager(CostType.PRACTICE,val.intValue());
 			}
 			qualifyingLevel=CMLib.ableMapper().qualifyingLevel(mob, this);
 			playerLevel=mob.basePhyStats().level();
@@ -248,10 +251,10 @@ public class StdAbility implements Ability
 			qualifyingLevel=1;
 		final CostDef rawCost=getRawTrainingCost();
 		if(rawCost==null)
-			return CMLib.utensils().createCostManager(CostType.TRAIN,Double.valueOf(1.0));
+			return CMLib.utensils().createCostManager(CostType.TRAIN,1.0);
 		final double[] vars=new double[]{ qualifyingLevel,playerLevel};
 		final double value=CMath.parseMathExpression(rawCost.costDefinition(),vars);
-		return CMLib.utensils().createCostManager(new CostDef.Cost(value, rawCost.type(), rawCost.typeCurrency()));
+		return CMLib.utensils().createCostManager(rawCost.type(), value, rawCost.typeCurrency());
 	}
 
 	protected int practicesToPractice(final MOB mob)
@@ -339,7 +342,7 @@ public class StdAbility implements Ability
 	@Override
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	protected static String[] I(final String[] str)
@@ -639,11 +642,63 @@ public class StdAbility implements Ability
 		return (int)Math.round(CMath.mul(baseTickTime,CMath.mul(getXTIMELevel(invokerMOB),0.20)));
 	}
 
+	protected void gmcpAddNotify(final MOB mob)
+	{
+		if(mob != null)
+		{
+			final Session session = mob.session();
+			if(session != null)
+			{
+				if(session.getClientTelnetMode(Session.TELNET_GMCP))
+				{
+					final int code = this.classificationCode();
+					final String domain = (Ability.ACODE.DESCS.get(code&Ability.ALL_ACODES)).toLowerCase()+
+							"-"+(Ability.DOMAIN.DESCS.get((code&Ability.ALL_DOMAINS)>>5)).toLowerCase();
+					final String json = "{\"name\":\""+name()+"\",\"group\":\""+domain+"\"}";
+					session.doPing(SessionPing.GMCP_PING_EFFECTS, Long.valueOf(mob.numEffects()+1));
+					session.sendInlineCommand(InProto.GMCP,"char.effects.add", json);
+				}
+			}
+		}
+	}
+
+	protected void gmcpRemoveNotify(final MOB mob)
+	{
+		if(mob != null)
+		{
+			final Session session = mob.session();
+			if(session != null)
+			{
+				if(session.getClientTelnetMode(Session.TELNET_GMCP))
+				{
+					final int code = this.classificationCode();
+					final String domain = (Ability.ACODE.DESCS.get(code&Ability.ALL_ACODES)).toLowerCase()+
+							"-"+(Ability.DOMAIN.DESCS.get((code&Ability.ALL_DOMAINS)>>5)).toLowerCase();
+					final String json = "{\"name\":\""+name()+"\",\"group\":\""+domain+"\"}";
+					session.doPing(SessionPing.GMCP_PING_EFFECTS, Long.valueOf(mob.numEffects()-1));
+					session.sendInlineCommand(InProto.GMCP,"char.effects.remove", json);
+				}
+			}
+		}
+	}
+
+	protected void addEffect(final MOB invokerMOB, final Physical affected)
+	{
+		affected.addEffect(this);
+		if(!(affected instanceof MOB))
+			CMLib.threads().startTickDown(this,Tickable.TICKID_MOB,1);
+	}
+
+	protected boolean alreadyAffected(final Physical affected)
+	{
+		return affected.fetchEffect(ID())!=null;
+	}
+
 	@Override
 	public void startTickDown(final MOB invokerMOB, final Physical affected, int tickTime)
 	{
 		if(invokerMOB!=null)
-			invoker=invokerMOB;
+			setInvoker(invokerMOB);
 
 		savable=false; // makes it so that the effect does not save!
 
@@ -663,9 +718,10 @@ public class StdAbility implements Ability
 			final Room room=mob.location();
 			if(room==null)
 				return;
-			if(affected.fetchEffect(ID())==null)
+			if(!alreadyAffected(affected))
 			{
-				affected.addEffect(this);
+				gmcpAddNotify(mob);
+				addEffect(invokerMOB, affected);
 				final int ecap=CMProps.getIntVar(CMProps.Int.EFFECTCAP);
 				if(ecap>0)
 				{
@@ -686,6 +742,16 @@ public class StdAbility implements Ability
 					}
 				}
 			}
+			final CharStats charStats = mob.charStats();
+			if(charStats.isAbilityAdjustment("TICK"))
+			{
+				tickTime += charStats.getAbilityAdjustment("TICK+"+ID().toUpperCase());
+				tickTime += charStats.getAbilityAdjustment("TICK+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
+				tickTime += charStats.getAbilityAdjustment("TICK+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
+				tickTime += charStats.getAbilityAdjustment("TICK+*");
+			}
+			if(mob.isPlayer())
+				CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.EFFECTSHAD, 1, this);
 			try
 			{
 				room.recoverRoomStats();
@@ -702,26 +768,31 @@ public class StdAbility implements Ability
 		}
 		else
 		{
-			if(affected.fetchEffect(this.ID())==null)
-				affected.addEffect(this);
+			if(!alreadyAffected(affected))
+				addEffect(invokerMOB, affected);
 
 			if(affected instanceof Room)
 				((Room)affected).recoverRoomStats();
 			else
 				affected.recoverPhyStats();
-			CMLib.threads().startTickDown(this,Tickable.TICKID_MOB,1);
 		}
 		tickDown=tickTime;
+	}
+
+	protected String commonRedirectPronouns(String str)
+	{
+		str = CMStrings.replaceWord(str, "you are", "I am");
+		str = CMStrings.replaceWord(str, "you", "I");
+		str = CMStrings.replaceWord(str, "your", "my");
+		str = CMStrings.replaceWord(str, "you've", "I've");
+		return str;
 	}
 
 	protected void commonTelL(final MOB mob, final Environmental target, final Environmental tool, String str, final String... vars)
 	{
 		if(mob.isMonster())
 		{
-			str = CMStrings.replaceWord(str, "you are", "I am");
-			str = CMStrings.replaceWord(str, "you", "I");
-			str = CMStrings.replaceWord(str, "your", "my");
-			str = CMStrings.replaceWord(str, "you've", "I've");
+			str = commonRedirectPronouns(str);
 			str = L(str,vars);
 			if(target!=null)
 				str=CMStrings.replaceAll(str,"<T-NAME>",target.name());
@@ -733,23 +804,59 @@ public class StdAbility implements Ability
 		mob.tell(mob,target,tool,L(str,vars));
 	}
 
-	protected void commonTelL(final MOB mob, String str, final String... vars)
+	protected void commonTelL(final MOB mob, String commonTelStr, final String... vars)
 	{
 		if(mob==null)
 			return;
-
 		if(mob.isMonster())
 		{
-			str = CMStrings.replaceWord(str, "you are", "I am");
-			str = CMStrings.replaceWord(str, "you", "I");
-			str = CMStrings.replaceWord(str, "your", "my");
-			str = CMStrings.replaceWord(str, "you've", "I've");
-			str = L(str,vars);
-			CMLib.commands().postSay(mob,null,str,false,false);
+			commonTelStr = commonRedirectPronouns(commonTelStr);
+			commonTelStr = L(commonTelStr,vars);
+			CMLib.commands().postSay(mob,null,commonTelStr,false,false);
 			return;
 		}
 
-		mob.tell(L(str,vars));
+		mob.tell(L(commonTelStr,vars));
+	}
+
+	protected void commonFaiL(final MOB mob, final List<String> commands, String commonTelStr, final String... vars)
+	{
+		if(mob==null)
+			return;
+		if(mob.isMonster())
+		{
+			commonTelStr = commonRedirectPronouns(commonTelStr);
+			commonTelStr = L(commonTelStr,vars);
+			CMLib.commands().postSay(mob,null,commonTelStr,false,false);
+			return;
+		}
+
+		failureTell(mob,null,false,L(commonTelStr,vars),commands);
+	}
+
+	protected void commonFaiL(final MOB mob, final List<String> commands,
+							  final Environmental target, final Environmental tool,
+							  String str, final String... vars)
+	{
+		if(mob.isMonster())
+		{
+			str = commonRedirectPronouns(str);
+			str = L(str,vars);
+			if(target!=null)
+				str=CMStrings.replaceAll(str,"<T-NAME>",target.name());
+			if(tool!=null)
+				str=CMStrings.replaceAll(str,"<O-NAME>",tool.name());
+			CMLib.commands().postSay(mob,null,str,false,false);
+			return;
+		}
+		final Room R=mob.location();
+		final CMMsg cmsg=CMClass.getMsg(mob,target,tool,
+				CMMsg.MSG_SKILLFAIL,L(str,vars),
+				CMMsg.NO_EFFECT,CMParms.combineQuoted(commands,0),
+				CMMsg.NO_EFFECT,null);
+		if(!R.okMessage(mob,cmsg))
+			return;
+		R.send(mob,cmsg);
 	}
 
 	protected void commonTell(final MOB mob, String str)
@@ -759,10 +866,7 @@ public class StdAbility implements Ability
 
 		if(mob.isMonster())
 		{
-			str = CMStrings.replaceWord(str, "you are", "I am");
-			str = CMStrings.replaceWord(str, "you", "I");
-			str = CMStrings.replaceWord(str, "your", "my");
-			str = CMStrings.replaceWord(str, "you've", "I've");
+			str = commonRedirectPronouns(str);
 			CMLib.commands().postSay(mob,null,str,false,false);
 			return;
 		}
@@ -783,6 +887,8 @@ public class StdAbility implements Ability
 	protected int getPersonalLevelAdjustments(final MOB caster)
 	{
 		final CharStats charStats = caster.charStats();
+		if(!charStats.isAbilityAdjustment("LEVEL"))
+			return 0;
 		return  charStats.getAbilityAdjustment("LEVEL+"+ID().toUpperCase())
 			+ charStats.getAbilityAdjustment("LEVEL+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES))
 			+ charStats.getAbilityAdjustment("LEVEL+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5))
@@ -880,7 +986,7 @@ public class StdAbility implements Ability
 	}
 
 	//BZ: The magical pre-cast mana-saving range check, pt 1/2
-	protected boolean checkTargetRange(final MOB mob, final MOB target)
+	protected boolean checkTargetRange(final MOB mob, final MOB target, final List<String> commands)
 	{
 		if((target != null)
 		&&(target!=mob)
@@ -892,7 +998,7 @@ public class StdAbility implements Ability
 			  ||((target.getVictim()==mob)&&(target.rangeToTarget()<minRange())))
 			)
 			{
-				failureTell(mob,mob,false,L("You are too close to @x1 to do that.",target.name()));
+				failureTell(mob,mob,false,L("You are too close to @x1 to do that.",target.name()), commands);
 				return false;
 			}
 			else
@@ -902,7 +1008,7 @@ public class StdAbility implements Ability
 			  ||((target.getVictim()==mob)&&(target.rangeToTarget()>maxRange())))
 			)
 			{
-				failureTell(mob,mob,false,L("You are too far away from @x1 to do that.",target.name()));
+				failureTell(mob,mob,false,L("You are too far away from @x1 to do that.",target.name()), commands);
 				return false;
 			}
 		}
@@ -953,7 +1059,7 @@ public class StdAbility implements Ability
 				target=mob;
 			if(target == null)
 			{
-				failureTell(mob,mob,false,L("You need to specify a target."));
+				failureTell(mob,mob,false,L("You need to specify a target."), commands);
 				return null;
 			}
 		}
@@ -984,9 +1090,9 @@ public class StdAbility implements Ability
 			if(!quiet)
 			{
 				if(targetName.length()==0)
-					failureTell(mob,mob,false,L("You don't see them here."));
+					failureTell(mob,mob,false,L("You don't see them here."), commands);
 				else
-					failureTell(mob,mob,false,L("You don't see anyone called '@x1' here.",targetName));
+					failureTell(mob,mob,false,L("You don't see anyone called '@x1' here.",targetName), commands);
 			}
 			return null;
 		}
@@ -996,14 +1102,14 @@ public class StdAbility implements Ability
 			if((givenTarget==null)&&(!quiet))
 			{
 				if(target==mob)
-					failureTell(mob,mob,false,L("You are already affected by @x1.",name()));
+					failureTell(mob,mob,false,L("You are already affected by @x1.",name()), commands);
 				else
-					failureTell(mob,target,false,L("<S-NAME> is already affected by @x1.",name()));
+					failureTell(mob,target,false,L("<T-NAME> <T-IS-ARE> already affected by @x1.",name()), commands);
 			}
 			return null;
 		}
 
-		if(!checkTargetRange(mob,target))
+		if(!checkTargetRange(mob,target,commands))
 			target=null;
 
 		return target;
@@ -1102,10 +1208,10 @@ public class StdAbility implements Ability
 			if(!quiet)
 			{
 				if(targetName.trim().length()==0)
-					failureTell(mob,mob,false,L("You don't see that here."));
+					failureTell(mob,mob,false,L("You don't see that here."), commands);
 				else
 				if(!CMLib.flags().isSleeping(mob))
-					failureTell(mob,mob,false,L("You don't see '@x1' here.",targetName));
+					failureTell(mob,mob,false,L("You don't see '@x1' here.",targetName), commands);
 			}
 			return null;
 		}
@@ -1117,9 +1223,9 @@ public class StdAbility implements Ability
 				if(!quiet)
 				{
 					if(target==mob)
-						failureTell(mob,mob,false,L("You are already affected by @x1.",name()));
+						failureTell(mob,mob,false,L("You are already affected by @x1.",name()), commands);
 					else
-						mob.tell(mob,target,null,L("<T-NAME> is already affected by @x1.",name()));
+						mob.tell(mob,target,null,L("<T-NAME> <T-IS-ARE> already affected by @x1.",name()));
 				}
 			}
 			return null;
@@ -1208,7 +1314,7 @@ public class StdAbility implements Ability
 	}
 
 	protected Item evalTargetItem(final MOB mob, final Room location, final Environmental givenTarget, final Environmental target,
-								  final String targetName, final String ogTargetName, final boolean quiet)
+								  final String targetName, final String ogTargetName, final boolean quiet, final List<String> commands)
 	{
 		if((target==null)
 		||(!(target instanceof Item))
@@ -1217,25 +1323,25 @@ public class StdAbility implements Ability
 			if(!quiet)
 			{
 				if(targetName.length()==0)
-					failureTell(mob,mob,false,L("You need to be more specific."));
+					failureTell(mob,mob,false,L("You need to be more specific."), commands);
 				else
 				if((target==null)||(target instanceof Item))
 				{
 					if(targetName.trim().length()==0)
-						failureTell(mob,mob,false,L("You don't see that here."));
+						failureTell(mob,mob,false,L("You don't see that here."), commands);
 					else
 					if(!CMLib.flags().isSleeping(mob)) // no idea why this is here :(
 					{
 						if(location != null)
-							failureTell(mob,mob,false,L("You don't see anything called '@x1' here.",ogTargetName));
+							failureTell(mob,mob,false,L("You don't see anything called '@x1' here.",ogTargetName), commands);
 						else
-							failureTell(mob,mob,false,L("You don't have anything called '@x1'.",ogTargetName));
+							failureTell(mob,mob,false,L("You don't have anything called '@x1'.",ogTargetName), commands);
 					}
 					else // this was added for clan donate (and other things I'm sure) while sleeping.
-						failureTell(mob,mob,false,L("You don't see '@x1' in your dreams.",ogTargetName));
+						failureTell(mob,mob,false,L("You don't see '@x1' in your dreams.",ogTargetName), commands);
 				}
 				else
-					mob.tell(mob,target,null,L("You can't do that to <T-NAMESELF>."));
+					failureTell(mob,target,false,L("You can't do that to <T-NAMESELF>."),commands);
 			}
 			return null;
 		}
@@ -1265,7 +1371,7 @@ public class StdAbility implements Ability
 		if(target!=null)
 			targetName=target.name();
 
-		return evalTargetItem(mob, location, givenTarget, target, targetName, ogTargetName, quiet);
+		return evalTargetItem(mob, location, givenTarget, target, targetName, ogTargetName, quiet, commands);
 
 	}
 
@@ -1301,7 +1407,7 @@ public class StdAbility implements Ability
 		if(target!=null)
 			targetName=target.name();
 
-		return evalTargetItem(mob, location, givenTarget, target, targetName, ogTargetname, quiet);
+		return evalTargetItem(mob, location, givenTarget, target, targetName, ogTargetname, quiet, commands);
 	}
 
 	@Override
@@ -1310,7 +1416,7 @@ public class StdAbility implements Ability
 		return CMClass.classID(this).compareToIgnoreCase(CMClass.classID(o));
 	}
 
-	protected void cloneFix(final Ability E)
+	protected void cloneFix(final Ability parentA)
 	{
 	}
 
@@ -1349,10 +1455,13 @@ public class StdAbility implements Ability
 			if(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.SUPERSKILL))
 				return true;
 			final CharStats charStats = mob.charStats();
-			pctChance += charStats.getAbilityAdjustment("PROF+"+ID().toUpperCase());
-			pctChance += charStats.getAbilityAdjustment("PROF+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
-			pctChance += charStats.getAbilityAdjustment("PROF+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
-			pctChance += charStats.getAbilityAdjustment("PROF+*");
+			if(charStats.isAbilityAdjustment("PROF"))
+			{
+				pctChance += charStats.getAbilityAdjustment("PROF+"+ID().toUpperCase());
+				pctChance += charStats.getAbilityAdjustment("PROF+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
+				pctChance += charStats.getAbilityAdjustment("PROF+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
+				pctChance += charStats.getAbilityAdjustment("PROF+*");
+			}
 		}
 
 		final int xlevel = getXLEVELLevel(mob);
@@ -1399,13 +1508,18 @@ public class StdAbility implements Ability
 
 		if(canBeUninvoked())
 		{
-			being.delEffect(this);
 			if(being instanceof Room)
+			{
+				being.delEffect(this);
 				((Room)being).recoverRoomStats();
+			}
 			else
 			if(being instanceof MOB)
 			{
 				final MOB M=(MOB)being;
+				if(M.fetchEffect(ID())==this)
+					this.gmcpRemoveNotify(M);
+				being.delEffect(this);
 				final Room R=M.location();
 				if((R!=null)&&(R.isInhabitant(M)))
 					R.recoverRoomStats();
@@ -1417,7 +1531,10 @@ public class StdAbility implements Ability
 				}
 			}
 			else
+			{
+				being.delEffect(this);
 				being.recoverPhyStats();
+			}
 		}
 	}
 
@@ -1521,6 +1638,43 @@ public class StdAbility implements Ability
 				usageCosts[costType]= rawCost - costDown;
 				if(usageCosts[costType]<minimum)
 					usageCosts[costType]=minimum;
+				if(mob != null)
+				{
+					final CharStats charStats = mob.charStats();
+					if(useHits && charStats.isAbilityAdjustment("HPCOST"))
+					{
+						int amt = 0;
+						amt += charStats.getAbilityAdjustment("HPCOST+"+ID().toUpperCase());
+						amt += charStats.getAbilityAdjustment("HPCOST+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
+						amt += charStats.getAbilityAdjustment("HPCOST+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
+						amt += charStats.getAbilityAdjustment("HPCOST+*");
+						usageCosts[Ability.USAGEINDEX_HITPOINTS] += amt;
+						if(usageCosts[Ability.USAGEINDEX_HITPOINTS]<0)
+							usageCosts[Ability.USAGEINDEX_HITPOINTS]=0;
+					}
+					if(useMana && charStats.isAbilityAdjustment("MNCOST"))
+					{
+						int amt = 0;
+						amt += charStats.getAbilityAdjustment("MNCOST+"+ID().toUpperCase());
+						amt += charStats.getAbilityAdjustment("MNCOST+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
+						amt += charStats.getAbilityAdjustment("MNCOST+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
+						amt += charStats.getAbilityAdjustment("MNCOST+*");
+						usageCosts[Ability.USAGEINDEX_MANA] += amt;
+						if(usageCosts[Ability.USAGEINDEX_MANA]<0)
+							usageCosts[Ability.USAGEINDEX_MANA]=0;
+					}
+					if(useMoves && charStats.isAbilityAdjustment("MVCOST"))
+					{
+						int amt = 0;
+						amt += charStats.getAbilityAdjustment("MVCOST+"+ID().toUpperCase());
+						amt += charStats.getAbilityAdjustment("MVCOST+"+Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES));
+						amt += charStats.getAbilityAdjustment("MVCOST+"+Ability.DOMAIN.DESCS.get((classificationCode()&Ability.ALL_DOMAINS)>> 5));
+						amt += charStats.getAbilityAdjustment("MVCOST+*");
+						usageCosts[Ability.USAGEINDEX_MOVEMENT] += amt;
+						if(usageCosts[Ability.USAGEINDEX_MOVEMENT]<0)
+							usageCosts[Ability.USAGEINDEX_MOVEMENT]=0;
+					}
+				}
 			}
 		}
 		return usageCosts;
@@ -1651,7 +1805,7 @@ public class StdAbility implements Ability
 			overrideCache.put(ID(), usageCost);
 		return usageCost;
 	}
-
+	
 	@Override
 	public void helpProficiency(final MOB mob, final int adjustment)
 	{
@@ -1708,7 +1862,7 @@ public class StdAbility implements Ability
 			{
 				final List<String> channels = CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.PROFICIENT, mob);
 				for (int i = 0; i < channels.size(); i++)
-					CMLib.commands().postChannel(channels.get(i), mob.clans(), L("@x1 is now proficient at @x2.", mob.name(), A.Name()), true);
+					CMLib.commands().postChannel(channels.get(i), mob.clans(), L("@x1 is now proficient at @x2.", mob.name(), A.Name()), true,mob);
 				CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.SKILLPROF, 1, A);
 			}
 		}
@@ -1716,17 +1870,34 @@ public class StdAbility implements Ability
 			A.setProficiency(maxProficiency);
 	}
 
-	protected boolean failureTell(final MOB mob, final MOB targetM, final boolean auto, final String msg)
+	protected boolean failureTell(final MOB mob, final Environmental target, final boolean auto, final String msgStr, List<String> command)
 	{
 		if(mob==null)
 			return false;
+		final String keyWord = (this.triggerStrings()!=null) && (this.triggerStrings().length>0) ? this.triggerStrings()[0] : Name();
+		final List<String> oldCommand = command;
+		command = new XArrayList<String>(keyWord);
+		if(command != null)
+			command.addAll(oldCommand);
 		if(auto
 		&&(mob.isMonster())
-		&&(targetM!=null)
-		&&(targetM.isPlayer()))
-			targetM.tell(targetM,null,null,msg);
+		&&(target instanceof MOB)
+		&&((MOB)target).isPlayer())
+		{
+			final Room R=((MOB)target).location();
+			final CMMsg cmsg=CMClass.getMsg((MOB)target,(MOB)target,null,CMMsg.MSG_SKILLFAIL,msgStr,CMMsg.NO_EFFECT,CMParms.combineQuoted(command,0),CMMsg.NO_EFFECT,null);
+			if(!R.okMessage(target,cmsg))
+				return false;
+			R.send((MOB)target,cmsg);
+		}
 		else
-			mob.tell(targetM,null,null,msg);
+		{
+			final Room R=mob.location();
+			final CMMsg cmsg=CMClass.getMsg(mob,target,null,CMMsg.MSG_SKILLFAIL,msgStr,CMMsg.NO_EFFECT,CMParms.combineQuoted(command,0),CMMsg.NO_EFFECT,null);
+			if(!R.okMessage(mob,cmsg))
+				return false;
+			R.send(mob,cmsg);
+		}
 		return false;
 	}
 
@@ -1750,16 +1921,17 @@ public class StdAbility implements Ability
 		return invoke(mob,V,target,auto,asLevel);
 	}
 
-	protected boolean testUsageCost(final MOB mob, final boolean auto, final int[] consumed, final boolean quiet)
+	// needs to be public because StdAbility is not local to any of the skills
+	public boolean testUsageCost(final MOB mob, final boolean auto, final int[] consumed, final boolean quiet, final List<String> commands)
 	{
 		if(mob.curState().getMana()<consumed[Ability.USAGEINDEX_MANA])
 		{
 			if(!quiet)
 			{
 				if(mob.maxState().getMana()==consumed[Ability.USAGEINDEX_MANA])
-					failureTell(mob,mob,auto,L("You must be at full mana to do that."));
+					failureTell(mob,mob,auto,L("You must be at full mana to do that."), commands);
 				else
-					failureTell(mob,mob,auto,L("You don't have enough mana to do that."));
+					failureTell(mob,mob,auto,L("You don't have enough mana to do that."), commands);
 			}
 			return false;
 		}
@@ -1768,9 +1940,9 @@ public class StdAbility implements Ability
 			if(!quiet)
 			{
 				if(mob.maxState().getMovement()==consumed[Ability.USAGEINDEX_MOVEMENT])
-					failureTell(mob,mob,auto,L("You must be at full movement to do that."));
+					failureTell(mob,mob,auto,L("You must be at full movement to do that."), commands);
 				else
-					failureTell(mob,mob,auto,L("You don't have enough movement to do that.  You are too tired."));
+					failureTell(mob,mob,auto,L("You don't have enough movement to do that.  You are too tired."), commands);
 			}
 			return false;
 		}
@@ -1779,9 +1951,9 @@ public class StdAbility implements Ability
 			if(!quiet)
 			{
 				if(mob.maxState().getHitPoints()==consumed[Ability.USAGEINDEX_HITPOINTS])
-					failureTell(mob,mob,auto,L("You must be at full health to do that."));
+					failureTell(mob,mob,auto,L("You must be at full health to do that."), commands);
 				else
-					failureTell(mob,mob,auto,L("You don't have enough hit points to do that."));
+					failureTell(mob,mob,auto,L("You don't have enough hit points to do that."), commands);
 			}
 			return false;
 		}
@@ -1793,7 +1965,7 @@ public class StdAbility implements Ability
 	{
 		//expertiseCache=null; // this was insane!
 		if((mob!=null)&&(getXMAXRANGELevel(mob)>0)) // wut? this must be preventing an npe in some edge case...
-			invoker=mob;
+			setInvoker(mob);
 		if((!auto)&&(mob!=null))
 		{
 			isAnAutoEffect=false;
@@ -1812,14 +1984,14 @@ public class StdAbility implements Ability
 			{
 				final TimeClock C=room.getArea().getTimeObj();
 				if(C!=null)
-					failureTell(mob,mob,auto,L("You must wait @x1 before you can do that again.",C.deriveEllapsedTimeString(getTimeOfNextCast()-System.currentTimeMillis())));
+					failureTell(mob,mob,auto,L("You must wait @x1 before you can do that again.",C.deriveEllapsedTimeString(getTimeOfNextCast()-System.currentTimeMillis())), commands);
 				return false;
 			}
 
 			if(CMath.bset(usageType(),Ability.USAGE_MOVEMENT)
 			&&(CMLib.flags().isBound(mob)))
 			{
-				failureTell(mob,mob,auto,L("You are bound!"));
+				failureTell(mob,mob,auto,L("You are bound!"), commands);
 				return false;
 			}
 
@@ -1848,7 +2020,7 @@ public class StdAbility implements Ability
 					final double amtPenalty = rule.amtPenalty();
 					if(amtPenalty < 0)
 					{
-						failureTell(mob,mob,auto,L("You can't do that again just yet."));
+						failureTell(mob,mob,auto,L("You can't do that again just yet."), commands);
 						return false;
 					}
 					else
@@ -1875,7 +2047,7 @@ public class StdAbility implements Ability
 			else
 				timeCache=null;
 
-			if(!testUsageCost(mob,false,consumed,auto))
+			if(!testUsageCost(mob,false,consumed,auto,commands))
 				return false;
 
 			if((minCastWaitTime()>0)&&(lastCastHelp>0))
@@ -1883,16 +2055,16 @@ public class StdAbility implements Ability
 				if((System.currentTimeMillis()-lastCastHelp)<minCastWaitTime())
 				{
 					if(minCastWaitTime()<=1000)
-						failureTell(mob,mob,auto,L("You need a second to recover before doing that again."));
+						failureTell(mob,mob,auto,L("You need a second to recover before doing that again."), commands);
 					else
 					if(minCastWaitTime()<=5000)
-						failureTell(mob,mob,auto,L("You need a few seconds to recover before doing that again."));
+						failureTell(mob,mob,auto,L("You need a few seconds to recover before doing that again."), commands);
 					else
-						failureTell(mob,mob,auto,L("You need awhile to recover before doing that again."));
+						failureTell(mob,mob,auto,L("You need awhile to recover before doing that again."), commands);
 					return false;
 				}
 			}
-			if(!checkComponents(mob))
+			if(!checkComponents(mob,commands))
 				return false;
 			if(timeCache!=null)
 			{
@@ -1913,7 +2085,7 @@ public class StdAbility implements Ability
 		return true;
 	}
 
-	protected boolean checkComponents(final MOB mob)
+	protected boolean checkComponents(final MOB mob, final List<String> commands)
 	{
 		if((mob!=null)
 		&&(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.COMPONENTS))
@@ -1927,7 +2099,7 @@ public class StdAbility implements Ability
 				{
 					failureTell(mob,mob,false,L("The requirements to use this @x1 are: @x2.",
 							Ability.ACODE.DESCS.get(classificationCode()&Ability.ALL_ACODES).toLowerCase(),
-							CMLib.ableComponents().getAbilityComponentDesc(mob,ID())));
+							CMLib.ableComponents().getAbilityComponentDesc(mob,ID())), commands);
 					if(!mob.isPlayer())
 						CMLib.ableComponents().startAbilityComponentTrigger(mob, this);
 					return false;
@@ -2027,7 +2199,7 @@ public class StdAbility implements Ability
 			else
 				return null;
 		}
-		invoker=mob;
+		setInvoker(mob);
 		final Ability newOne=(Ability)copyOf();
 		((StdAbility)newOne).canBeUninvoked=true;
 		tickAdjustmentFromStandard=getMaliciousTickdownTime(mob,target,tickAdjustmentFromStandard,asLevel);
@@ -2120,8 +2292,8 @@ public class StdAbility implements Ability
 			return false;
 		if(casterM instanceof Deity)
 			return false;
-		final MOB folM=casterM.amUltimatelyFollowing();
-		if((folM!=null)&&(folM.isPlayer()))
+		final MOB folM=casterM.getGroupLeader();
+		if(folM.isPlayer())
 			return true;
 		/* too much
 		for(final Enumeration<MOB> m=R.inhabitants();m.hasMoreElements();)
@@ -2158,9 +2330,17 @@ public class StdAbility implements Ability
 			return (int)Math.round(CMath.mul(CMath.div(-tickAdjustmentFromStandard, 100.0) , (double)tickTime));
 	}
 
+	public int getTickdownTime(final MOB mob, final Physical target, final int asLevel, final int tickAdjustmentFromStandard)
+	{
+		if(abstractQuality()==Ability.QUALITY_MALICIOUS)
+			return getMaliciousTickdownTime(mob, target, tickAdjustmentFromStandard, asLevel);
+		else
+			return getBeneficialTickdownTime(mob, target, tickAdjustmentFromStandard, asLevel);
+	}
+
 	public Ability beneficialAffect(final MOB mob, final Physical target, final int asLevel, int tickAdjustmentFromStandard)
 	{
-		invoker=mob;
+		setInvoker(mob);
 		final Ability newOne=(Ability)this.copyOf();
 		((StdAbility)newOne).canBeUninvoked=true;
 		tickAdjustmentFromStandard=getBeneficialTickdownTime(mob,target,tickAdjustmentFromStandard,asLevel);
@@ -2539,7 +2719,7 @@ public class StdAbility implements Ability
 			if(yourAbility.proficiency()>prof75-1)
 			{
 				teacher.tell(L("You can't teach @x1 any more about '@x2'.",student.charStats().himher(),name()));
-				student.tell(L("You can't learn any more about '@x1' except through dilligence.",name()));
+				student.tell(L("You can't learn any more about '@x1' except through diligence.",name()));
 				return false;
 			}
 		}
@@ -2686,6 +2866,13 @@ public class StdAbility implements Ability
 	{
 		if(mob == null)
 			return true;
+		return getInappropriateFaction(mob) == null;
+	}
+
+	protected Faction getInappropriateFaction(final MOB mob)
+	{
+		if(mob == null)
+			return null;
 		for(final Enumeration<String> e=mob.factions();e.hasMoreElements();)
 		{
 			final String factionID=e.nextElement();
@@ -2693,9 +2880,9 @@ public class StdAbility implements Ability
 			if((F!=null)
 			&&(F.hasUsage(this))
 			&&(!F.canUse(mob,this)))
-				return false;
+				return F;
 		}
-		return true;
+		return null;
 	}
 
 	@Override

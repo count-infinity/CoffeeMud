@@ -10,6 +10,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine.MPContext;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
@@ -20,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,13 +53,15 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 	 * row consists of the String command, and a parsed String[]
 	 * array as dimension 2.
 	 *
+	 * The script to execute must be pushed onto the context
+	 * before calling this.
+	 *
 	 * @see ScriptingEngine.MPContext
 	 *
 	 * @param ctx the script event context scope
-	 * @param script the script to execute
 	 * @return N/A
 	 */
-	public String execute(MPContext ctx, SubScript script);
+	public String execute(final MPContext ctx);
 
 	/**
 	 * Uses this scripting engines variable parsing system to replace
@@ -324,6 +327,13 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 	public void setVar(String context, String variable, String value);
 
 	/**
+	 * If the script contains any javascript, calling this method will
+	 * pre-approve the scripts so that they bypass any approval
+	 * requirements.
+	 */
+	public void preApproveScripts();
+
+	/**
 	 * Wrapper class for a standard parsed line of script,
 	 * which includes the full line of text, the parsed line,
 	 * and an optional helper object of any sort
@@ -354,6 +364,15 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		private static final long serialVersionUID = 6156845948200028480L;
 
 		/**
+		 * Special runtime flags for subscripts
+		 */
+		public static enum ScriptFlag
+		{
+			SPAWN,
+			SYNTAX_ERROR
+		}
+
+		/**
 		 * Returns the trigger code for this entire script
 		 *
 		 * @return the trigger code
@@ -381,6 +400,21 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		 * @return the cleaned bits of the trigger, uppercased.
 		 */
 		public abstract String[] getTriggerBits();
+
+		/**
+		 * Sets a special flags on this script, to let the
+		 * executor know how to handle it.
+		 * @param flag the flag to set
+		 */
+		public abstract void setFlag(ScriptFlag flag);
+
+		/**
+		 * Checks a special flags on this script, to let the
+		 * executor know how to handle it.
+		 * @param flag the flag to look for
+		 * @return true if the flag was set.
+		 */
+		public abstract boolean isFlagSet(ScriptFlag flag);
 	}
 
 	/** The number of local variables associated with an execution of a script */
@@ -449,6 +483,13 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		"GROUP_GREET_PROG", //52
 		"DROPPING_PROG", // 53
 		"GETTING_PROG", // 54
+		"RIDE_PROG", // 55
+		"RIDING_PROG", // 56
+		"WEARING_PROG", // 57
+		XMLLibrary.FILE_XML_BOUNDARY.toUpperCase().substring(0,XMLLibrary.FILE_XML_BOUNDARY.indexOf(' ')), // 58
+		"FOLLOW_PROG", // 59
+		"UNFOLLOW_PROG", // 60
+		"AGE_PROG", // 61
 	};
 
 	/** String list of all valid mobprog functions for logical expressions or string functions */
@@ -570,7 +611,9 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		"QUESTAREA", // 114
 		"EXPERTISE", // 115
 		"ROOMPC", // 116
-		"AREAPC" //117
+		"AREAPC", //117
+		"HASTAG", //118
+		"ISGROUP", //119
 	};
 
 	/** String list of all valid mobprog commands */
@@ -675,6 +718,8 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		"DEFAULT", //97 JUST for catching errors...
 		"MPHIT", //98
 		"MPACHIEVE", //99
+		"MPACCUSE", //100
+		"MPLLM" // 101
 	};
 
 	/**
@@ -694,9 +739,13 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 		public Item secondaryItem;
 		public String msg;
 		public Object[] tmp;
+		public SubScript script = null;
+		public int line = 1;
+		public MPContext parent = null;
 
 		/**
-		 *  MPContext constructor
+		 * MPContext constructor
+		 *
 		 * @param scripted the object that is scripted
 		 * @param monster a mob representation of the scripted object
 		 * @param source the source of the event
@@ -730,54 +779,30 @@ public interface ScriptingEngine extends CMCommon, Tickable, MsgListener
 				this.tmp = tmp;
 		}
 
-		public MPContext copyOf()
+		public MPContext(final MPContext old)
 		{
-			try { return (MPContext)super.clone(); } catch (final CloneNotSupportedException e) {return this;}
+			this(old.scripted, old.monster, old.source, old.target, old.primaryItem, old.secondaryItem, old.msg, old.tmp);
+		}
+
+		public MPContext push(final SubScript script)
+		{
+			if(this.script==null)
+			{
+				this.script = script;
+				return this;
+			}
+			MPContext copy = this;
+			try { copy = (MPContext)super.clone(); } catch (final CloneNotSupportedException e) {}
+			copy.script = script;
+			copy.line = 1;
+			return copy;
+		}
+
+		public MPContext pop()
+		{
+			if(parent == null)
+				return this;
+			return parent;
 		}
 	}
-
-	/** a list of the different parts of a time clock */
-	public final static String[] DATETIME_ARGS={"HOUR","TIME","DAY","DATE","MONTH","YEAR"};
-
-	/** List of evaluation signs ==, !=, &gt;, etc.*/
-	public final static String[] SIGNS={"==",">=",">","<","<=","=>","=<","!="};
-
-	/** Index and equate for == */
-	public final static int SIGN_EQUL=0;
-	/** Index and equate for &gt;= */
-	public final static int SIGN_GTEQ=1;
-	/** Index and equate for &gt; */
-	public final static int SIGN_GRAT=2;
-	/** Index and equate for &lt; */
-	public final static int SIGN_LEST=3;
-	/** Index and equate for &lt;= */
-	public final static int SIGN_LTEQ=4;
-	/** Index and equate for =&gt; */
-	public final static int SIGN_EQGT=5;
-	/** Index and equate for =&lt; */
-	public final static int SIGN_EQLT=6;
-	/** Index and equate for != */
-	public final static int SIGN_NTEQ=7;
-
-	/** a list of logical connectors (and, or, etc)*/
-	public final static String[] CONNECTORS={"AND","OR","NOT","ANDNOT","ORNOT"};
-	/** index and equate for logical connector AND*/
-	public final static int CONNECTOR_AND=0;
-	/** index and equate for logical connector OR */
-	public final static int CONNECTOR_OR=1;
-	/** index and equate for logical connector NOT */
-	public final static int CONNECTOR_NOT=2;
-	/** index and equate for logical connector ANDNOT */
-	public final static int CONNECTOR_ANDNOT=3;
-	/** index and equate for logical connector ORNOT */
-	public final static int CONNECTOR_ORNOT=4;
-	/** A table to describe what happens when connectors are found sequentially (and and not or not and and, etc) */
-	public final static int[][] CONNECTOR_MAP=
-	{
-		{CONNECTOR_AND,CONNECTOR_OR,CONNECTOR_ANDNOT,CONNECTOR_AND,CONNECTOR_ORNOT}, //and
-		{CONNECTOR_OR,CONNECTOR_OR,CONNECTOR_ORNOT,CONNECTOR_ORNOT,CONNECTOR_ORNOT}, //or
-		{CONNECTOR_ANDNOT,CONNECTOR_ORNOT,CONNECTOR_AND,CONNECTOR_AND,CONNECTOR_OR}, //not
-		{CONNECTOR_ANDNOT,CONNECTOR_ORNOT,CONNECTOR_AND,CONNECTOR_AND,CONNECTOR_ORNOT}, //andnot
-		{CONNECTOR_ORNOT,CONNECTOR_ORNOT,CONNECTOR_OR,CONNECTOR_ORNOT,CONNECTOR_ORNOT}, //ornot
-	};
 }

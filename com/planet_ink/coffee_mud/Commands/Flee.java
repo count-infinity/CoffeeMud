@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,10 +85,26 @@ public class Flee extends Go
 			}
 		}
 
-		if((!XPloss)&&(direction.length()==0))
+		if(direction.length()==0)
 		{
-			mob.tell(L("You stop fighting."));
-			direction="NOWHERE";
+			if(XPloss)
+			{
+				final Room lR = mob.lastLocation();
+				if((lR != null) && (R != null))
+				{
+					final int dir = CMLib.map().getRoomDir(R, lR);
+					if((dir >=0)
+					&&(R.getRoomInDir(dir) == lR)
+					&&(R.getExitInDir(dir) != null)
+					&&(R.getExitInDir(dir).isOpen()))
+						direction=CMLib.directions().getDirectionName(dir);
+				}
+			}
+			else
+			{
+				mob.tell(L("You stop fighting."));
+				direction="NOWHERE";
+			}
 		}
 
 		int directionCode=-1;

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ public class Formation extends StdCommand
 	{
 		final Vector<String> origCmds=new XVector<String>(commands);
 		commands.remove(0);
-		final MOB leader=CMLib.combat().getFollowedLeader(mob);
+		final MOB leader=mob.getGroupLeader();
 		final List<MOB>[] done=CMLib.combat().getFormation(mob);
 		if(commands.size()==0)
 		{
@@ -84,23 +84,23 @@ public class Formation extends StdCommand
 				row="0";
 			commands.remove(commands.size()-1);
 			final String name=CMParms.combine(commands,0);
+			final String lname = name.toLowerCase();
 			MOB who=null;
-			if(CMLib.english().containsString(mob.name(),name)
-			   ||CMLib.english().containsString(mob.Name(),name))
+			if(name.equalsIgnoreCase(mob.name())
+			||name.equalsIgnoreCase(mob.Name())
+			||(mob.name().toLowerCase().startsWith(lname))
+			||(mob.Name().toLowerCase().startsWith(lname)))
+				who=mob;
+			else
 			{
-				CMLib.commands().postCommandFail(mob,origCmds,L("You can not move your own position.  You are always the leader of your party."));
-				return false;
-			}
-			for(int f=0;f<mob.numFollowers();f++)
-			{
-				final MOB M=mob.fetchFollower(f);
-				if(M==null)
-					continue;
-				if(CMLib.english().containsString(M.name(),name)
-				   ||CMLib.english().containsString(M.Name(),name))
+				final Converter<Pair<MOB,Short>,MOB> conv =new Pair.FirstConverter<MOB,Short>();
+				ConvertingEnumeration<Pair<MOB,Short>,MOB> enu;
+				enu = new ConvertingEnumeration<Pair<MOB,Short>,MOB>(mob.followers(), conv);
+				who = (MOB)CMLib.english().fetchEnvironmental(enu, name, true);
+				if(who == null)
 				{
-					who=M;
-					break;
+					enu = new ConvertingEnumeration<Pair<MOB,Short>,MOB>(mob.followers(), conv);
+					who = (MOB)CMLib.english().fetchEnvironmental(enu, name, false);
 				}
 			}
 			if(who==null)
@@ -109,7 +109,7 @@ public class Formation extends StdCommand
 				return false;
 			}
 			if((!CMath.isNumber(row))||(CMath.s_int(row)<0))
-				CMLib.commands().postCommandFail(mob,origCmds,L("'@x1' is not a valid row in which to put @x2.  Try number greater than 0.",row,who.name()));
+				CMLib.commands().postCommandFail(mob,origCmds,L("'@x1' is not a valid row in which to put @x2.  Try number greater than or equal to 0.",row,who.name()));
 			else
 			{
 				int leaderRow=-1;
@@ -124,11 +124,8 @@ public class Formation extends StdCommand
 				if(leaderRow<0)
 					CMLib.commands().postCommandFail(mob,origCmds,L("You do not exist."));
 				else
-				if(CMath.s_int(row)<leaderRow)
-					CMLib.commands().postCommandFail(mob,origCmds,L("You can not place @x1 behind your own position, which is @x2.",who.name(),""+leaderRow));
-				else
 				{
-					mob.addFollower(who,CMath.s_int(row)-leaderRow);
+					mob.addFollower(who,CMath.s_int(row));
 					mob.tell(L("You have positioned @x1 to row @x2",who.name(),""+CMath.s_int(row)));
 				}
 			}

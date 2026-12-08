@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -79,6 +79,12 @@ public class Chant_BestowName extends Chant
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Name/colh=Name).. ])";
+	}
+
+	@Override
 	public void affectPhyStats(final Physical affected, final PhyStats affectedStats)
 	{
 		super.affectPhyStats(affected,affectedStats);
@@ -133,7 +139,7 @@ public class Chant_BestowName extends Chant
 		final MOB target=this.getTarget(mob,commands,givenTarget);
 		if(target==null)
 			return false;
-		if((!CMLib.flags().isAnimalIntelligence(target))
+		if((!CMLib.flags().isAnAnimal(target))
 		||(!target.isMonster())
 		||(!mob.getGroupMembers(new HashSet<MOB>()).contains(target)))
 		{

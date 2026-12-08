@@ -1,7 +1,8 @@
 package com.planet_ink.coffee_mud.Abilities.Spells;
 import com.planet_ink.coffee_mud.core.interfaces.*;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -24,7 +25,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -93,10 +94,6 @@ public class Spell_Wish extends Spell
 
 	protected volatile long lastCastTime = 0;
 
-	protected static final String resourceF=Resources.makeFileResourceName("skills/wish.txt");
-
-	protected static final String resourceID="PARSED: " + resourceF;
-
 	protected static final String forbCastId = "[NOCAST]";
 	protected static final String forbGainId = "[NOGAIN]";
 
@@ -122,21 +119,29 @@ public class Spell_Wish extends Spell
 		return true;
 	}
 
+	protected boolean supportsItemTargets()
+	{
+		return true;
+	}
+
 	@SuppressWarnings("unchecked")
 	protected static synchronized Map<String,Object> getWishParms()
 	{
-		if(Resources.isResource(Spell_Wish.resourceID))
+		final String resourceF=Resources.makeFileResourceName("skills/wish.txt");
+
+		final String resourceID="PARSED: " + resourceF;
+
+		if(Resources.isResource(resourceID))
 		{
-			return (Map<String,Object>)Resources.getResource(Spell_Wish.resourceID);
+			return (Map<String,Object>)Resources.getResource(resourceID);
 		}
 		final Map<String,Object> parms = new Hashtable<String,Object>();
-		final CMFile f = new CMFile(Spell_Wish.resourceF,null);
-		if(f.exists())
+		final List<String> rest = new ArrayList<String>();
+		parms.put("REST", rest);
+		for(final CMFile f : CMFile.getExistingExtendedFiles(resourceF, null, CMFile.FLAG_FORCEALLOW))
 		{
-			final List<String> lines = Resources.getFileLineVector(f.text());
-			final List<String> rest = new ArrayList<String>();
 			List<String> curr = rest;
-			parms.put("REST", rest);
+			final List<String> lines = Resources.getFileLineVector(f.text());
 			for(final String s : lines)
 			{
 				String ts = s.trim();
@@ -167,7 +172,7 @@ public class Spell_Wish extends Spell
 			if(parms.containsKey(forbGainId))
 				parms.put(forbGainId, new XTreeSet<String>((List<String>)parms.get(forbGainId)));
 		}
-		Resources.submitResource(Spell_Wish.resourceID, parms);
+		Resources.submitResource(resourceID, parms);
 		return parms;
 	}
 
@@ -222,7 +227,8 @@ public class Spell_Wish extends Spell
 		expLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-expLoss, false);
 		if(conLoss)
 		{
-			mob.tell(L("Your wish drains you of @x1 experience points and a point of constitution.",""+(expLoss)));
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				mob.tell(L("Your wish drains you of @x1 experience points and a point of constitution.",CMLib.leveler().getXPAmountTerm(expLoss)));
 			mob.baseCharStats().setStat(CharStats.STAT_CONSTITUTION,mob.baseCharStats().getStat(CharStats.STAT_CONSTITUTION)-1);
 			mob.baseCharStats().setStat(CharStats.STAT_MAX_CONSTITUTION_ADJ,mob.baseCharStats().getStat(CharStats.STAT_MAX_CONSTITUTION_ADJ)-1);
 			mob.recoverCharStats();
@@ -230,7 +236,8 @@ public class Spell_Wish extends Spell
 				CMLib.combat().postDeath(mob,mob,null);
 		}
 		else
-			mob.tell(L("Your wish drains @x1 experience points.",""+(expLoss)));
+		if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+			mob.tell(L("Your wish drains @x1 experience points.",CMLib.leveler().getXPAmountTerm(expLoss)));
 	}
 
 	public void age(final MOB mob)
@@ -530,7 +537,7 @@ public class Spell_Wish extends Spell
 						{
 							newMOB=CMClass.getMOB("GenMOB");
 							newMOB.setName(L("CopyOf@x1",foundThang.Name()));
-							newMOB.setDisplayText(((MOB) foundThang).displayText(mob));
+							newMOB.setDisplayText(foundThang.displayText(mob));
 							newMOB.setDescription(foundThang.description());
 						}
 						else
@@ -623,19 +630,30 @@ public class Spell_Wish extends Spell
 			// anything else may refer to another person or item
 			Physical target=null;
 			String possName=wishV.get(0).trim();
-			if(wishV.size()>2)
+			int possConsumed=0;
+			int startWord=0;
+			while((startWord<wishV.size()-1)
+			&&((wishV.get(startWord).equalsIgnoreCase("A"))
+				||(wishV.get(startWord).equalsIgnoreCase("AN"))
+				||(wishV.get(startWord).equalsIgnoreCase("THE"))))
+				startWord++;
+			for(int endWord=wishV.size();endWord>startWord;endWord--)
 			{
-				possName=CMParms.combine(wishV,0,2);
+				possName=CMParms.combine(wishV,startWord,endWord);
 				target=mob.location().fetchFromRoomFavorMOBs(null,possName);
 				if(target==null)
 					target=mob.findItem(possName);
-				if(target==null)
-					possName=wishV.get(0).trim();
+				if(target!=null)
+				{
+					possConsumed=endWord;
+					break;
+				}
 			}
 			if(target==null)
-				target=mob.location().fetchFromRoomFavorMOBs(null,possName);
-			if(target==null)
-				target=mob.findItem(possName);
+			{
+				possName=wishV.get(0).trim();
+				possConsumed=0;
+			}
 			if((target==null)
 			||(possName.equalsIgnoreCase("FOR"))
 			||(possName.equalsIgnoreCase("TO"))
@@ -670,12 +688,47 @@ public class Spell_Wish extends Spell
 						myWish=" "+CMParms.combine(wishV,0).toUpperCase().trim()+" ";
 					}
 				}
+				if((target==null)&&(wishV.size()>3))
+				{
+					int onDex=-1;
+					for(int v=wishV.size()-2;v>=1;v--)
+						if(wishV.get(v).equalsIgnoreCase("ON"))
+						{
+							onDex=v;
+							break;
+						}
+					if(onDex>=1)
+					{
+						String onName=CMParms.combine(wishV,onDex+1).trim();
+						if(onName.toUpperCase().startsWith("THE "))
+							onName=onName.substring(4);
+						else
+						if(onName.toUpperCase().startsWith("AN "))
+							onName=onName.substring(3);
+						else
+						if(onName.toUpperCase().startsWith("A "))
+							onName=onName.substring(2);
+						target=mob.location().fetchFromRoomFavorMOBs(null,onName);
+						if(target==null)
+							target=mob.findItem(onName);
+						if(target!=null)
+						{
+							while(wishV.size()>onDex)
+								wishV.remove(wishV.size()-1);
+							onFlag=true;
+							myWish=" "+CMParms.combine(wishV,0).toUpperCase().trim()+" ";
+						}
+					}
+				}
 				if(target==null)
 					target=mob;
 			}
 			else
 			{
-				wishV.remove(0);
+				if(possConsumed<1)
+					possConsumed=1;
+				for(int v=0;v<possConsumed;v++)
+					wishV.remove(0);
 				myWish=" "+CMParms.combine(wishV,0).toUpperCase().trim()+" ";
 			}
 
@@ -754,15 +807,15 @@ public class Spell_Wish extends Spell
 					if(CMLib.utensils().canBePlayerDestroyed(mob, (Item)target, false, true))
 					{
 						mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 quietly vanishes.",target.name()));
-						((Item)target).destroy();
+						target.destroy();
 					}
 				}
 				else
 				if(target instanceof MOB)
 				{
 					final int exp=mob.getExperience();
-					if(((MOB)target).phyStats().level()>mob.phyStats().level())
-						levelDiffXPLoss = (((MOB)target).phyStats().level()-mob.phyStats().level())*50;
+					if(target.phyStats().level()>mob.phyStats().level())
+						levelDiffXPLoss = (target.phyStats().level()-mob.phyStats().level())*50;
 					CMLib.combat().postDeath(mob,(MOB)target,null);
 					if((!CMSecurity.isDisabled(CMSecurity.DisFlag.EXPERIENCE))
 					&&!mob.charStats().getCurrentClass().expless()
@@ -959,6 +1012,10 @@ public class Spell_Wish extends Spell
 							M.baseCharStats().setStat(CharStats.STAT_AGE, M.baseCharStats().getStat(CharStats.STAT_AGE)+1);
 							if(M.playerStats()!=null)
 								M.playerStats().getBirthday()[PlayerStats.BIRTHDEX_YEAR]--;
+							final Room R = M.location();
+							final CMMsg msg2 = CMClass.getMsg(M, null, null, CMMsg.MASK_ALWAYS|CMMsg.TYP_AGE, CMMsg.NO_EFFECT, CMMsg.NO_EFFECT, null);
+							if((R!=null)&&R.okMessage(M, msg2))
+								R.send(M, msg2);
 							CMLib.commands().tickAging(M,60000);
 							M.recoverCharStats();
 						}
@@ -975,8 +1032,8 @@ public class Spell_Wish extends Spell
 					final long millisPerMudday=CMProps.getIntVar(CMProps.Int.TICKSPERMUDDAY)*CMProps.getTickMillis();
 					if(age<millisPerMudday)
 						age=millisPerMudday;
-					final long millisPerMonth=CMLib.time().globalClock().getDaysInMonth() * millisPerMudday;
-					final long millisPerYear=CMLib.time().globalClock().getMonthsInYear() * millisPerMonth;
+					final long millisPerMonth=CMLib.time().homeClock(mob).getDaysInMonth() * millisPerMudday;
+					final long millisPerYear=CMLib.time().homeClock(mob).getMonthsInYear() * millisPerMonth;
 					final int ageYears = (int)(age / millisPerYear);
 					if(!isLegalTarget(mob, target, false, myWish))
 						return false;
@@ -995,7 +1052,7 @@ public class Spell_Wish extends Spell
 							if(target instanceof MOB)
 								((MOB)target).recoverCharStats();
 							if(target instanceof MOB)
-								((MOB)target).recoverPhyStats();
+								target.recoverPhyStats();
 						}
 						if(target instanceof MOB)
 							mob.location().show((MOB)target,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> age(s) a bit."));
@@ -1116,12 +1173,12 @@ public class Spell_Wish extends Spell
 				if(!isLegalTarget(mob, target, true, myWish))
 					return false;
 				wishDrain(mob,baseLoss,true);
-				int weight=((MOB)target).basePhyStats().weight();
+				int weight=target.basePhyStats().weight();
 				weight-=50;
 				if(weight<=0)
 					weight=1;
-				((MOB)target).basePhyStats().setWeight(weight);
-				((MOB)target).recoverPhyStats();
+				target.basePhyStats().setWeight(weight);
+				target.recoverPhyStats();
 				mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 is now lighter!",target.name()));
 				lastCastTime = System.currentTimeMillis();
 				return true;
@@ -1135,10 +1192,10 @@ public class Spell_Wish extends Spell
 				if(!isLegalTarget(mob, target, true, myWish))
 					return false;
 				wishDrain(mob,baseLoss,true);
-				int weight=((MOB)target).basePhyStats().weight();
+				int weight=target.basePhyStats().weight();
 				weight+=50;
-				((MOB)target).basePhyStats().setWeight(weight);
-				((MOB)target).recoverPhyStats();
+				target.basePhyStats().setWeight(weight);
+				target.recoverPhyStats();
 				mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 is now heavier!",target.name()));
 				lastCastTime = System.currentTimeMillis();
 				return true;
@@ -1159,9 +1216,11 @@ public class Spell_Wish extends Spell
 					amount=mob.getExperience()/4;
 				int loss=amount*4;
 				loss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-loss, false);
-				mob.tell(L("Your wish has drained you of @x1 experience points.",""+loss));
+				if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+					mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(loss)));
 				CMLib.leveler().postExperience((MOB)target,"ABILITY:"+ID(),null,null,amount, false);
-				mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 gains experience!",target.name()));
+				if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+					mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 gains experience!",target.name()));
 				lastCastTime = System.currentTimeMillis();
 				return true;
 			}
@@ -1326,12 +1385,12 @@ public class Spell_Wish extends Spell
 				if(!isLegalTarget(mob, target, true, myWish))
 					return false;
 				wishDrain(mob,baseLoss,true);
-				int weight=((MOB)target).basePhyStats().height();
+				int weight=target.basePhyStats().height();
 				weight-=12;
 				if(weight<=0)
 					weight=5;
-				((MOB)target).basePhyStats().setHeight(weight);
-				((MOB)target).recoverPhyStats();
+				target.basePhyStats().setHeight(weight);
+				target.recoverPhyStats();
 				mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 is now shorter!",target.name()));
 				lastCastTime = System.currentTimeMillis();
 				return true;
@@ -1346,10 +1405,10 @@ public class Spell_Wish extends Spell
 				if(!isLegalTarget(mob, target, true, myWish))
 					return false;
 				wishDrain(mob,baseLoss,true);
-				int weight=((MOB)target).basePhyStats().height();
+				int weight=target.basePhyStats().height();
 				weight+=12;
-				((MOB)target).basePhyStats().setHeight(weight);
-				((MOB)target).recoverPhyStats();
+				target.basePhyStats().setHeight(weight);
+				target.recoverPhyStats();
 				mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 is now taller!",target.name()));
 				lastCastTime = System.currentTimeMillis();
 				return true;
@@ -1406,9 +1465,9 @@ public class Spell_Wish extends Spell
 					final int oldCat=((MOB)target).baseCharStats().ageCategory();
 					((MOB)target).baseCharStats().setMyRace(R);
 					((MOB)target).baseCharStats().getMyRace().startRacing(((MOB)target),true);
-					((MOB)target).baseCharStats().getMyRace().setHeightWeight(((MOB)target).basePhyStats(),((MOB)target).baseCharStats().reproductiveCode());
+					((MOB)target).baseCharStats().getMyRace().setHeightWeight(target.basePhyStats(),((MOB)target).baseCharStats().reproductiveCode());
 					((MOB)target).recoverCharStats();
-					((MOB)target).recoverPhyStats();
+					target.recoverPhyStats();
 					CMLib.utensils().confirmWearability((MOB)target);
 					if(!((MOB)target).isMonster())
 						((MOB)target).baseCharStats().setStat(CharStats.STAT_AGE,R.getAgingChart()[oldCat]);
@@ -1458,7 +1517,7 @@ public class Spell_Wish extends Spell
 						CMLib.coffeeTables().bump(target,CoffeeTableRow.STAT_CLASSCHANGE);
 					((MOB)target).baseCharStats().getCurrentClass().startCharacter((MOB)target,false,true);
 					((MOB)target).recoverCharStats();
-					((MOB)target).recoverPhyStats();
+					target.recoverPhyStats();
 					mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("@x1 is now a @x2!",target.name(),C.name(((MOB)target).baseCharStats().getCurrentClassLevel())));
 					lastCastTime = System.currentTimeMillis();
 					return true;
@@ -1523,7 +1582,8 @@ public class Spell_Wish extends Spell
 					}
 					baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 					baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-					mob.tell(L("Your wish has drained you of @x1 experience points.",""+baseLoss));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(baseLoss)));
 					lastCastTime = System.currentTimeMillis();
 					return true;
 				}
@@ -1583,7 +1643,10 @@ public class Spell_Wish extends Spell
 						{
 							baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 							baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-							mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",""+baseLoss));
+							if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+								mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",CMLib.leveler().getXPAmountTerm(baseLoss)));
+							else
+								mob.tell(L("Your wish is beyond your wishing ability."));
 							return false;
 						}
 						if(tm.fetchAbility(A.ID())!=null)
@@ -1591,7 +1654,8 @@ public class Spell_Wish extends Spell
 							baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 							A=tm.fetchAbility(A.ID());
 							baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-							mob.tell(L("Your wish has drained you of @x1 experience points.",""+baseLoss));
+							if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+								mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(baseLoss)));
 						}
 						else
 						{
@@ -1709,7 +1773,8 @@ public class Spell_Wish extends Spell
 						{
 							baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 							baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-							mob.tell(L("Your wish has drained you of @x1 experience points.",""+baseLoss));
+							if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+								mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(baseLoss)));
 							A=tm.fetchEffect(A.ID());
 							if(A!=null)
 							{
@@ -1752,14 +1817,18 @@ public class Spell_Wish extends Spell
 						{
 							baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 							baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-							mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",""+baseLoss));
+							if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+								mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",CMLib.leveler().getXPAmountTerm(baseLoss)));
+							else
+								mob.tell(L("Your wish is beyond your wishing ability."));
 							return false;
 						}
 						if(tm.fetchEffect(A.ID())==null)
 							A.invoke(mob, target, true, 1);
 						baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 						baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-						mob.tell(L("Your wish has drained you of @x1 experience points.",""+baseLoss));
+						if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+							mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(baseLoss)));
 						lastCastTime = System.currentTimeMillis();
 						return true;
 					}
@@ -1781,9 +1850,8 @@ public class Spell_Wish extends Spell
 					break;
 				}
 			if((target!=null)
-			&&(castOn>=0))
+			&&(castOn>=0)&&((target instanceof MOB)||((target instanceof Item)&&supportsItemTargets())))
 			{
-				final MOB tm=(MOB)target;
 				final String spellName=myWish.substring(0,myWish.length()-castOnMes[castOn].length()).trim();
 				final Ability A=CMClass.findAbility(spellName);
 				if((A!=null)
@@ -1796,14 +1864,18 @@ public class Spell_Wish extends Spell
 					{
 						baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 						baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-						mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",""+baseLoss));
+						if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+							mob.tell(L("Your wish has drained you of @x1 experience points, but that is beyond your wishing ability.",CMLib.leveler().getXPAmountTerm(baseLoss)));
+						else
+							mob.tell(L("Your wish is beyond your wishing ability."));
 						return false;
 					}
-					if(tm.fetchEffect(A.ID())==null)
+					if(target.fetchEffect(A.ID())==null)
 						A.invoke(mob, target, true, 1);
 					baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 					baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
-					mob.tell(L("Your wish has drained you of @x1 experience points.",""+baseLoss));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						mob.tell(L("Your wish has drained you of @x1 experience points.",CMLib.leveler().getXPAmountTerm(baseLoss)));
 					lastCastTime = System.currentTimeMillis();
 					return true;
 				}
@@ -1857,6 +1929,10 @@ public class Spell_Wish extends Spell
 				}
 				if(myWish.indexOf(" PARALY")>=0)
 					foundAttribute=CharStats.STAT_SAVE_PARALYSIS;
+				if(myWish.indexOf(" POLYM")>=0)
+					foundAttribute=CharStats.STAT_SAVE_POLYMORPH;
+				if(myWish.indexOf(" PETRIF")>=0)
+					foundAttribute=CharStats.STAT_SAVE_POLYMORPH;
 				if(myWish.indexOf(" FIRE")>=0)
 					foundAttribute=CharStats.STAT_SAVE_FIRE;
 				if(myWish.indexOf(" FLAMES")>=0)
@@ -2010,7 +2086,7 @@ public class Spell_Wish extends Spell
 					case CharStats.STAT_WISDOM:
 					{
 						final Cost c = CMLib.login().getTrainingCost(mob, foundAttribute, true);
-						int trainsRequired  = (c == null)?1:c.first.intValue();
+						int trainsRequired  = (c == null)?1:c.priceI();
 						if(trainsRequired>100)
 							trainsRequired=100;
 						baseLoss+=((CMLib.leveler().getLevelExperienceJustThisLevel(mob, mob.basePhyStats().level())/5)*(1+trainsRequired));
@@ -2162,7 +2238,10 @@ public class Spell_Wish extends Spell
 			baseLoss=getXPCOSTAdjustment(mob,baseLoss);
 			baseLoss=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-baseLoss, false);
 			Log.sysOut("Wish",mob.Name()+" unsuccessfully wished for '"+CMParms.combine(commands,0)+"'");
-			mob.tell(L("Your attempted wish has cost you @x1 experience points, but it did not come true.  You might try rewording your wish next time.",""+baseLoss));
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				mob.tell(L("Your attempted wish has cost you @x1 experience points, but it did not come true.  You might try rewording your wish next time.",CMLib.leveler().getXPAmountTerm(baseLoss)));
+			else
+				mob.tell(L("Your attempted wish has not come true.  You might try rewording your wish next time."));
 			return false;
 		}
 		return success;

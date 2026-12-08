@@ -11,7 +11,7 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2006 Robert Little
+   Copyright 2010-2006 Robert Little
    http://www.tttgames.divineright.org
    The Looking Glass RPG
    www.tttgames.divineright.org  host: divineright.org port: 7000
@@ -54,8 +54,11 @@ public class Prop_IceBox extends Property
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
 	{
 		super.executeMsg(myHost, msg);
-		if(msg.targetMinor()==CMMsg.TYP_STARTUP)
+		if((msg.targetMinor()==CMMsg.TYP_STARTUP)
+		||(msg.targetMinor()==CMMsg.TYP_ROOMRESET)
+		||(!started))
 		{
+			started = true;
 			Iterator<Item> i;
 			if(affected instanceof Container)
 				i=((Container)affected).getContents().iterator();

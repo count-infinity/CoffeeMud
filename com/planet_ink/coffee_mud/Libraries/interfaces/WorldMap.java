@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.Map.Entry;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -476,6 +476,30 @@ public interface WorldMap extends CMLibrary
 	public Room getRandomRoom();
 
 	/**
+	 * Returns the room where a player arriving from another mud should land.
+	 * The destination is reverse-mapped, and cached at this library level,
+	 * from the origin mud and the origin room id.
+	 *
+	 * @param originHost the host of the origin (home) mud
+	 * @param originPort the port of the origin (home) mud
+	 * @param originRoom the room id on the origin mud the player left from
+	 * @return the room to land the arriving player in, or null
+	 */
+	public Room getArrivalRoom(String originHost, int originPort, String originRoom);
+
+	/**
+	 * Registers a room where a player arriving from another mud should land.
+	 * The destination is reverse-mapped, and cached at this library level,
+	 * from the origin mud and the origin room id.
+	 *
+	 * @param originHost the host of the origin (home) mud
+	 * @param originPort the port of the origin (home) mud
+	 * @param originRoom the room id on the origin mud the player left from
+	 * @param R the room to land the arriving player in, or null to delete
+	 */
+	public void registerArrivalRoom(final String originHost, final int originPort, final String originRoom, final Room R);
+	
+	/**
 	 * This will take an area that was recently renamed, and an optional list of
 	 * all its existing rooms, and rename the rooms to reflect the new name,
 	 * updating the database along the way.
@@ -877,6 +901,70 @@ public interface WorldMap extends CMLibrary
 	 */
 	public Map<String,TimeClock> getClockCache();
 
+	/**
+	 * Returns an enumeration of all registered tags in the world map. Tags are
+	 * arbitrary strings that can be applied to any object in the game using the
+	 * addObjectTag/delObjectTag methods.
+	 *
+	 * @see WorldMap#addObjectTag(String, Taggable)
+	 * @see WorldMap#delObjectTag(String, Taggable)
+	 * @see WorldMap#isTaggedObject(String, Taggable)
+	 * @see com.planet_ink.coffee_mud.core.interfaces.Taggable
+	 *
+	 * @return the enumeration of all registered tags
+	 */
+	public Enumeration<String> getRegisteredTags();
+
+	/**
+	 * Returns a list of all objects tagged with the given tag.
+	 *
+	 * @see WorldMap#addObjectTag(String, Taggable)
+	 * @see WorldMap#delObjectTag(String, Taggable)
+	 * @see WorldMap#isTaggedObject(String, Taggable)
+	 *
+	 * @param tag the tag to search for
+	 * @return the list of tagged objects
+	 */
+	public Enumeration<Taggable> getTaggedObjects(final String tag);
+
+	/**
+	 * Returns whether the given object is tagged with the given tag.
+	 * Send a null object just to check if the tag exists at all.
+	 *
+	 * @see WorldMap#addObjectTag(String, Taggable)
+	 * @see WorldMap#delObjectTag(String, Taggable)
+	 * @see WorldMap#getTaggedObjects(String)
+	 *
+	 * @param tag the tag to search for
+	 * @param obj the object to check for the tag (or null)
+	 * @return true if the object has the tag, false otherwise
+	 */
+	public boolean isTaggedObject(final String tag, final Taggable obj);
+
+	/**
+	 * Removes the given tag from the given object.
+	 *
+	 * @see WorldMap#addObjectTag(String, Taggable)
+	 * @see WorldMap#isTaggedObject(String, Taggable)
+	 * @see WorldMap#getTaggedObjects(String)
+	 *
+	 * @param tag the tag to remove
+	 * @param obj the object to remove the tag from
+	 */
+	public void delObjectTag(final String tag, final Taggable obj);
+
+	/**
+	 * Adds the given tag to the given object.
+	 *
+	 * @see WorldMap#delObjectTag(String, Taggable)
+	 * @see WorldMap#isTaggedObject(String, Taggable)
+	 * @see WorldMap#getTaggedObjects(String)
+	 *
+	 * @param tag the tag to add
+	 * @param obj the object to add the tag to
+	 */
+	public void addObjectTag(final String tag, final Taggable obj);
+
 	/* ***********************************************************************/
 	/* *							 MISC		 							 */
 	/* ***********************************************************************/
@@ -955,7 +1043,7 @@ public interface WorldMap extends CMLibrary
 	 * @author Bo Zimmerman
 	 *
 	 */
-	public static interface LocatedPair
+	public static interface LocatedPair extends CMObject
 	{
 		/**
 		 * The room the Thing was found in.

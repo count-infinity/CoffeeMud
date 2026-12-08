@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -133,7 +133,7 @@ public class Fighter_CompanionMount extends FighterSkill
 								{
 									final MOB M=mob.fetchFollower(f);
 									if((M!=mob)
-									&&(CMLib.flags().isAnimalIntelligence(M))
+									&&(CMLib.flags().isAnAnimal(M))
 									&&(M.fetchEffect("Loyalty")!=null))
 										numLoyal++;
 								}
@@ -243,7 +243,7 @@ public class Fighter_CompanionMount extends FighterSkill
 					mountMob = (MOB)riding;
 					if((mountMob.fetchEffect("Loyalty")==null)
 					&&(mountMob.isMonster())
-					&&(CMLib.flags().isAnimalIntelligence(mountMob)))
+					&&(CMLib.flags().isAnAnimal(mountMob)))
 					{
 						target = mountMob;
 						final PairList<String, Race> choices = CMLib.utensils().getFavoredMounts(mob);

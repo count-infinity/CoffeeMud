@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -163,18 +163,18 @@ public class Unbinding extends CommonSkill
 			return false;
 		if((!auto)&&(target==mob))
 		{
-			commonTelL(mob,"You can't unbind yourself!");
+			commonFaiL(mob,commands,"You can't unbind yourself!");
 			return false;
 		}
 		if((!auto)&&mob.isInCombat())
 		{
-			commonTelL(mob,"Not while you are fighting!");
+			commonFaiL(mob,commands,"Not while you are fighting!");
 			return false;
 		}
 		final List<Ability> affects=CMLib.flags().flaggedAffects(target,Ability.FLAG_BINDING);
 		if(affects.size()==0)
 		{
-			commonTelL(mob,"@x1 does not have any bindings you can remove.",target.name(mob));
+			commonFaiL(mob,commands,"@x1 does not have any bindings you can remove.",target.name(mob));
 			return false;
 		}
 		final Ability A=affects.get(0);

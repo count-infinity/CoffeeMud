@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.threads.ServiceEngine;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.Bool;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.database.DBConnections;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -24,11 +25,11 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achieve
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.AchievementLoadFlag;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Award;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Tracker;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.ForumJournal;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerCode;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -39,7 +40,7 @@ import java.util.*;
 
 /**
  * Portions Copyright (c) 2003 Jeremy Vyska
- * Portions Copyright (c) 2004-2024 Bo Zimmerman
+ * Portions Copyright 2005-2026 Bo Zimmerman
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -187,7 +188,7 @@ public class DefaultClan implements Clan
 	{
 		if(lastClanKillLog==null)
 		{
-			final List<PlayerData> V=CMLib.database().DBReadPlayerData(clanID(),"CLANKILLS",clanID()+"/CLANKILLS");
+			final List<PAData> V=CMLib.database().DBReadPlayerData(clanID(),"CLANKILLS",clanID()+"/CLANKILLS");
 			clanKills.clear();
 			if(V.size()==0)
 				lastClanKillLog="";
@@ -530,7 +531,7 @@ public class DefaultClan implements Clan
 	{
 		if(voteList==null)
 		{
-			final List<PlayerData> V=CMLib.database().DBReadPlayerData(clanID(),"CLANVOTES",clanID()+"/CLANVOTES");
+			final List<PAData> V=CMLib.database().DBReadPlayerData(clanID(),"CLANVOTES",clanID()+"/CLANVOTES");
 			final XMLLibrary xmlLib=CMLib.xml();
 			voteList=new Vector<ClanVote>();
 			for(int v=0;v<V.size();v++)
@@ -539,13 +540,13 @@ public class DefaultClan implements Clan
 				final String rawxml=V.get(v).xml();
 				if(rawxml.trim().length()==0)
 					return new IteratorEnumeration<Clan.ClanVote>(voteList.iterator());
-				final List<XMLLibrary.XMLTag> xml=xmlLib.parseAllXML(rawxml);
+				final List<XMLTag> xml=xmlLib.parseAllXML(rawxml);
 				if(xml==null)
 				{
 					Log.errOut("Clans","Unable to parse: "+rawxml);
 					return new IteratorEnumeration<Clan.ClanVote>(voteList.iterator());
 				}
-				final List<XMLLibrary.XMLTag> voteData=xmlLib.getContentsFromPieces(xml,"BALLOTS");
+				final List<XMLTag> voteData=xmlLib.getContentsFromPieces(xml,"BALLOTS");
 				if(voteData==null)
 				{
 					Log.errOut("Clans","Unable to get BALLOTS data.");
@@ -557,7 +558,7 @@ public class DefaultClan implements Clan
 				CV.voteStatus=xmlLib.getIntFromPieces(voteData,"STATUS");
 				CV.matter=xmlLib.getValFromPieces(voteData,"CMD");
 				CV.votes=new PairVector<String,Boolean>();
-				final List<XMLLibrary.XMLTag> xV=xmlLib.getContentsFromPieces(voteData,"VOTES");
+				final List<XMLTag> xV=xmlLib.getContentsFromPieces(voteData,"VOTES");
 				if((xV!=null)&&(xV.size()>0))
 				{
 					for(int x=0;x<xV.size();x++)
@@ -888,9 +889,9 @@ public class DefaultClan implements Clan
 				final ClanPosition myPos = govt().findPositionRole(p.second);
 				final String myNicePosName = CMStrings.capitalizeAllFirstLettersAndLower(myPos.getName());
 				for(final String baseTitle : govt().getTitleAwards())
-					myAllowedTitles.add(L(baseTitle,name(),myNicePosName));
+					myAllowedTitles.add(CMStrings.replaceVariables(baseTitle,name(),myNicePosName));
 				for(final String posTitle : myPos.getTitleAwards())
-					myAllowedTitles.add(L(posTitle,name(),myNicePosName));
+					myAllowedTitles.add(CMStrings.replaceVariables(posTitle,name(),myNicePosName));
 				if(getAuthority(p.second.intValue(),Function.CLAN_TITLES)!=Clan.Authority.CAN_NOT_DO)
 				{
 					for(final String title : myAllowedTitles)
@@ -907,7 +908,7 @@ public class DefaultClan implements Clan
 					final String nicePosName = CMStrings.capitalizeAllFirstLettersAndLower(pos.getName());
 					for(final String baseTitle : govt().getTitleAwards())
 					{
-						final String badTitle = L(baseTitle,name(),nicePosName);
+						final String badTitle = CMStrings.replaceVariables(baseTitle,name(),nicePosName);
 						if(!myAllowedTitles.contains(badTitle))
 						{
 							for(final String titleCheck : pStats.getTitles())
@@ -917,13 +918,12 @@ public class DefaultClan implements Clan
 									pStats.delTitle(titleCheck);
 									break;
 								}
-
 							}
 						}
 					}
 					for(final String posTitle : pos.getTitleAwards())
 					{
-						final String badTitle = L(posTitle,name(),nicePosName);
+						final String badTitle = CMStrings.replaceVariables(posTitle,name(),nicePosName);
 						if(!myAllowedTitles.contains(badTitle))
 						{
 							for(final String titleCheck : pStats.getTitles())
@@ -1027,7 +1027,7 @@ public class DefaultClan implements Clan
 		final boolean sysmsgs=(mob!=null)&&mob.isAttributeSet(MOB.Attrib.SYSOPMSGS);
 		final CMath.CompiledFormula form = govt().getXPCalculationFormula();
 		final double nextLevelXP = CMath.parseMathExpression(form, new double[]{getClanLevel()}, 0.0);
-		msg.append("^x"+CMStrings.padRight(L(getGovernmentName()+" Profile"),COLBL_WIDTH)+":^.^N "+clanID()+"\n\r");
+		msg.append("^x"+CMStrings.padRight(L("@x1 Profile",getGovernmentName()),COLBL_WIDTH)+":^.^N "+clanID()+"\n\r");
 		msg.append("-----------------------------------------------------------------\n\r");
 		msg.append(getPremise()+"\n\r");
 		msg.append("-----------------------------------------------------------------\n\r");
@@ -1134,7 +1134,7 @@ public class DefaultClan implements Clan
 			}
 			if(others)
 			{
-				msg.append("^H"+CMStrings.padRight("All Others",COLCL_WIDTH)+":^.^N ");
+				msg.append("^H"+CMStrings.padRight(L("All Others"),COLCL_WIDTH)+":^.^N ");
 				msg.append(REL_COLORS[REL_NEUTRAL]).append(CMStrings.capitalizeAndLower(REL_DESCS[REL_NEUTRAL]));
 				msg.append("^N").append("\n\r");
 			}
@@ -1205,7 +1205,7 @@ public class DefaultClan implements Clan
 			{
 				if(CMath.bset(getTrophies(),t.flagNum()))
 				{
-					msg.append(t.codeString+" ");
+					msg.append(t.codeString()+" ");
 					if(t.name().toUpperCase().indexOf("MONTHLY")<0)
 						msg.append("(").append(this.getTrophyData(t)).append(") ");
 					else
@@ -1282,7 +1282,7 @@ public class DefaultClan implements Clan
 
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override
@@ -1432,7 +1432,7 @@ public class DefaultClan implements Clan
 	}
 
 	@Override
-	public MOB getFactoryMOB()
+	public MOB getClanTalker()
 	{
 		if(this.factoryMob == null)
 		{
@@ -1512,7 +1512,7 @@ public class DefaultClan implements Clan
 		{
 			final Tracker T = i.next();
 			if(T.getAchievement().isSavableTracker() && (T.getCount(null) != 0))
-				str.append(" ").append(T.getAchievement().getTattoo()).append("=").append(T.getCount(null));
+				str.append(" ").append(T.getAchievement().getTattoo()).append("=").append(T.getCountParms(null));
 			// getCount(null) should be ok, because it's only the un-savable trackers that need the mob obj
 		}
 		str.append(" />");
@@ -1558,14 +1558,14 @@ public class DefaultClan implements Clan
 		government=0;
 		if(politics.trim().length()==0)
 			return;
-		final List<XMLLibrary.XMLTag> xml=xmlLib.parseAllXML(politics);
+		final List<XMLTag> xml=xmlLib.parseAllXML(politics);
 		if(xml==null)
 		{
 			Log.errOut("Clans","Unable to parse: "+politics);
 			return;
 		}
 
-		final List<XMLLibrary.XMLTag> poliData=xmlLib.getContentsFromPieces(xml,"POLITICS");
+		final List<XMLTag> poliData=xmlLib.getContentsFromPieces(xml,"POLITICS");
 		if(poliData==null)
 		{
 			Log.errOut("Clans","Unable to get POLITICS data.");
@@ -1612,13 +1612,14 @@ public class DefaultClan implements Clan
 
 		final XMLTag achievePiece = xmlLib.getPieceFromPieces(poliData, "ACHIEVEMENTS");
 		achievementers.clear();
+		// this shouldn't be done until the mud is booted
 		for(final Enumeration<Achievement> a=CMLib.achievements().achievements(Agent.CLAN);a.hasMoreElements();)
 		{
 			final Achievement A=a.nextElement();
 			if((achievePiece != null) && achievePiece.parms().containsKey(A.getTattoo()))
-				achievementers.put(A.getTattoo(), A.getTracker(CMath.s_int(achievePiece.parms().get(A.getTattoo()).trim())));
+				achievementers.put(A.getTattoo(), A.getTracker(achievePiece.parms().get(A.getTattoo()).trim()));
 			else
-				achievementers.put(A.getTattoo(), A.getTracker(0));
+				achievementers.put(A.getTattoo(), A.getTracker("0"));
 		}
 		final String[] allTattoos=xmlLib.getValFromPieces(poliData, "TATTOOS").split(",");
 		this.tattoos.clear();
@@ -1626,7 +1627,7 @@ public class DefaultClan implements Clan
 			this.addTattoo(tattoo);
 
 		// now RESOURCES!
-		final List<XMLLibrary.XMLTag> xV=xmlLib.getContentsFromPieces(poliData,"RELATIONS");
+		final List<XMLTag> xV=xmlLib.getContentsFromPieces(poliData,"RELATIONS");
 		if((xV!=null)&&(xV.size()>0))
 		{
 			for(int x=0;x<xV.size();x++)
@@ -1960,17 +1961,7 @@ public class DefaultClan implements Clan
 	{
 		if(getMinClanMembers()<=0)
 			return true;
-		final List<String> protectedOnes=Resources.getFileLineVector(Resources.getFileResource("protectedplayers.ini",false));
-		if((protectedOnes!=null)&&(protectedOnes.size()>0))
-		{
-			for(int b=0;b<protectedOnes.size();b++)
-			{
-				final String B=protectedOnes.get(b);
-				if(B.equalsIgnoreCase(clanID()))
-					return true;
-			}
-		}
-		return false;
+		return CMLib.players().noPurge(clanID());
 	}
 
 	@Override
@@ -2590,7 +2581,7 @@ public class DefaultClan implements Clan
 		}
 		final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CLANINFO, null);
 		for(int i=0;i<channels.size();i++)
-			CMLib.commands().postChannel(channels.get(i),channelSet,msg,true);
+			CMLib.commands().postChannel(channels.get(i),channelSet,msg,true,null);
 	}
 
 	private static final SearchIDList<Ability> emptyAbles =new CMUniqSortSVec<Ability>(1);
@@ -2776,7 +2767,7 @@ public class DefaultClan implements Clan
 		}
 		else
 		{
-			T=A.getTracker(0);
+			T=A.getTracker("0");
 			achievementers.put(A.getTattoo(), T);
 		}
 		return T;
@@ -2789,9 +2780,9 @@ public class DefaultClan implements Clan
 		if(A!=null)
 		{
 			if(achievementers.containsKey(A.getTattoo()))
-				achievementers.put(A.getTattoo(), A.getTracker(achievementers.get(A.getTattoo()).getCount(C)));
+				achievementers.put(A.getTattoo(), A.getTracker(achievementers.get(A.getTattoo()).getCountParms(C)));
 			else
-				achievementers.put(A.getTattoo(), A.getTracker(0));
+				achievementers.put(A.getTattoo(), A.getTracker("0"));
 		}
 		else
 			achievementers.remove(achievementTattoo);

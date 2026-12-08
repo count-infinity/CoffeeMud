@@ -7,7 +7,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB;
 
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -25,12 +25,13 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.MOB;
 *
 * A Physical object capable of initiating an effect on the world.
 * (Even if it is normally passive)
+*
 * @see com.planet_ink.coffee_mud.core.interfaces.Physical
 * @see com.planet_ink.coffee_mud.core.interfaces.Behavable
 *
 * @author Bo Zimmerman
 *
 */
-public interface PhysicalAgent extends Physical, Behavable
+public interface PhysicalAgent extends Physical, Behavable, Taggable
 {
 }

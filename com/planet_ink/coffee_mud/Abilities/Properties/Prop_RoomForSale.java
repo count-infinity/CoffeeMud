@@ -1,7 +1,9 @@
 package com.planet_ink.coffee_mud.Abilities.Properties;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
+import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Move;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -19,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,16 +49,21 @@ public class Prop_RoomForSale extends Property implements LandTitle
 		return "Putting a room up for sale";
 	}
 
-	@Override
-	protected int canAffectCode()
-	{
-		return Ability.CAN_ROOMS;
-	}
+	protected static String	INDOORSTR	= null;
+	protected static String	OUTDOORSTR	= null;
+	protected static String	SALESTR		= null;
+	protected static String	RENTSTR		= null;
 
 	protected int		lastItemNums	= -1;
 	protected int		lastDayDone		= -1;
 	protected int		daysWithNoChange= 0;
 	protected boolean	scheduleReset	= false;
+
+	@Override
+	protected int canAffectCode()
+	{
+		return Ability.CAN_ROOMS;
+	}
 
 	@Override
 	public String accountForYourself()
@@ -110,6 +117,19 @@ public class Prop_RoomForSale extends Property implements LandTitle
 		return (getAConnectedPropertyRoom()!=null)?1:0;
 	}
 
+	@Override
+	public void initializeClass()
+	{
+		if(INDOORSTR == null)
+		{
+			final String[] markers = CMProps.getListFileStringList(CMProps.ListFile.REALESTATE_MARKERS);
+			INDOORSTR=" "+((markers.length>0)?markers[0].trim():"");
+			OUTDOORSTR=" "+((markers.length>1)?markers[1].trim():"");
+			SALESTR=" "+((markers.length>2)?markers[2].trim():"");
+			RENTSTR=" "+((markers.length>3)?markers[3].trim():"");
+		}
+	}
+
 	protected void saveData(final String owner, final int price, final boolean rental, final int backTaxes, final boolean grid, final boolean allowTheft)
 	{
 		setMiscText(owner+"/"
@@ -118,6 +138,19 @@ public class Prop_RoomForSale extends Property implements LandTitle
 				+(allowTheft?"ALLOWTHEFT ":"")
 				+((backTaxes>0)?"TAX"+backTaxes+"X ":"")
 				+price);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([STRINGORNULL(prompt=Owner/colh=owner)..\\/]\\/)/(\\/))"
+			  +"(("
+			  +"([CHECK(name=RENTAL/prompt=Rental/colh=rent)])/"
+			  +"([CHECK(name=GRID/prompt=Grid/colh=grid)])/"
+			  +"([CHECK(name=ALLOWTHEFT/prompt=TheftOK/colh=theft)])/"
+			  +"(TAX[NUMBER(prompt=Back Taxes/colh=tax)..X]X)/"
+			  +"([NUMBER(prompt=Price/colh=price)])"
+			  +")...))";
 	}
 
 	@Override
@@ -430,6 +463,74 @@ public class Prop_RoomForSale extends Property implements LandTitle
 		return getATitledRoom() != null ? 1 : 0;
 	}
 
+
+	protected static PairList<Physical, Room> gatherGridItems(final Room R)
+	{
+		final PairList<Physical, Room> gridItems = new PairArrayList<Physical, Room>();
+		if (R instanceof GridLocale)
+		{
+			for (final Room sR : ((GridLocale) R).getAllRooms())
+			{
+				for (final Enumeration<Item> i = sR.items(); i.hasMoreElements();)
+				{
+					final Item I = i.nextElement();
+					if ((I != null) && (I.isSavable()) &&(sR.isContent(I)) && (I.container()==null))
+					{
+						gridItems.add(new Pair<Physical, Room>(I, sR));
+						R.moveItemTo(I,Expire.Never,Move.Followers);
+					}
+				}
+				for (final Enumeration<MOB> m = sR.inhabitants(); m.hasMoreElements();)
+				{
+					final MOB M = m.nextElement();
+					if ((M != null) && (M.isMonster()) && (M.isSavable()))
+					{
+						gridItems.add(new Pair<Physical, Room>(M, sR));
+						R.bringMobHere(M, true);
+					}
+				}
+			}
+		}
+		return gridItems;
+	}
+
+	protected static void restoreGridItems(final PairList<Physical, Room> gridItems)
+	{
+		for(final Pair<Physical, Room> thing : gridItems)
+		{
+			if(thing.first instanceof Item)
+			{
+				final Item I=(Item)thing.first;
+				final Room R=thing.second;
+				if((I!=null)&&(R!=null))
+					R.moveItemTo(I,Expire.Player_Drop,Move.Followers);
+			}
+			else
+			if (thing.first instanceof MOB)
+			{
+				final MOB M = (MOB) thing.first;
+				final Room R = thing.second;
+				if ((M != null) && (R != null))
+					R.bringMobHere(M, true);
+			}
+		}
+	}
+
+	/**
+	 * Updates a room with the provided land title and various options. This method handles updating items, exits,
+	 * and the room itself based on the given parameters.
+	 *
+	 * @param R The room to be updated.
+	 * @param T The land title associated with the room.
+	 * @param resetRoomName Whether to reset the room's name.
+	 * @param clearAllItems Whether to clear all items from the room.
+	 * @param optPlayerList A set of optional player names for additional checks or updates.
+	 * @param lastNumItems The number of items in the room before updates were made.
+	 * @param daysSinceItemsSaved The number of days since the items were last saved.
+	 * @return An array containing two integers:
+	 *         - The first integer is a status code. If it's -1, it indicates an error or failure occurred.
+	 *         - The second integer represents the number of updates made to the room.
+	 */
 	public static int[] updateLotWithThisData(Room R,
 											  final LandTitle T,
 											  final boolean resetRoomName,
@@ -446,6 +547,7 @@ public class Prop_RoomForSale extends Property implements LandTitle
 			R=CMLib.map().getRoom(R);
 			if(R==null)
 				return new int[] {-1,0};
+			final PairList<Physical,Room> gridItems = gatherGridItems(R);
 			if(T.getOwnerName().length()==0)
 			{
 				Item I=null;
@@ -528,6 +630,7 @@ public class Prop_RoomForSale extends Property implements LandTitle
 				if(updateRoom)
 					CMLib.database().DBUpdateRoom(R);
 				CMLib.law().colorRoomForSale(R,T,resetRoomName);
+				restoreGridItems(gridItems);
 				return new int[] {-1, 0};
 			}
 
@@ -554,17 +657,18 @@ public class Prop_RoomForSale extends Property implements LandTitle
 					T.setOwnerName("");
 					T.updateLot(null);
 					CMLib.database().DBUpdateRoom(R);
+					restoreGridItems(gridItems);
 					return new int[] {-1, 0};
 				}
 			}
 
-			int x=R.description().indexOf(LegalLibrary.SALESTR);
+			int x=R.description().indexOf(SALESTR);
 			if(x>=0)
 			{
 				R.setDescription(R.description().substring(0,x));
 				CMLib.database().DBUpdateRoom(R);
 			}
-			x=R.description().indexOf(LegalLibrary.RENTSTR);
+			x=R.description().indexOf(RENTSTR);
 			if(x>=0)
 			{
 				R.setDescription(R.description().substring(0,x));
@@ -645,6 +749,7 @@ public class Prop_RoomForSale extends Property implements LandTitle
 			if((!CMSecurity.isSaveFlag(CMSecurity.SaveFlag.NOPROPERTYITEMS))
 			&&(updateItems))
 				CMLib.database().DBUpdateItems(R);
+			restoreGridItems(gridItems);
 		}
 		return new int[] {R.numItems(), updateItems?0:(daysSinceItemsSaved+1)};
 	}
@@ -652,20 +757,20 @@ public class Prop_RoomForSale extends Property implements LandTitle
 	@SuppressWarnings("unchecked")
 	public static boolean doRentalProperty(final Area A, final String ID, final String owner, final int rent)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return false;
 		final int month=A.getTimeObj().getMonth();
 		final int day=A.getTimeObj().getDayOfMonth();
 		final int year=A.getTimeObj().getYear();
 		final Object O=Resources.getResource("RENTAL INFO/"+owner);
-		List<PlayerData> pDataV=null;
+		List<PAData> pDataV=null;
 		if(O instanceof List)
-			pDataV=(List<PlayerData>)O;
+			pDataV=(List<PAData>)O;
 		else
 			pDataV=CMLib.database().DBReadPlayerData(owner,"RENTAL INFO");
 		if(pDataV==null)
-			pDataV=new Vector<PlayerData>();
-		DatabaseEngine.PlayerData pData = null;
+			pDataV=new Vector<PAData>();
+		DatabaseEngine.PAData pData = null;
 		if(pDataV.size()==0)
 		{
 			final String section="RENTAL INFO";
@@ -766,7 +871,7 @@ public class Prop_RoomForSale extends Property implements LandTitle
 
 				// rentals are below
 				if((lastDayDone!=R.getArea().getTimeObj().getDayOfMonth())
-				&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+				&&(CMProps.isState(CMProps.HostState.RUNNING)))
 				{
 					lastDayDone=R.getArea().getTimeObj().getDayOfMonth();
 					if((getOwnerName().length()>0)

@@ -9,7 +9,7 @@
 	<!-- tell spiders to sod off -->
 	<meta name="ROBOTS" content="NOINDEX, NOFOLLOW">
  	<link rel="grinder icon" href="/images/grinder.ico" >
-	<title>CoffeeMud MUDGrinder</title>
+	<title>@MudName@ MUDGrinder</title>
 	<SCRIPT LANGUAGE="JavaScript">
 	<!--
 		var shiftDown=true;
@@ -196,7 +196,7 @@
 @endif@
 
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=SELECTAREA METHOD=POST ACTION="" TARGET=MENU>
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 <INPUT TYPE=HIDDEN NAME=AREA VALUE="@AreaID@">
 <INPUT TYPE=HIDDEN NAME=MAPSTYLE VALUE="@RequestParameter?MAPSTYLE@">
 <INPUT TYPE=HIDDEN NAME=MAPLEVEL VALUE="">

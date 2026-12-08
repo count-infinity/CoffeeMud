@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -177,7 +177,7 @@ public class Template extends StdCommand
 						for(int i=0;i<numCols;i++)
 						{
 							list.append(CMStrings.padRight(L("ID"),col1)+" ");
-							list.append(CMStrings.padRight("Type",col2)+" ");
+							list.append(CMStrings.padRight(L("Type"),col2)+" ");
 							list.append(CMStrings.padRight(L("Name"),col3)+" ");
 						}
 						list.append("\n\r");

@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,20 @@ public interface ShipDirectional extends Item
 				return AFT;
 			}
 			return this;
+		}
+
+		public String description()
+		{
+			switch(this)
+			{
+			case AFT: return CMLib.lang().L("Aft");
+			case PORT: return CMLib.lang().L("Port");
+			case VENTRAL: return CMLib.lang().L("Ventral");
+			case DORSEL: return CMLib.lang().L("Dorsel");
+			case STARBOARD: return CMLib.lang().L("Starboard");
+			case FORWARD: return CMLib.lang().L("Forward");
+			}
+			return "";
 		}
 	}
 

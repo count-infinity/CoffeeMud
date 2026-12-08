@@ -9,6 +9,7 @@ import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.ForumJournalFlags;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,19 +49,7 @@ public class JournalMessageNext extends StdWebMacro
 		final String journalName=httpReq.getUrlParameter("JOURNAL");
 		if(journalName==null)
 			return " @break@";
-
-		if(CMLib.journals().isArchonJournalName(journalName))
-		{
-			final MOB M = Authenticate.getAuthenticatedMob(httpReq);
-			if((M==null)||(!CMSecurity.isASysOp(M)))
-				return " @break@";
-		}
-
-		String srch=httpReq.getUrlParameter("JOURNALMESSAGESEARCH");
-		if(srch!=null)
-			srch=srch.toLowerCase();
 		String last=httpReq.getUrlParameter("JOURNALMESSAGE");
-		int cardinal=CMath.s_int(httpReq.getUrlParameter("JOURNALCARDINAL"));
 		if(parms.containsKey("RESET"))
 		{
 			if(last!=null)
@@ -70,6 +59,39 @@ public class JournalMessageNext extends StdWebMacro
 			}
 			return "";
 		}
+
+		final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
+		final Clan setClan=CMLib.clans().getClan(httpReq.getUrlParameter("CLAN"));
+		final JournalsLibrary.ForumJournal forumJournal=CMLib.journals().getForumJournal(journalName,setClan);
+		boolean authenticatedToRead = false;
+		if((httpReq.getRequestObjects().get("AUTHENTICATED_JOURNAL")==null)
+		||(!journalName.equals(httpReq.getRequestObjects().get("AUTHENTICATED_JOURNAL_NAME"))))
+		{
+			if(CMLib.journals().isArchonJournalName(journalName)
+			&&((M==null)||(!CMSecurity.isASysOp(M))))
+				httpReq.getRequestObjects().put("AUTHENTICATED_JOURNAL", Boolean.FALSE);
+			else
+			if(forumJournal != null)
+			{
+				if (!forumJournal.authorizationCheck(M, ForumJournalFlags.READ))
+					httpReq.getRequestObjects().put("AUTHENTICATED_JOURNAL", Boolean.FALSE);
+				else
+					httpReq.getRequestObjects().put("AUTHENTICATED_JOURNAL", forumJournal);
+				httpReq.getRequestObjects().put("AUTHENTICATED_JOURNAL_NAME", journalName);
+			}
+			else
+				httpReq.getRequestObjects().put("AUTHENTICATED_JOURNAL_NAME", journalName);
+		}
+		authenticatedToRead=httpReq.getRequestObjects().get("AUTHENTICATED_JOURNAL") == forumJournal;
+		if(parms.containsKey("AUTHCHECK"))
+			return ""+authenticatedToRead;
+		if (!authenticatedToRead)
+			return " @break@";
+
+		String srch=httpReq.getUrlParameter("JOURNALMESSAGESEARCH");
+		if(srch!=null)
+			srch=srch.toLowerCase();
+		int cardinal=CMath.s_int(httpReq.getUrlParameter("JOURNALCARDINAL"));
 		String page=httpReq.getUrlParameter("JOURNALPAGE");
 		if(page==null)
 			page=parms.get("JOURNALPAGE");
@@ -120,17 +142,29 @@ public class JournalMessageNext extends StdWebMacro
 				return Long.toString((pages.size()-1)*pageLimit);
 			return "";
 		}
-		final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		if(cardinal == 0)
+		{
+			String fMsgCardinal=httpReq.getUrlParameter("REPLYCARDINAL");
+			if(fMsgCardinal != null)
+			{
+				if (fMsgCardinal.endsWith(","))
+					fMsgCardinal = fMsgCardinal.substring(0, fMsgCardinal.length() - 1);
+				final int x = fMsgCardinal.lastIndexOf(',');
+				if (x > 0)
+					fMsgCardinal = fMsgCardinal.substring(x + 1);
+				cardinal = CMath.s_int(fMsgCardinal);
+			}
+		}
 		cardinal++;
 		JournalEntry entry = null;
 		String mpage=httpReq.getUrlParameter("MESSAGEPAGE");
 		if(mpage==null)
 			mpage=parms.get("MESSAGEPAGE");
+		if(mpage==null)
+			mpage="0";
 		final String parent=httpReq.getUrlParameter("JOURNALPARENT");
 		final String dbsearch=httpReq.getUrlParameter("DBSEARCH");
-		final Clan setClan=CMLib.clans().getClan(httpReq.getUrlParameter("CLAN"));
-		final JournalsLibrary.ForumJournal journal= CMLib.journals().getForumJournal(journalName,setClan);
-		final List<JournalEntry> msgs=JournalInfo.getMessages(journalName,journal,page,mpage,parent,dbsearch,pageLimit, httpReq.getRequestObjects());
+		final List<JournalEntry> msgs=JournalInfo.getMessages(journalName,forumJournal,page,mpage,parent,dbsearch,pageLimit, httpReq.getRequestObjects());
 		if(parms.containsKey("REVERSE")
 		&&(msgs.size()>1)
 		&&(msgs.get(0).update()>msgs.get(msgs.size()-1).update()))

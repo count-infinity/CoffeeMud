@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -130,6 +130,12 @@ public class Prayer_GuardianHearth extends Prayer
 			}
 		}
 		return super.okMessage(myHost,msg);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Name or Clan/colh=Name).. ])";
 	}
 
 	@Override

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -143,6 +143,30 @@ public class Prop_CombatAdjuster extends Property implements TriggeredAffect
 			allset[5]=CMParms.getParmInt(newMiscText, "MOVE", -1);
 			allset[6]=CMParms.getParmInt(newMiscText, "SPEED", -1);
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final String[] stats = { "ATTACK", "DAMAGE", "ARMOR", "HP", "MANA", "MOVE", "SPEED" };
+		final String[] prompts = { "Attack adjustment", "Damage adjustment", "Armor adjustment", "Hit point adjustment", "Mana adjustment", "Movement adjustment", "Speed adjustment" };
+		final String[] colhs = { "Attack", "Damage", "Armor", "HP", "Mana", "Move", "Speed" };
+		final String[] ops = { "+", "-", "=" };
+		final StringBuilder fmt = new StringBuilder("((");
+		boolean first = true;
+		for(int i = 0; i < stats.length; i++)
+		{
+			for(final String op : ops)
+			{
+				if(!first)
+					fmt.append('/');
+				first = false;
+				fmt.append('(').append(stats[i]).append(op)
+					.append("[NUMBER(prompt=").append(prompts[i]).append("/colh=").append(colhs[i]).append(")])");
+			}
+		}
+		fmt.append(")...)");
+		return fmt.toString();
 	}
 
 	@Override

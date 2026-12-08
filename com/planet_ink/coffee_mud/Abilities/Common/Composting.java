@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -354,7 +354,7 @@ public class Composting extends GatheringSkill
 			}
 			if(mine==null)
 			{
-				commonTelL(mob,"You don't have anything you can compost.");
+				commonFaiL(mob,commands,"You don't have anything you can compost.");
 				return false;
 			}
 		}
@@ -384,12 +384,12 @@ public class Composting extends GatheringSkill
 		});
 		if(mine==null)
 		{
-			commonTelL(mob,"You'll need to have some @x1 on the ground first.",foundShortName);
+			commonFaiL(mob,commands,"You'll need to have some @x1 on the ground first.",foundShortName);
 			return false;
 		}
 		if(!isCompostable(mob,mine))
 		{
-			commonTelL(mob,"'@x1' is not suitable for composting.",mine.Name());
+			commonFaiL(mob,commands,"'@x1' is not suitable for composting.",mine.Name());
 			return false;
 		}
 		foundShortName = mine.name();
@@ -409,8 +409,8 @@ public class Composting extends GatheringSkill
 		if(proficiencyCheck(mob,0,auto))
 		{
 			final Item compost = CMClass.getItem("GenItem");
-			compost.setName("a pound of compost");
-			compost.setDisplayText("a pound of compost is lying here");
+			compost.setName(L("a pound of compost"));
+			compost.setDisplayText(L("a pound of compost is lying here"));
 			compost.setSecretIdentity("compost");
 			compost.addNonUninvokableEffect(CMClass.getAbility("Prop_Rotten"));
 			compost.basePhyStats().setWeight(1);
@@ -421,8 +421,8 @@ public class Composting extends GatheringSkill
 			else
 			{
 				this.compost=CMClass.getItem("GenPackagedStack");
-				compost.setName("a pound(s) of compost");
-				compost.setDisplayText("a pound(s) of compost is lying here");
+				compost.setName(L("a pound(s) of compost"));
+				compost.setDisplayText(L("a pound(s) of compost is lying here"));
 				((PackagedItems)this.compost).packageMe(compost,amount);
 			}
 		}
@@ -433,12 +433,12 @@ public class Composting extends GatheringSkill
 		verb=L("composting @x1",foundShortName);
 		displayText=L("You are composting @x1",foundShortName);
 		room=mob.location();
-		final Item oldFound=found;
+		final String oldFoundName = (found==null)?"":found.Name();
 		if(mob.location().okMessage(mob,msg))
 		{
 			mob.location().send(mob,msg);
 			found=(Item)msg.target();
-			if((found != oldFound)&&(found!=null))
+			if((found!=null)&&(!found.Name().equals(oldFoundName)))
 				foundShortName=CMLib.english().removeArticleLead(found.Name());
 			beneficialAffect(mob,mob,asLevel,duration);
 		}

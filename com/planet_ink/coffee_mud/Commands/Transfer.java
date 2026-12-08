@@ -11,6 +11,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,10 +22,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.Reader;
+import java.math.BigDecimal;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,7 +68,9 @@ public class Transfer extends At
 		return s;
 	}
 
-	protected long[] fixSpaceCoords(final List<Physical> xferObjV, final long distanceDm, long[] targetSpace)
+	protected Coord3D fixSpaceCoords(final List<Physical> xferObjV,
+									 final long distanceDm,
+									 Coord3D targetSpace)
 	{
 		long baseDist = 1;
 		for(final Environmental e : xferObjV)
@@ -87,7 +91,7 @@ public class Transfer extends At
 				{
 					final long distanceDiff = minDistance - CMLib.space().getDistanceFrom(sO.coordinates(), targetSpace);
 					somethingDone=true;
-					final double[] randomDir = new double[] { rand.nextDouble() * Math.PI * 2.0, rand.nextDouble() * Math.PI };
+					final Dir3D randomDir = new Dir3D(new double[] { rand.nextDouble() * Math.PI * 2.0, rand.nextDouble() * Math.PI });
 					targetSpace = CMLib.space().moveSpaceObject(targetSpace, randomDir, distanceDiff);
 				}
 			}
@@ -100,7 +104,7 @@ public class Transfer extends At
 		throws java.io.IOException
 	{
 		Room targetRoom=null;
-		long[] targetSpace=null;
+		Coord3D targetSpace=null;
 		long distanceDm = 1000;
 		if(commands.size()<3)
 		{
@@ -400,14 +404,16 @@ public class Transfer extends At
 		if(cmd.toString().equalsIgnoreCase("here")||cmd.toString().equalsIgnoreCase("."))
 			targetRoom=curRoom;
 		else
-		if(cmd.toString().indexOf('@')>0)
+		if((cmd.toString().indexOf('@')>0)&&(cmd.toString().indexOf(' ')>0))
 		{
-			final String foreignThing=cmd.toString().substring(0,cmd.toString().lastIndexOf('@'));
+			cmd = new StringBuffer(CMParms.combine(commands,1).trim());
+			final int at = cmd.toString().indexOf('@');
+			final String foreignThing=cmd.toString().substring(0,at).trim();
 			String server=cmd.toString().substring(cmd.toString().lastIndexOf('@')+1);
 			int port;
 			try
 			{
-				port = CMath.s_int(CMLib.host().executeCommand("GET CM1SERVER PORT"));
+				port = CMath.s_int(CMLib.intermud().queryService(InterProto.CM1,IntermudInterface.InterQuery.PORT));
 			}
 			catch (final Exception e)
 			{
@@ -439,9 +445,9 @@ public class Transfer extends At
 				final BufferedReader reader=new BufferedReader(new InputStreamReader(sock.getInputStream()));
 				mob.tell(getComResponse(writer,reader));
 				writer.write("LOGIN "+user+" "+pass+"\n\r");
-				mob.tell(getComResponse(writer,reader));
+				mob.tell("LOGIN "+user+" ....: "+getComResponse(writer,reader));
 				writer.write("TARGET "+foreignThing+"\n\r");
-				mob.tell(getComResponse(writer,reader));
+				mob.tell("TARGET "+foreignThing+": "+getComResponse(writer,reader));
 				for(int i=0;i<xferObjV.size();i++)
 				{
 					if(xferObjV.get(i) instanceof Item)
@@ -511,33 +517,62 @@ public class Transfer extends At
 		{
 			String rest = cmd.toString().substring(6).trim();
 			final List<String> rV=CMParms.parseSpaces(rest,true);
-			if(rV.size()>1)
+			if((rV.size()>1)&&(CMLib.english().parseSpaceDistance(rV.get(rV.size()-1))!=null))
 			{
 				final String last=rV.remove(rV.size()-1);
-				final Long distl = CMLib.english().parseSpaceDistance(last);
+				final BigDecimal distl = CMLib.english().parseSpaceDistance(last);
 				if(distl != null)
 				{
 					distanceDm = distl.longValue();
 					rest = CMParms.combine(rV);
 				}
 			}
-			if((rest.length()>0)&&(Character.isDigit(rest.charAt(0))))
+			final int restx=rest.indexOf("->");
+			if(rest.length()>0)
 			{
-				final List<String> bits=CMParms.parseAny(rest,',',true);
-				if(bits.size()==3)
-					targetSpace=new long[] { CMath.s_long(bits.get(0)), CMath.s_long(bits.get(1)), CMath.s_long(bits.get(2))};
-			}
-			else
-			{
-				SpaceObject o = CMLib.space().findSpaceObject(rest, true);
-				if(o == null)
-					o = CMLib.space().findSpaceObject(rest, false);
-				if(o != null)
-					targetSpace=Arrays.copyOf(o.coordinates(),o.coordinates().length);
+				if(restx>0)
+				{
+					final String o1s = rest.substring(0,restx);
+					final String o2s = rest.substring(restx+2);
+					SpaceObject o1 = CMLib.space().findSpaceObject(o1s, true);
+					if(o1 == null)
+						o1 = CMLib.space().findSpaceObject(o1s, false);
+					SpaceObject o2 = CMLib.space().findSpaceObject(o2s, true);
+					if(o2 == null)
+						o2 = CMLib.space().findSpaceObject(o2s, false);
+					if((o1 != null)&&(o2 != null))
+					{
+						final Dir3D dir = CMLib.space().getDirection(o1.coordinates(), o2.coordinates());
+						final Dir3D opDir = CMLib.space().getOppositeDir(dir);
+						final Coord3D o1coords = o1.coordinates().copyOf();
+						targetSpace = CMLib.space().moveSpaceObject(o1coords, opDir, o1.radius()+distanceDm).copyOf();
+					}
+				}
+				else
+				if(Character.isDigit(rest.charAt(0)))
+				{
+					final List<String> bits=CMParms.parseAny(rest,',',true);
+					if(bits.size()==3)
+						targetSpace=new Coord3D(new long[] { CMath.s_long(bits.get(0)), CMath.s_long(bits.get(1)), CMath.s_long(bits.get(2))});
+				}
+				else
+				{
+					SpaceObject o = CMLib.space().findSpaceObject(rest, true);
+					if(o == null)
+						o = CMLib.space().findSpaceObject(rest, false);
+					if(o != null)
+						targetSpace=o.coordinates().copyOf();
+				}
 			}
 			if(targetSpace != null)
 				targetSpace=fixSpaceCoords(xferObjV, distanceDm, targetSpace);
 		}
+		else
+		if(CMLib.sessions().findCharacterOnline(cmd.toString(), true) != null)
+			targetRoom=CMLib.sessions().findCharacterOnline(cmd.toString(), true).location();
+		else
+		if(CMLib.map().getArea(cmd.toString())!=null)
+			targetRoom=CMLib.map().getArea(cmd.toString()).getRandomProperRoom();
 		else
 		if(CMLib.map().getRoom(cmd.toString())!=null)
 			targetRoom=CMLib.map().getRoom(cmd.toString());

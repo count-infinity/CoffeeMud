@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -96,6 +96,15 @@ public class Prop_ModFaction extends Property
 		return Integer.toString(CMath.s_int(val));
 	}
 
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((+/-)[FACTION_ID(prompt=Faction/colh=Faction)..:]/[CHECK(name=REACTION/prompt=Reaction Faction/colh=Reaction)]:)"
+				+"((=/+/-/*/\\/)[MATH_EXPRESSION(prompt=Expression or Number/colh=Expr)..;])"
+				+"(;[ZAPPERMASK(prompt=Mask/colh=Mask).. ])"
+				+"";
+	}
 	@Override
 	public void setMiscText(final String newText)
 	{

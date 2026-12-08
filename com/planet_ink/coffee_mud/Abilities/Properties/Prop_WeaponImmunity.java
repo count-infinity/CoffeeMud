@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,20 @@ public class Prop_WeaponImmunity extends Property implements TriggeredAffect
 	private static final Set<String> validFlags = new HashSet<String>();
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"(\")(+/-)("
+			+"([WEAPON_TYPE(prompt=weapon type/colh=WeaponType)])/"
+			+"([WEAPON_CLASS(prompt=weapon class/colh=WeaponClass)])/"
+			+"([CHAR_STAT_CODE(prompt=Char Stat/colh=ChStat)])/"
+			+"([RESOURCE_OR_MATERIAL(prompt=Resource or Mat/colh=RscMat)])/"
+			+"(LEVEL[NUMBER(prompt=Number/colh=Num)])/"
+			+"([CHOICES(choices=ALL,MAGIC,NONMAGIC,MAGICSKILLS,MAGICSPELLS/prompt=Misc Flag/colh=Flag)])"
+			+")(\"))...)";
+	}
+
+	@Override
 	public void setMiscText(final String newValue)
 	{
 		super.setMiscText(newValue);
@@ -116,7 +130,7 @@ public class Prop_WeaponImmunity extends Property implements TriggeredAffect
 			if((s!=null)&&(s.startsWith("LEVEL")))
 			{
 				c=((Character)c).charValue()+" "+s.substring(5).trim();
-				s=s.substring(5).trim();
+				s="LEVEL";
 			}
 			if(!validFlags.contains(s))
 			{
@@ -158,23 +172,36 @@ public class Prop_WeaponImmunity extends Property implements TriggeredAffect
 
 		if((affected!=null)
 		&&(msg.targetMinor()==CMMsg.TYP_DAMAGE)
-		&&(msg.value()>0))
+		&&(msg.value()>0)
+		&&(msg.tool()!=null))
 		{
-			MOB M=null;
+			//MOB M=null;
 			if(affected instanceof MOB)
-				M=(MOB)affected;
+			{
+				if(!msg.amITarget(affected))
+					return true;
+			}
 			else
-			if((affected instanceof Item)
-			&&(((Item)affected).amBeingWornProperly())
-			&&(((Item)affected).owner()!=null)
-			&&(((Item)affected).owner() instanceof MOB))
-				M=(MOB)((Item)affected).owner();
-			if(M==null)
-				return true;
-			if(!msg.amITarget(M))
-				return true;
-			if(msg.tool()==null)
-				return true;
+			if(affected instanceof Item)
+			{
+				if(affected instanceof Rideable)
+				{
+					if((!(msg.target() instanceof Rider))
+					||(!((Rideable)affected).amRiding((Rider)msg.target())))
+						return true;
+				}
+				else
+				if((((Item)affected).amBeingWornProperly())
+				&&(((Item)affected).owner()!=null)
+				&&(((Item)affected).owner() instanceof MOB))
+				{
+					if(!msg.amITarget(((Item)affected).owner()))
+						return true;
+				}
+				else	// this item is not worn or owned, so it doesn't count.
+					return true;
+			}
+			// else a room or area or exit or something, in which case ALL might be immune
 
 			boolean immune=flags.containsKey("ALL")&&(((Character)flags.get("ALL")).charValue()=='+');
 			Character foundPlusMinus=null;

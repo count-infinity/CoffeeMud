@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,6 +59,14 @@ public class Retire extends StdCommand
 		final PlayerStats pstats=mob.playerStats();
 		if(pstats==null)
 			return false;
+
+		if((commands==null)
+		||(commands.size()==0)
+		||(!commands.get(0).equalsIgnoreCase(access[0])))
+		{
+			mob.tell(L("You must type the full command '@x1' to retire your character.",access[0]));
+			return false;
+		}
 
 		mob.tell(L("^HThis will delete your player from the system FOREVER!"));
 		session.prompt(new InputCallback(InputCallback.Type.PROMPT,"",120000)

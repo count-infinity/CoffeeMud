@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -142,6 +142,12 @@ public class Dueler extends StdAbility
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(UNFAIR=[CONFIRM(prompt=Unfair/colh=Unfair)])";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText(newMiscText);
@@ -197,7 +203,7 @@ public class Dueler extends StdAbility
 			||(!(CMLib.flags().isInTheGame(mob, false)))
 			||(!(CMLib.flags().isInTheGame((MOB)tDuel.affecting(), false)))
 			||(mob.getVictim()==null)
-			||((mob.getVictim()!=tDuel.affecting())&&(mob.getVictim().amUltimatelyFollowing()!=tDuel.affecting()))
+			||((mob.getVictim()!=tDuel.affecting())&&(mob.getVictim().getGroupLeader()!=tDuel.affecting()))
 			)
 				unInvoke();
 			else

@@ -4,6 +4,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.TickableGroup.LocalType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMLib.Library;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -29,7 +30,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_web.interfaces.HTTPRequest;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -89,7 +90,13 @@ public class ServiceEngine implements ThreadEngine
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
+	}
+
+	@Override
+	public String L(final Class<?> clazz, final String str, final String... xs)
+	{
+		return CMLib.lang().fullSessionTranslation(clazz, str, xs);
 	}
 
 	@Override
@@ -137,7 +144,7 @@ public class ServiceEngine implements ThreadEngine
 		final CMThreadPoolExecutor pool = threadPools[threadGroupNum];
 		if(pool != null)
 			return pool;
-		final int minThreads = CMProps.getIntVar(CMProps.Int.MINWORKERTHREADS);
+		final int minThreads = Math.max(1,CMProps.getIntVar(CMProps.Int.MINWORKERTHREADS));
 		int maxThreads = CMProps.getIntVar(CMProps.Int.MAXWORKERTHREADS);
 		if(maxThreads<=0)
 			maxThreads=Integer.MAX_VALUE;
@@ -174,24 +181,18 @@ public class ServiceEngine implements ThreadEngine
 				continue;
 			if(possR!=null)
 			{
-				synchronized(executor.active)
-				{
-					if(executor.active.get(possR)==thread)
-						return possR;
-				}
+				if(executor.active.get(possR)==thread)
+					return possR;
 			}
 			if((executor.getThreadFactory() instanceof CMThreadFactory)
 			&&(!((CMThreadFactory)executor.getThreadFactory()).getThreads().contains(thread)))
 				continue;
-			synchronized(executor.active)
+			if(!executor.active.containsValue(thread))
+				continue;
+			for(final Map.Entry<Runnable, Thread> e : executor.active.entrySet())
 			{
-				if(!executor.active.containsValue(thread))
-					continue;
-				for(final Map.Entry<Runnable, Thread> e : executor.active.entrySet())
-				{
-					if(e.getValue()==thread)
-						return e.getKey();
-				}
+				if(e.getValue()==thread)
+					return e.getKey();
 			}
 		}
 		return null;
@@ -520,6 +521,16 @@ public class ServiceEngine implements ThreadEngine
 				return true;
 		}
 		return false;
+	}
+
+	@Override
+	public void resetReportTotals()
+	{
+		for(final Iterator<TickableGroup> e=tickGroups();e.hasNext();)
+		{
+			final TickableGroup almostTock=e.next();
+			almostTock.resetTotals();
+		}
 	}
 
 	@Override
@@ -1275,7 +1286,7 @@ public class ServiceEngine implements ThreadEngine
 				}
 			}
 		}
-		Log.sysOut("ServiceEngine","Shutdown complete.");
+		Log.sysOut("ServiceEngine","Threads Service shutdown complete.");
 		return true;
 	}
 
@@ -1309,8 +1320,8 @@ public class ServiceEngine implements ThreadEngine
 						if((mob.isMonster())
 						&&(!room.isInhabitant(mob))
 						&&((mob.amFollowing()==null)
-							||(!mob.amUltimatelyFollowing().isPlayer())
-							||(!CMLib.flags().isInTheGame(mob.amUltimatelyFollowing(), true))))
+							||(!mob.getGroupLeader().isPlayer())
+							||(!CMLib.flags().isInTheGame(mob.getGroupLeader(), true))))
 						{
 							mob.destroy();
 							almostTock.delTicker(C);
@@ -1484,6 +1495,29 @@ public class ServiceEngine implements ThreadEngine
 		Log.debugOut(ID,dump.toString());
 	}
 
+	@Override
+	public String getFileStackTrace()
+	{
+		final StackTraceElement[] stackTrace = new Throwable().getStackTrace();
+		final StringBuilder sb = new StringBuilder("");
+		final Set<String> done=new TreeSet<String>();
+		final int depth = stackTrace.length;
+		for (int i = 1; i < depth; i++)
+		{
+			String filename = stackTrace[i].getFileName();
+			if(filename.endsWith(".java"))
+				filename = filename.substring(0, filename.length()-5);
+			if(!done.contains(filename))
+			{
+				done.add(filename);
+				sb.append(filename);
+				if (i < depth - 1)
+					sb.append(" <- ");
+			}
+		}
+		return sb.toString();
+	}
+
 	protected static void debugDumpThreadGroup(final ThreadGroup tGroup, final StringBuilder lines)
 	{
 		final int ac = tGroup.activeCount();
@@ -1559,7 +1593,7 @@ public class ServiceEngine implements ThreadEngine
 							final String codeWord=getTickStatusSummary(ticker);
 							String log=null;
 							if(ticker instanceof Environmental)
-								logError=new StringBuffer("LOCKED GROUP "+almostTock.getName()+": "+almostTock.getStatus()+": "+ticker.name()+" ("+((Environmental)ticker).ID()+") @"+CMLib.time().date2String(tickClient.getLastStartTime())+", status("+code+" ("+codeWord+"), tickID "+tickClient.getTickID());
+								logError=new StringBuffer("LOCKED GROUP "+almostTock.getName()+": "+almostTock.getStatus()+": "+ticker.name()+" ("+ticker.ID()+") @"+CMLib.time().date2String(tickClient.getLastStartTime())+", status("+code+" ("+codeWord+"), tickID "+tickClient.getTickID());
 							else
 								logError=new StringBuffer("LOCKED GROUP "+almostTock.getName()+": "+almostTock.getStatus()+": "+ticker.name()+", status ("+code+"/"+codeWord+") @"+CMLib.time().date2String(tickClient.getLastStartTime())+", tickID "+tickClient.getTickID());
 
@@ -1570,7 +1604,7 @@ public class ServiceEngine implements ThreadEngine
 								log=logError.toString()+" in "+((Room)((Item)ticker).owner()).roomID();
 							else
 							if((ticker instanceof Item)&&(((Item)ticker).owner()!=null)&&(((Item)ticker).owner() instanceof MOB))
-								log=logError.toString()+" owned by "+((MOB)((Item)ticker).owner()).name();
+								log=logError.toString()+" owned by "+((Item)ticker).owner().name();
 							else
 							if(ticker instanceof Room)
 								log=logError.toString()+" is "+((Room)ticker).roomID();
@@ -1646,15 +1680,14 @@ public class ServiceEngine implements ThreadEngine
 	@Override
 	public void run()
 	{
-		while(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		while(!CMProps.isState(CMProps.HostState.RUNNING))
 			CMLib.s_sleep(1000);
 		final CMProps props = CMProps.instance();
-		final CMProps.Bool MUDSHUTTINGDOWN=CMProps.Bool.MUDSHUTTINGDOWN;
-		while(!props.getBool(MUDSHUTTINGDOWN))
+		while(!props._isState(HostState.SHUTTINGDOWN))
 		{
 			try
 			{
-				while(isAllSuspended() && (!props.getBool(MUDSHUTTINGDOWN)))
+				while(isAllSuspended() && (!props._isState(HostState.SHUTTINGDOWN)))
 				{
 					if((unsuspendedRunnables!=null)&&(unsuspendedRunnables.length>0))
 					{

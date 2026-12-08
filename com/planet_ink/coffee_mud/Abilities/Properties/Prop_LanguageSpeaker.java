@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2010-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,6 +80,16 @@ public class Prop_LanguageSpeaker extends Property
 		super.setMiscText(txt);
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "((PLAYERS=[CONFIRM(prompt=Do Players/colh=Players)])/"
+				+ "(NOMOBS=[CONFIRM(prompt=No Mobs/colh=NoMobs)])/"
+				+ "(HOMEONLY=[CONFIRM(prompt=Home Only/colh=Home)])/"
+				+ "(LANGUAGE=(\")[ABILITY_ID(prompt=Language/colh=Lang)...](\")))..."
+				+ "(;[ZAPPERMASK(prompt=Zapper mask/colh=Mask)...])";
+	}
+	
 	@Override
 	public void setAffectedOne(final Physical P)
 	{

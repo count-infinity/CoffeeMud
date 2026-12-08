@@ -4,6 +4,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
 import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Move;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.exceptions.CMException;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -25,7 +26,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,8 +55,11 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 	protected Area 		area			= null;
 	protected String	homePortID		= "";
 
-	protected String	noun_word		= "base";
-	protected String	head_offTheDeck = "^HOutside, you see: ^N";
+	protected static String	DEFAULT_NOUN_STRING = CMLib.lang().L("base");
+	protected static String	DEFAULT_HEAD_OFFTHEDECK_STRING = CMLib.lang().L("^HOutside, you see: ^N");
+
+	protected String	noun_word		= DEFAULT_NOUN_STRING;
+	protected String	head_offTheDeck = DEFAULT_HEAD_OFFTHEDECK_STRING;
 
 	public StdBoardable()
 	{
@@ -225,10 +229,10 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 	@Override
 	public Room getIsDocked()
 	{
-		if (area instanceof Boardable)
-			return ((Boardable)area).getIsDocked();
 		if(owner() instanceof Room)
 			return ((Room)owner());
+		if (area instanceof Boardable)
+			return ((Boardable)area).getIsDocked();
 		return null;
 	}
 
@@ -369,6 +373,12 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 		setReadableText(CMParms.toSemicolonListString(nV));
 	}
 
+	@Override
+	public void finalize() throws Throwable
+	{
+		super.finalize();
+	}
+	
 	@Override
 	public void destroy()
 	{
@@ -875,6 +885,7 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 		{
 		case CMMsg.TYP_HUH:
 		case CMMsg.TYP_COMMANDFAIL:
+		case CMMsg.TYP_SKILLFAIL:
 		case CMMsg.TYP_COMMAND:
 			break;
 		default:
@@ -973,6 +984,7 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 		{
 		case CMMsg.TYP_HUH:
 		case CMMsg.TYP_COMMANDFAIL:
+		case CMMsg.TYP_SKILLFAIL:
 		case CMMsg.TYP_COMMAND:
 			break;
 		default:
@@ -983,7 +995,7 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 				else
 				{
 					final CMMsg msg2=(CMMsg)msg.copyOf();
-					msg2.setOthersMessage(L(head_offTheDeck)+msg.othersMessage());
+					msg2.setOthersMessage(head_offTheDeck+msg.othersMessage());
 					cleanMsgForRepeat(msg2);
 					sendAreaMessage(msg2, true);
 				}
@@ -1044,7 +1056,7 @@ public class StdBoardable extends StdPortal implements PrivateProperty, Boardabl
 				@Override
 				public void showPrompt()
 				{
-					session.println(L("\n\rEnter a new name for your "+noun_word+": "));
+					session.println(L("\n\rEnter a new name for your @x1: ",noun_word));
 				}
 
 				@Override

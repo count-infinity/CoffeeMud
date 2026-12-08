@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,7 +54,7 @@ public class CommandJournalNext extends StdWebMacro
 				httpReq.removeUrlParameter("COMMANDJOURNAL");
 			return "";
 		}
-		final MOB mob = Authenticate.getAuthenticatedMob(httpReq);
+		final MOB mob = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		String lastID="";
 		boolean allJournals=false;
 		if((Thread.currentThread() instanceof CWThread)

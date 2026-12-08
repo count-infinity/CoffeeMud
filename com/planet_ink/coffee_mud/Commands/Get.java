@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -173,7 +173,7 @@ public class Get extends StdCommand
 					final int weight=((RawMaterial)getThis).phyStats().weight();
 					if((weight>1)
 					&&(weight>=maxToGet)
-					&&(CMStrings.containsWordIgnoreCase(((RawMaterial)getThis).name(), "bundle")))
+					&&(CMStrings.containsWordIgnoreCase(getThis.name(), "bundle")))
 					{
 						if(weight>maxToGet)
 							getThis=CMLib.materials().splitBundle((RawMaterial)getThis, maxToGet,container);
@@ -197,10 +197,8 @@ public class Get extends StdCommand
 				if(!getThis.amDestroyed())
 				{
 					get(mob,container,getThis,quiet,"get",optimize);
-					if(getThis instanceof Coins)
-						((Coins)getThis).putCoinsBack();
-					if(getThis instanceof RawMaterial)
-						((RawMaterial)getThis).rebundle();
+					if(getThis instanceof AutoBundler)
+						((AutoBundler)getThis).autoBundle();
 					doneSomething=true;
 				}
 			}
@@ -277,10 +275,8 @@ public class Get extends StdCommand
 					quiet=((Boolean)args[i]).booleanValue();
 			}
 			final boolean success=get(mob,container,item,quiet);
-			if(item instanceof Coins)
-				((Coins)item).putCoinsBack();
-			if(item instanceof RawMaterial)
-				((RawMaterial)item).rebundle();
+			if(item instanceof AutoBundler)
+				((AutoBundler)item).autoBundle();
 			return Boolean.valueOf(success);
 		}
 		return Boolean.FALSE;

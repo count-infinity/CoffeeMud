@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,17 @@ public class Chant_Nectar extends Chant
 
 	public Vector<MOB>	drank	= null;
 	protected int		lastNum	= -1;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Chant_Nectar)
+		{
+			Chant_Nectar A=(Chant_Nectar)parentA;
+			drank = (A.drank == null) ? null : new XVector<MOB>(A.drank);
+		}
+	}
 
 	@Override
 	public void unInvoke()

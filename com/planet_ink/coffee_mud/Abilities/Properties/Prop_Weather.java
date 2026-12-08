@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,6 +54,17 @@ public class Prop_Weather extends Property
 
 	int code=-1;
 	int climask=-1;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"([WEATHER_DESC(prompt=Weather/colh=Weather)])/"
+				+"(CLIMATE_[CLIMATE_MASK(prompt=Climate/colh=Clim)])/"
+				+"(CLIMASK_[CLIMATE_MASK(prompt=Climate/colh=Clim)])"
+				+")...)";
+
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)

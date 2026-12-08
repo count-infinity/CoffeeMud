@@ -24,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,6 +47,11 @@ import java.util.*;
  */
 public interface PlayerStats extends CMCommon, Modifiable, AccountStats, Contingent
 {
+	/**
+	 * Default word wrap position.
+	 */
+	public final static int	DEFAULT_WORDWRAP		= 78;
+
 	/**
 	 * The time, in milis since 1970, that the player was last saved.
 	 *
@@ -165,20 +170,32 @@ public interface PlayerStats extends CMCommon, Modifiable, AccountStats, Conting
 	/**
 	 * Gets the saved pose string for players.
 	 *
-	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#setSavedPose(String)
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#setSavedPose(String, boolean)
 	 *
 	 * @return a saved pose string
 	 */
 	public String getSavedPose();
 
 	/**
+	 * Gets the saved pose string for players.
+	 *
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#setSavedPose(String, boolean)
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#isPoseConstant()
+	 *
+	 * @return a saved pose string
+	 */
+	public boolean isPoseConstant();
+
+	/**
 	 * Sets the saved pose string for players.
 	 *
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#getSavedPose()
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#isPoseConstant()
 	 *
 	 * @param msg a saved pose string
+	 * @param constant true to set as constant
 	 */
-	public void setSavedPose(String msg);
+	public void setSavedPose(String msg, boolean constant);
 
 	/**
 	 * Returns the word wrap column number for this player, or 0.
@@ -821,6 +838,22 @@ public interface PlayerStats extends CMCommon, Modifiable, AccountStats, Conting
 	public void setAccount(PlayerAccount account);
 
 	/**
+	 * Returns the transfer data for this player, or null if this
+	 * player is not currently transferred to or from another mud. 
+	 *
+	 * @return the transfer data, or null if native
+	 */
+	public IMudTransferData getIMudTransferData();
+
+	/**
+	 * Sets the transfer data for this player. Pass null to clear
+	 * (mark as native). See {@link #getIMudTransferData()}.
+	 *
+	 * @param data the transfer data (host, port, timestamp), or null
+	 */
+	public void setIMudTransferData(IMudTransferData data);
+
+	/**
 	 * Gets external items belonging to this player, which should be destroyed with the
 	 * player, but can still be transient.  These are items like player corpses, buried
 	 * items, perhaps artifacts, or ships, vehicles, children, etc.
@@ -1084,6 +1117,28 @@ public interface PlayerStats extends CMCommon, Modifiable, AccountStats, Conting
 	public void setLastXPAwardMillis(long time);
 
 	/**
+	 * Returns whether this given ID (like a command or whatever)
+	 * is marked for auto-approval, and thus can bypass any approval
+	 * prompts.  Returns TRUE to auto-approve, FALSE to auto-disapprove,
+	 * or NULL.
+	 *
+	 * @param ID the command or whatever
+	 * @return True, False, or null
+	 */
+	public Boolean getAutoApproved(final String ID);
+
+	/**
+	 * Sets whether this given ID (like a command or whatever)
+	 * is marked for auto-approval, and thus can bypass any approval
+	 * prompts.  Send TRUE to auto-approve, FALSE to auto-disapprove,
+	 * or NULL.
+	 *
+	 * @param ID the command or whatever
+	 * @param yOrN True, False, or null
+	 */
+	public void setAutoApproved(final String ID, Boolean yOrN);
+
+	/**
 	 * Checks whether the given string flag is set for this player.
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.PlayerStats#setFlag(PlayerFlag, boolean)
 	 * @param flag the flag name
@@ -1121,6 +1176,44 @@ public interface PlayerStats extends CMCommon, Modifiable, AccountStats, Conting
 		}
 	}
 
+	/**
+	 * Reflects the return address of this player, if they are not local
+	 */
+	public static class IMudTransferData
+	{
+		/**
+		 * The foreign mud host for this player.
+		 */
+		public String host;
+		/**
+		 * The foreign mud port for this player.
+		 */
+		public int port;
+		/**
+		 * The timestamp of the original transfer.
+		 */
+		public long timestamp;
+		/**
+		 * The flag as to whether this player is local.
+		 */
+		public boolean isLocal;
+		
+		/**
+		 * Simple constructor 
+		 * @param host foreign mud host for this player.
+		 * @param port foreign mud port for this player.
+		 * @param timestamp timestamp of the original transfer.
+		 * @param isLocal true if this player is transferred OUT, false if IN.
+		 */
+		public IMudTransferData(String host, int port, long timestamp, boolean isLocal)
+		{
+			this.host = host;
+			this.port = port;
+			this.timestamp=timestamp;
+			this.isLocal=isLocal;
+		}
+	}
+	
 	/**
 	 * Various combat stats
 	 *

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -57,7 +57,7 @@ public class Chant_FindPlant extends Chant
 	@Override
 	public String displayText()
 	{
-		return L("(Finding "+lookingFor+")");
+		return displayText;
 	}
 
 	@Override
@@ -72,7 +72,11 @@ public class Chant_FindPlant extends Chant
 		return Ability.FLAG_TRACKING | Ability.FLAG_DIVINING;
 	}
 
-	protected String lookingFor="plants";
+	private static String DEFAULT_LOOKING_FOR=CMLib.lang().L("plants");
+	private static String DEFAULT_DISPLAYTEXT=CMLib.lang().L("(Looking for plants)");
+
+	protected String lookingFor=DEFAULT_LOOKING_FOR;
+	protected String displayText=DEFAULT_DISPLAYTEXT;
 	protected List<Room> theTrail=null;
 	protected int nextDirection=-2;
 	public int whatImLookingFor=-1;
@@ -123,6 +127,18 @@ public class Chant_FindPlant extends Chant
 			}
 		}
 		return allResources;
+	}
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Chant_FindPlant)
+		{
+			Chant_FindPlant A=(Chant_FindPlant)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+			allResources = (A.allResources == null) ? null : new XVector<Integer>(A.allResources);
+		}
 	}
 
 	@Override
@@ -189,7 +205,7 @@ public class Chant_FindPlant extends Chant
 			return "";
 		final Room room=R;
 		if(room.myResource()==whatImLookingFor)
-			return "There seems to be "+lookingFor+" around here.\n\r";
+			return L("There seems to be @x1 around here.\n\r",lookingFor);
 		return "";
 	}
 
@@ -203,6 +219,7 @@ public class Chant_FindPlant extends Chant
 			if(d.equalsIgnoreCase(s))
 			{
 				lookingFor=d.toLowerCase();
+				this.displayText = L("(Finding @x1)",lookingFor);
 				whatImLookingFor=c;
 				break;
 			}
@@ -259,6 +276,12 @@ public class Chant_FindPlant extends Chant
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Plant/colh=Plant).. ])";
+	}
+	
+	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
 		MOB target=mob;
@@ -267,7 +290,7 @@ public class Chant_FindPlant extends Chant
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to @x1",name()));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to @x1",name()), commands);
 			return false;
 		}
 		final List<Ability> V=CMLib.flags().flaggedAffects(mob,Ability.FLAG_TRACKING);
@@ -311,7 +334,8 @@ public class Chant_FindPlant extends Chant
 
 		if((success)&&(theTrail!=null))
 		{
-			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),auto?L("<T-NAME> begin(s) to @x1s!",name().toLowerCase()):L("^S<S-NAME> chant(s) for @x1.^?",lookingFor));
+			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),
+					auto?L("<T-NAME> begin(s) to @x1s!",name().toLowerCase()):L("^S<S-NAME> chant(s) for @x1.^?",lookingFor));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);

@@ -12,6 +12,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.AbilityComponent.CompConnector;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary;
@@ -26,7 +27,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -70,7 +71,6 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 
 	protected Item			buildingI		= null;
 	protected RecipesBook	recipeHolder	= null;
-	protected boolean		fireRequired	= true;
 
 	protected LinkedList<String> last25items = new LinkedList<String>();
 
@@ -184,6 +184,11 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 		return 1.0;
 	}
 
+	protected boolean isFireRequired()
+	{
+		return true;
+	}
+
 	public int getStandardWeight(final int baseWoodRequired, final int otherResourceCd, final boolean bundling)
 	{
 		int newWeight=(int)Math.round( baseWoodRequired * this.getItemWeightMultiplier( bundling ));
@@ -206,8 +211,12 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				recipePath = filename;
 			else
 				recipePath = Resources.buildResourcePath("skills")+filename;
-			final StringBuffer str=new CMFile(recipePath,null,CMFile.FLAG_LOGERRORS).text();
-			V=loadList(str);
+			V = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(recipePath,null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				V.addAll(loadList(str));
+			}
 			Collections.sort(V,new Comparator<List<String>>()
 			{
 				@Override
@@ -267,7 +276,7 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 		return CMLib.utensils().addExtRecipes(mob, ID(), recipes);
 	}
 
-	protected String replacePercent(final String thisStr, final String withThis)
+	public String replacePercent(final String thisStr, final String withThis)
 	{
 		if(withThis.length()==0)
 		{
@@ -386,12 +395,13 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 			msg.setValue(0);
 		else
 		{
-			final CraftingSkill mySkill = (CraftingSkill)mob.fetchAbility(ID());
+			final Ability mySkill = mob.fetchAbility(ID());
 			if(mySkill == null)
 				msg.setValue(0);
 			else
+			if(mySkill instanceof CraftingSkill)
 			{
-				final LinkedList<String> localLast25Items = mySkill.last25items;
+				final LinkedList<String> localLast25Items = ((CraftingSkill)mySkill).last25items;
 				final String buildingIName = cleanBuildingNameForXP(mob,buildingI.Name().toUpperCase());
 				int lastBaseDuration = this.lastBaseDuration;
 				if(lastBaseDuration > 75)
@@ -437,6 +447,18 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 					{
 						commonTelL(mob,"You have won the common-skill-failure LOTTERY! Congratulations!");
 						CMLib.leveler().postExperience(mob, "ABILITY:"+ID(), null,null,50, false);
+					}
+					else
+					if(!CMLib.flags().canBeSeenBy(buildingI, mob))
+					{
+						if(CMLib.flags().canSee(mob))
+						{
+							if(CMLib.flags().isInvisible(buildingI))
+								commonTelL(mob,"@x1 fades from view!",buildingI.name());
+							else
+								commonTelL(mob,"@x1 visually blends into the background!",buildingI.name());
+						}
+						return true;
 					}
 					else
 						return true;
@@ -1373,6 +1395,16 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 		}
 	}
 
+	protected List<List<String>> selectMatches(final List<List<String>> matches, int selNum)
+	{
+		if(selNum <= 0)
+			return matches;
+		final List<List<String>> newMatches=new Vector<List<String>>();
+		if(selNum<=matches.size())
+			newMatches.add(matches.get(selNum-1));
+		return newMatches;
+	}
+	
 	// don't make protected?! Painting...
 	public List<List<String>> matchingRecipes(final List<List<String>> recipes, String recipeName, final boolean beLoose)
 	{
@@ -1467,34 +1499,55 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				}
 			}
 		}
-		if(supportsWeapons()
-		&& (matches.size()==0)
-		&&(recipeName.length()>2)
-		&&(recipeName.toUpperCase().endsWith("S")))
+		if((matches.size()==0)
+		&&(!beLoose))
 		{
-			recipeName=recipeName.substring(0,recipeName.length()-1);
-			int x=CMParms.indexOf(Weapon.CLASS_DESCS,recipeName.toUpperCase().trim());
-			if(x>=0)
+			// names are higher priority on non-loose matchings
+			for(int r=0;r<recipes.size();r++)
 			{
-				final String weaponClass = Weapon.CLASS_DESCS[x];
-				for(int r=0;r<recipes.size();r++)
+				final List<String> V=recipes.get(r);
+				if(V.size()>0)
 				{
-					final List<String> V=recipes.get(r);
-					if((V.contains(weaponClass))
-					&&(!matches.contains(V)))
+					final String item=V.get(RCP_FINALNAME);
+					if(replacePercent(item,"").equalsIgnoreCase(recipeName))
 						matches.add(V);
 				}
 			}
-			x=CMParms.indexOf(Weapon.TYPE_DESCS,recipeName.toUpperCase().trim());
-			if(x>=0)
+		}
+		if(supportsWeapons()
+		&& (matches.size()==0)
+		&&(recipeName.length()>2))
+		{
+			final String[] checks;
+			if(recipeName.toUpperCase().endsWith("S"))
+				checks = new String[] {recipeName.toUpperCase(), recipeName.substring(0,recipeName.length()-1).toUpperCase()};
+			else
+				checks = new String[] {recipeName.toUpperCase()};
+			for(final String chk : checks)
 			{
-				final String weaponType = Weapon.TYPE_DESCS[x];
-				for(int r=0;r<recipes.size();r++)
+				int x=CMParms.indexOf(Weapon.CLASS_DESCS,chk.trim());
+				if(x>=0)
 				{
-					final List<String> V=recipes.get(r);
-					if((V.contains(weaponType))
-					&&(!matches.contains(V)))
-						matches.add(V);
+					final String weaponClass = Weapon.CLASS_DESCS[x];
+					for(int r=RCP_LEVEL+1;r<recipes.size();r++)
+					{
+						final List<String> V=recipes.get(r);
+						if((V.contains(weaponClass))
+						&&(!matches.contains(V)))
+							matches.add(V);
+					}
+				}
+				x=CMParms.indexOf(Weapon.TYPE_DESCS,chk.trim());
+				if(x>=0)
+				{
+					final String weaponType = Weapon.TYPE_DESCS[x];
+					for(int r=RCP_LEVEL+1;r<recipes.size();r++)
+					{
+						final List<String> V=recipes.get(r);
+						if((V.contains(weaponType))
+						&&(!matches.contains(V)))
+							matches.add(V);
+					}
 				}
 			}
 		}
@@ -1514,12 +1567,13 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				for(int r=0;r<recipes.size();r++)
 				{
 					final List<String> V=recipes.get(r);
-					for(int i=0;i<V.size();i++)
+					for(int i=RCP_LEVEL+1;i<V.size();i++)
 					{
 						final String str = V.get(i).toUpperCase();
 						if(str.equals(wearLoc)
 						||str.endsWith(":"+wearLoc)
-						||str.indexOf("||"+wearLoc)>0)
+						||(str.indexOf("+"+wearLoc)>0)
+						||(str.indexOf("||"+wearLoc)>0))
 						{
 							if(!matches.contains(V))
 								matches.add(V);
@@ -1529,20 +1583,6 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				}
 			}
 		}
-		if(matches.size()==0)
-		{
-			for(int r=0;r<recipes.size();r++)
-			{
-				final List<String> V=recipes.get(r);
-				if(V.size()>0)
-				{
-					final String item=V.get(RCP_FINALNAME);
-					if(replacePercent(item,"").equalsIgnoreCase(recipeName))
-						matches.add(V);
-				}
-			}
-		}
-
 		if(supportsArmors() && (matches.size()==0))
 		{
 			long code=Wearable.CODES.FIND_ignoreCase(recipeName.toUpperCase().trim());
@@ -1554,7 +1594,7 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				for(int r=0;r<recipes.size();r++)
 				{
 					final List<String> V=recipes.get(r);
-					for(int v=0;v<V.size();v++)
+					for(int v=RCP_LEVEL+1;v<V.size();v++)
 					{
 						final String fieldUp=V.get(v).toUpperCase();
 						final int x=fieldUp.indexOf(wearLoc);
@@ -1571,7 +1611,21 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 		}
 
 		if(!beLoose)
-			return matches;
+			return selectMatches(matches,selNum);
+
+		if(matches.size()==0)
+		{
+			for(int r=0;r<recipes.size();r++)
+			{
+				final List<String> V=recipes.get(r);
+				if(V.size()>0)
+				{
+					final String item=V.get(RCP_FINALNAME);
+					if(replacePercent(item,"").equalsIgnoreCase(recipeName))
+						matches.add(V);
+				}
+			}
+		}
 
 		if(matches.size()==0)
 		{
@@ -1698,48 +1752,69 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				}
 			}
 		}
-
-		if(selNum>0)
-		{
-			final List<List<String>> newMatches=new Vector<List<String>>();
-			if(selNum<=matches.size())
-				newMatches.add(matches.get(selNum-1));
-			return newMatches;
-		}
-		return matches;
+		return selectMatches(matches,selNum);
 	}
 
 	protected int[] checkMaterialFrom(final MOB mob, final List<String> commands, final int[] pm)
 	{
 		if(commands.size()<3)
 			return pm;
+		int foundFrom=-1;
 		for(int i=1;i<commands.size()-1;i++)
 		{
 			if(commands.get(i).equalsIgnoreCase("from"))
 			{
-				final String possRsc=CMParms.combine(commands,i+1);
-				final int rscCode=RawMaterial.CODES.FIND_StartsWith(possRsc);
-				if(rscCode > 0)
-				{
-					boolean found=false;
-					for(final int p : pm)
-					{
-						if((rscCode&RawMaterial.MATERIAL_MASK)==p)
-							found=true;
-					}
-					if(!found)
-					{
-						if(mob!=null)
-							commonTelL(mob,"'@x1' is not a valid resource type for this skill.",possRsc);
-						return null;
-					}
-					while(commands.size()>i)
-						commands.remove(commands.size()-1);
-					return new int[] {rscCode};
-				}
+				foundFrom=i+1;
+				break;
 			}
 		}
-		return pm;
+		if (foundFrom < 0)
+			return pm;
+		final Map<String,Integer> subCodes = new TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER);
+		if(mob.location()!=null)
+		{
+			for (final Enumeration<Item> i = mob.items(); i.hasMoreElements();)
+			{
+				final Item I = i.nextElement();
+				if (I instanceof RawMaterial)
+					subCodes.put(((RawMaterial)I).getSubType(),Integer.valueOf(I.material()));
+			}
+			for (final Enumeration<Item> i = mob.location().items(); i.hasMoreElements();)
+			{
+				final Item I = i.nextElement();
+				if (I instanceof RawMaterial)
+					subCodes.put(((RawMaterial)I).getSubType(),Integer.valueOf(I.material()));
+			}
+		}
+		final String possRsc=CMParms.combine(commands,foundFrom);
+		final int rscCode=RawMaterial.CODES.FIND_StartsWith(possRsc);
+		if(rscCode > 0)
+		{
+			boolean found=false;
+			for(final int p : pm)
+			{
+				if((rscCode&RawMaterial.MATERIAL_MASK)==p)
+					found=true;
+			}
+			if(!found)
+			{
+				if(mob!=null)
+					commonTelL(mob,"'@x1' is not a valid resource type for this skill.",possRsc);
+				return null;
+			}
+			while(commands.size()>=foundFrom)
+				commands.remove(commands.size()-1);
+			return new int[] {rscCode};
+		}
+		else
+		if(subCodes.containsKey(possRsc))
+		{
+			while(commands.size()>foundFrom)
+				commands.remove(commands.size()-1);
+			return new int[] {subCodes.get(possRsc).intValue()};
+		}
+		else
+			return pm;
 	}
 
 	protected Vector<Item> getAllMendable(final MOB mob, final Environmental from, final Item contained)
@@ -2108,6 +2183,9 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 		if(basises.indexOf("TABLE")>=0)
 			rideable.setRideBasis(Rideable.Basis.FURNITURE_TABLE);
 		else
+		if(basises.indexOf("HOOK")>=0)
+			rideable.setRideBasis(Rideable.Basis.FURNITURE_HOOK);
+		else
 		if(basises.indexOf("LADDER")>=0)
 		{
 			rideable.setRideBasis(Rideable.Basis.LADDER);
@@ -2206,11 +2284,16 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 				return components;
 			}
 			final StringBuffer buf=new StringBuffer("");
-			for(int r=0;r<componentsRequirements.size();r++)
+			if((componentsRequirements.size() > 0) && (componentsRequirements.get(componentsRequirements.size()-1).getConnector()==CompConnector.MESSAGE))
+				buf.append(componentsRequirements.get(componentsRequirements.size()-1).getMaskStr());
+			else
 			{
-				String str=CMLib.ableComponents().getAbilityComponentDesc(mob,componentsRequirements.get(r),r>0);
-				str=CMStrings.replaceAll(str,L(" on the ground"), ""); // this is implied
-				buf.append(str);
+				for(int r=0;r<componentsRequirements.size();r++)
+				{
+					String str=CMLib.ableComponents().getAbilityComponentDesc(mob,componentsRequirements.get(r),r>0);
+					str=CMStrings.replaceAll(str,L(" on the ground"), ""); // this is implied
+					buf.append(str);
+				}
 			}
 			commonTelL(mob,"You lack the necessary materials to @x1, the requirements are: @x2.",doingWhat.toLowerCase(),buf.toString());
 			return null;
@@ -2294,9 +2377,14 @@ public class CraftingSkill extends GatheringSkill implements RecipeDriven
 			return false;
 		}
 		if((!mayILearnToCraft( mob, buildingI ))
-		||(this.getBrand(buildingI).length()>0))
+		||(CMLib.ableParms().getCraftingBrand(buildingI).length()>0))
 		{
 			commonTelL(mob,"You can't learn anything about @x1 with @x2.",buildingI.name(mob),name());
+			return false;
+		}
+		if(CMath.bset(buildingI.basePhyStats().sensesMask(),PhyStats.SENSE_ITEMUNLEARNABLE))
+		{
+			commonTelL(mob,"@x1 is too complex to learn anything about.",buildingI.name(mob));
 			return false;
 		}
 		if(buildingI.basePhyStats().level()>mob.phyStats().level())

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -61,6 +61,22 @@ public class Druid_ShapeShift extends StdAbility
 		return Ability.QUALITY_OK_SELF;
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		//Accept // as valid
+		return "(([NUMBER(prompt=Race code/colh=RACE)])"
+	+ "/\\[FILE=[STRING(prompt=Unique form file/colh=FILE)...]\\]([NUMBER(prompt=Race code/colh=RACE)])"
+	+ "/\\[[STRING(prompt=Shape ID/colh=ID)...]\\]"
+	+ "/NAME=[STRING(prompt=Form name/colh=NAME)..;]"
+	+ "/ATTADJ=[DECIMAL(prompt=Attack adj/colh=ATTADJ)]"
+	+ "/DMGADJ=[DECIMAL(prompt=Damage adj/colh=DMGADJ)]"
+	+ "/ARMADJ=[DECIMAL(prompt=Armor adj/colh=ARMADJ)]"
+	+ "/SPEEDADJ=[DECIMAL(prompt=Speed adj/colh=SPEEDADJ)]"
+	+ "/SHAPES=[STRING(prompt=Shapes/colh=SHAPES)..;]"
+	+ "/(RACES=[STRING(prompt=Races/colh=RACES)]..,))..;";
+	}
+
 	private static final String[]	triggerStrings	= I(new String[] { "SHAPESHIFT" });
 
 	@Override
@@ -81,12 +97,19 @@ public class Druid_ShapeShift extends StdAbility
 		return 0;
 	}
 
+	@Override
+	public long flags()
+	{
+		return super.flags() | Ability.FLAG_POLYMORPHING;
+	}
+
 	public int		myRaceCode	= -1;
 	public int		myRaceLevel	= -1;
 	public Race		newRace		= null;
 	public String	raceName	= "";
 
-	private List<ShiftShapeForm> uniqueForm = null;
+	private String					uniqueFormFilename	= null;
+	private List<ShiftShapeForm>	uniqueForm			= null;
 
 	protected static class ShiftShapeForm
 	{
@@ -153,6 +176,8 @@ public class Druid_ShapeShift extends StdAbility
 
 	private final String buildUniqueShapeStrings()
 	{
+		if(this.uniqueFormFilename!=null)
+			return "[FILE="+this.uniqueFormFilename+"]";
 		if(this.uniqueForm == null)
 			return "";
 		final StringBuilder str = new StringBuilder("");
@@ -210,11 +235,15 @@ public class Druid_ShapeShift extends StdAbility
 	{
 		if(uniqueForm != null)
 			return uniqueForm;
-		List<ShiftShapeForm> shapeData = (List<ShiftShapeForm>)Resources.getResource("DRUID_SHAPESHIFT_DATA");
+		final String fileName = (this.uniqueFormFilename!=null)?this.uniqueFormFilename:"skills/shapeshift.txt";
+		List<ShiftShapeForm> shapeData = (List<ShiftShapeForm>)Resources.getResource("DRUID_SHAPESHIFT_DATA: "+fileName);
 		if(shapeData == null)
 		{
 			shapeData = new Vector<ShiftShapeForm>();
-			final List<String> lines=Resources.getFileLineVector(Resources.getFileResource(Resources.makeFileResourceName("skills/shapeshift.txt"), true));
+			final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(fileName),null,CMFile.FLAG_FORCEALLOW);
+			final List<String> lines = new ArrayList<String>();
+			for(final CMFile F : fileList)
+				lines.addAll(Resources.getFileLineVector(Resources.getFileResource(F.getAbsolutePath(), true)));
 			ShiftShapeForm f=null;
 			for(String s : lines)
 			{
@@ -230,7 +259,7 @@ public class Druid_ShapeShift extends StdAbility
 						fillShapeField(f,s);
 				}
 			}
-			Resources.submitResource("DRUID_SHAPESHIFT_DATA",shapeData);
+			Resources.submitResource("DRUID_SHAPESHIFT_DATA: "+fileName,shapeData);
 		}
 		return shapeData;
 	}
@@ -252,6 +281,15 @@ public class Druid_ShapeShift extends StdAbility
 			final String parm = newText.trim();
 			if(parm.startsWith("["))
 			{
+				if(parm.startsWith("[FILE="))
+				{
+					final int x=parm.indexOf(']');
+					this.uniqueFormFilename=parm.substring(6,x);
+					if(CMath.isInteger(parm.substring(x+1)))
+						myRaceCode=CMath.s_int(parm.substring(x+1));
+					super.setMiscText(newText);
+					return;
+				}
 				ShiftShapeForm f = null;
 				final List<ShiftShapeForm> shapeData = new Vector<ShiftShapeForm>();
 				for(final String line : CMParms.parseAny(parm,';',true))
@@ -338,6 +376,7 @@ public class Druid_ShapeShift extends StdAbility
 		{
 			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> revert(s) to @x1 form.",mob.charStats().raceName().toLowerCase()));
 			this.myRaceLevel=-1;
+			CMLib.utensils().confirmWearability(mob);
 		}
 	}
 
@@ -718,7 +757,7 @@ public class Druid_ShapeShift extends StdAbility
 
 		if(success)
 		{
-			final CMMsg msg=CMClass.getMsg(mob,null,this,CMMsg.MSG_OK_ACTION,null);
+			final CMMsg msg=CMClass.getMsg(mob,null,this,CMMsg.MASK_ALWAYS|CMMsg.TYP_POLYMORPH,null);
 			if(R.okMessage(mob,msg))
 			{
 				R.send(mob,msg);

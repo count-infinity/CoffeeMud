@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -44,6 +44,28 @@ public class Prop_FightSpellCast extends Prop_SpellAdder
 	public String name()
 	{
 		return "Casting spells when properly used during combat";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"[CHECK(name=NOUNINVOKE/prompt=No-Uninvoke/colh=NoUnv)]/"
+			+"[CHECK(name=ONCLOSED/prompt=On Closed/colh=OnClose)]/"
+			+"[CHECK(name=ALLMOBS/prompt=Affect All Mobs/colh=AllMobs)]/"
+			+"[CHECK(name=ALLITEMS/prompt=Affect All Items/colh=AllItems)]/"
+			+"[CHECK(name=ONLYMOBS/prompt=Only Affect Mobs/colh=OnlyMobs)]/"
+			+"[CHECK(name=ONLYITEMS/prompt=Only Affect Items/colh=OnlyItems)]/"
+			+"[CHECK(name=NOOWN/prompt=No Owner Needed/colh=NoOwn)]/"
+			+"(LEVEL=[NUMBER(prompt=Level/colh=Lvl)])/"
+			+"(MAXTICKS=[NUMBER(prompt=MaxTicks/colh=MxTk)])/"
+			+"(TICKS=[NUMBER(prompt=Ticks/colh=Ticks)])/"
+			+"([NUMBER(prompt=Chance%/colh=Chance%)]% )"
+			+"([ABILITY_ID(prompt=Ability/colh=Able)]"
+			+"(\\([STRING(prompt=Parameters/colh=Parms)..\\)]\\)   ))"
+			+")..;)(;)"
+			+"(MASK=[ZAPPERMASK(prompt=Player Mask/colh=Mask).. ])"
+			;
 	}
 
 	@Override

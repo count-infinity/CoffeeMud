@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,6 +60,14 @@ public class Prop_NoChannel extends Property
 	public String accountForYourself()
 	{
 		return "No Channeling Field";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([CHANNEL(prompt=Channel/colh=Channel)..;](;)"
+			+")/(([CHECK(name=SENDOK/prompt=Send OK/colh=Send OK)])(;))"
+			+"/(([CHECK(name=QUIET/prompt=Quiet/colh=Quiet)])(;)))...)";
 	}
 
 	@Override

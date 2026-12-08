@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class Spell_Immunity extends Spell
 	@Override
 	public String displayText()
 	{
-		return L("(Immunity to "+immunityName+")");
+		return L("(Immunity to @x1)",immunityName);
 	}
 
 	@Override
@@ -99,6 +99,12 @@ public class Spell_Immunity extends Spell
 		{
 			setImmunityVars(CMath.s_int(misc));
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([NUMBER(prompt=Immunity code/colh=Code)])";
 	}
 
 	public void setImmunityVars(final int code)
@@ -181,10 +187,11 @@ public class Spell_Immunity extends Spell
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
+				final int chosenCode=((immunityCode>=1)&&(immunityCode<=5)) ? immunityCode : CMLib.dice().roll(1,5,0);
 				immunityCode=-1;
 				final Spell_Immunity A=(Spell_Immunity)beneficialAffect(mob,target,asLevel,0);
 				if(A!=null)
-					A.setMiscText(""+CMLib.dice().roll(1,5,0));
+					A.setMiscText(""+chosenCode);
 			}
 		}
 		else

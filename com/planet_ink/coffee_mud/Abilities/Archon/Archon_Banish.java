@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ public class Archon_Banish extends ArchonSkill
 	@Override
 	public String displayText()
 	{
-		return L("(Banished " + timeRemaining() + ")");
+		return L("(Banished @x1)",timeRemaining());
 	}
 
 	@Override
@@ -145,6 +145,12 @@ public class Archon_Banish extends ArchonSkill
 			prisonRoom.rawDoors()[dir]=prisonRoom;
 		}
 		return prisonRoom;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "<P>/([ROOM_ID(prompt=Room/colh=Room)...]<P>)[NUMBER(prompt=Release time/colh=Release)]";
 	}
 
 	@Override

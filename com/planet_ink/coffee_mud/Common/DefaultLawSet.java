@@ -22,7 +22,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -94,8 +94,11 @@ public class DefaultLawSet implements Law
 	private final List<List<String>>	otherCrimes		= new Vector<List<String>>();
 	private final List<String[]>		otherBits		= new Vector<String[]>();
 	private final Map<String, String[]>	abilityCrimes	= new Hashtable<String, String[]>();
+	private final Map<String, String[]>	abilityCrimeCash= new TreeMap<String, String[]>();
+	private final Map<String, String[]>	affectCrimeCash	= new TreeMap<String, String[]>();
 	private final Map<String, String[]>	basicCrimes		= new Hashtable<String, String[]>();
 	private final Map<String, Object>	taxLaws			= new Hashtable<String, Object>();
+	private final static String[]		emptyLaw		= new String[0];
 
 	private final List<Pair<List<String>,String[]>>		bannedStuff= new Vector<Pair<List<String>,String[]>>();
 
@@ -105,24 +108,27 @@ public class DefaultLawSet implements Law
 	private List<String>chitChat4	= new Vector<String>();
 	private List<String>jailRooms	= new Vector<String>();
 	private List<String>releaseRooms= new Vector<String>();
+	private List<String>trespassRoom= new Vector<String>();
 	private List<String>officerNames= new Vector<String>();
 	private List<String>judgeNames	= new Vector<String>();
 	private String[]	messages	= new String[Law.MSG_TOTAL];
 
 	private boolean activated=true;
 
-	private final SVector<LegalWarrant> oldWarrants=new SVector<LegalWarrant>();
-	private final SVector<LegalWarrant> warrants=new SVector<LegalWarrant>();
+	private final SVector<LegalWarrant>	oldWarrants	= new SVector<LegalWarrant>();
+	private final SVector<LegalWarrant>	warrants	= new SVector<LegalWarrant>();
 
-	private boolean arrestMobs=false;
+	private boolean arrestMobs = false;
 
-	private Properties theLaws=null;
+	private Properties theLaws = null;
 
-	private final String[] paroleMessages=new String[4];
-	private final Integer[] paroleTimes=new Integer[4];
+	private final String[]	paroleMessages	= new String[4];
+	private final Integer[]	paroleTimes		= new Integer[4];
 
-	private final String[] jailMessages=new String[4];
-	private final Integer[] jailTimes=new Integer[4];
+	private final String[]	jailMessages	= new String[4];
+	private final Integer[]	jailTimes		= new Integer[4];
+
+	private volatile long lastReset 		= System.currentTimeMillis();
 
 	@Override
 	public void initialize(final LegalBehavior details, final Properties laws, final boolean modifiableNames, final boolean modifiableLaws)
@@ -218,6 +224,12 @@ public class DefaultLawSet implements Law
 	}
 
 	@Override
+	public List<String> trespassRooms()
+	{
+		return trespassRoom;
+	}
+
+	@Override
 	public List<String> officerNames()
 	{
 		return officerNames;
@@ -275,6 +287,53 @@ public class DefaultLawSet implements Law
 	public Integer[] jailTimes()
 	{
 		return jailTimes;
+	}
+
+	@Override
+	public String[] findAffectCrime(final Ability A)
+	{
+		final String[] O = affectCrimeCash.get(A.ID());
+		if(O != null)
+			return (O.length>0) ? O : null;
+		String[] info=abilityCrimes().get("$"+A.ID().toUpperCase());
+		if(info==null)
+			info=abilityCrimes().get("$"+CMLib.flags().getAbilityType_(A));
+		if(info==null)
+			info=abilityCrimes().get("$"+CMLib.flags().getAbilityDomain(A));
+		if(info == null)
+		{
+			affectCrimeCash.put(A.ID(), emptyLaw);
+			return null;
+		}
+		else
+		{
+			affectCrimeCash.put(A.ID(), info);
+			return info;
+		}
+	}
+
+
+	@Override
+	public String[] findAbilityCrime(final Ability A)
+	{
+		final String[] O = abilityCrimeCash.get(A.ID());
+		if(O != null)
+			return (O.length>0) ? O : null;
+		String[] info=abilityCrimes().get(A.ID().toUpperCase());
+		if(info==null)
+			info=abilityCrimes().get(CMLib.flags().getAbilityType_(A));
+		if(info==null)
+			info=abilityCrimes().get(CMLib.flags().getAbilityDomain(A));
+		if(info == null)
+		{
+			abilityCrimeCash.put(A.ID(), emptyLaw);
+			return null;
+		}
+		else
+		{
+			abilityCrimeCash.put(A.ID(), info);
+			return info;
+		}
 	}
 
 	@Override
@@ -346,7 +405,8 @@ public class DefaultLawSet implements Law
 		return true;
 	}
 
-	protected boolean notifyPlayer(final String ownerName, String owerName, final double owed, final String fourWord, final String subject, final String message)
+	protected boolean notifyPlayer(final String ownerName, String owerName, final double owed,
+									final String fourWord, final String fifthWord, final String subject, final String message)
 	{
 		MOB M=CMLib.players().getPlayerAllHosts(ownerName);
 		if((M!=null)&&(CMLib.flags().isInTheGame(M, true)))
@@ -354,7 +414,7 @@ public class DefaultLawSet implements Law
 			final String amountOwed = CMLib.beanCounter().nameCurrencyLong(M, owed);
 			if(owerName.length()==0)
 				owerName=M.Name();
-			M.tell(CMLib.lang().L(message,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUDNAME),fourWord));
+			M.tell(CMStrings.replaceVariables(message,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUD_NAME),fourWord,fifthWord));
 		}
 		else
 		{
@@ -372,8 +432,8 @@ public class DefaultLawSet implements Law
 					if(owerName.length()==0)
 						owerName=M.Name();
 					final String amountOwed = CMLib.beanCounter().nameCurrencyLong(M, owed);
-					final String subj = CMLib.lang().L(subject,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUDNAME),fourWord);
-					final String msg = CMLib.lang().L(message,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUDNAME),fourWord);
+					final String subj = CMStrings.replaceVariables(subject,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUD_NAME),fourWord);
+					final String msg = CMStrings.replaceVariables(message,owerName,amountOwed,CMProps.getVar(CMProps.Str.MUD_NAME),fourWord);
 					return sendGameMail(M.Name(), subj, msg);
 				}
 			}
@@ -388,13 +448,14 @@ public class DefaultLawSet implements Law
 		if(!Resources.isResource("SYSTEM_TAXES_LASTCHECK"))
 			Resources.submitResource("SYSTEM_TAXES_LASTCHECK", Integer.valueOf(A.getTimeObj().getMonth()));
 		final int lastMonthChecked = ((Integer)Resources.getResource("SYSTEM_TAXES_LASTCHECK")).intValue();
-		if(lastMonthChecked!=A.getTimeObj().getMonth())
+		if(lastMonthChecked != A.getTimeObj().getMonth())
 		{
 			Resources.submitResource("SYSTEM_TAXES_LASTCHECK", Integer.valueOf(A.getTimeObj().getMonth()));
 			double tax=CMath.s_double((String)taxLaws.get("PROPERTYTAX"));
 			if(tax==0.0)
 				return;
-			tax=CMath.div(tax,100.0);
+			if(tax >= 1.0)
+				tax=CMath.div(tax,100.0); // property tax is already a portion of 1%, except when it isn't.
 			// now pull out the actual unique titles from the rooms
 			List<LandTitle> titles=CMLib.law().getAllUniqueLandTitles(A,"*",false);
 			final Map<String,List<LandTitle>> owners=new HashMap<String,List<LandTitle>>();
@@ -447,6 +508,8 @@ public class DefaultLawSet implements Law
 					}
 				}
 				owed+=CMath.mul(totalValue,tax);
+				if((tax>0.0)&&(owed<1.0)&&(owed>0.1))
+					owed=1.0;
 
 				if(owed>0)
 				{
@@ -499,20 +562,22 @@ public class DefaultLawSet implements Law
 										for(int i=0;i<channels.size();i++)
 										{
 											CMLib.commands().postChannel(channels.get(i),clanSet,
-												CMLib.lang().L("@x1 has lost the title to @x2 in "+A.Name()+" due to failure to pay "
-															+ "property taxes.",T.getOwnerName(),T.landPropertyID()),false);
+												CMLib.lang().L("@x1 has lost the title to @x2 in @x3 due to failure to pay "
+															+ "property taxes.",T.getOwnerName(),T.landPropertyID(),A.Name()),false,null);
 										}
 										if(M!=null)
 										{
-											notifyPlayer(M.Name(),clanC.name(),owed,"","@x1 lost property on @x3.",
-													"@x1 has lost the title to @x4 in "+A.Name()+" due to failure to pay property taxes.");
+											notifyPlayer(M.Name(),clanC.name(),owed,T.landPropertyID(),"",CMLib.lang().L("@x1 lost property on @x3."),
+													CMLib.lang().L("@x1 has lost the title to @x4 due to failure to pay property taxes."));
 										}
 									}
 									else
 									{
-										notifyPlayer(T.getOwnerName(),"",owed,T.landPropertyID(),"@x1 property lost on @x3.",
-												"@x1 has lost the title to @x4 in "+A.Name()+" due to failure to pay property taxes.");
+										notifyPlayer(T.getOwnerName(),A.Name(),owed,T.landPropertyID(),"",CMLib.lang().L("@x1 property lost on @x3."),
+												CMLib.lang().L("@x1 has lost the title to @x4 in @x2 due to failure to pay property taxes."));
 									}
+									if(CMSecurity.isDebugging(CMSecurity.DbgFlag.PROPTAXES))
+										Log.debugOut("Confiscated property "+T.getTitleID()+" ("+T.getOwnerName()+") owed "+T.backTaxes()+" on property valued "+T.getPrice());
 									T.setBackTaxes(0);
 									T.setOwnerName("");
 									T.updateTitle();
@@ -520,6 +585,8 @@ public class DefaultLawSet implements Law
 								else
 								if(T.backTaxes() > oldBackTaxes)
 								{
+									if(CMSecurity.isDebugging(CMSecurity.DbgFlag.PROPTAXES))
+										Log.debugOut("Back taxes on "+T.getTitleID()+" ("+T.getOwnerName()+") went from "+oldBackTaxes+"->"+T.backTaxes()+" on property valued "+T.getPrice());
 									owesButNotConfiscated=true;
 									T.updateTitle();
 								}
@@ -537,27 +604,27 @@ public class DefaultLawSet implements Law
 								final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CLANINFO, null);
 								for(int i=0;i<channels.size();i++)
 								{
-									CMLib.commands().postChannel(channels.get(i),clanSet,CMLib.lang().L("@x1 owes @x2 in back taxes to "+A.Name()+".  "
+									CMLib.commands().postChannel(channels.get(i),clanSet,CMLib.lang().L("@x1 owes @x2 in back taxes to @x3.  "
 											+ "Sufficient funds were not found in a local bank account."
-											+ "  Failure to pay could result in loss of property. ",clanC.name(),amountOwed),false);
+											+ "  Failure to pay could result in loss of property. ",clanC.name(),amountOwed,A.Name()),false,null);
 								}
 								if(M!=null)
 								{
-									notifyPlayer(M.Name(),clanC.name(),owed,"",A.Name()+" Taxes Owed by @x1 on @x3.",
-											"@x1 owes @x2 in back taxes to "+A.Name()+".  Sufficient funds were not found in a local bank account.  "
-											+ "Failure to pay could result in loss of property.");
+									notifyPlayer(M.Name(),clanC.name(),owed,"",A.Name(),CMLib.lang().L("@x5 Taxes Owed by @x1 on @x3."),
+											CMLib.lang().L("@x1 owes @x2 in back taxes to @x5.  Sufficient funds were not found in a local bank account.  "
+											+ "Failure to pay could result in loss of property."));
 								}
 							}
 							else
 							{
-								notifyPlayer(owner,"",owed,"",A.Name()+" Taxes Owed by @x1 on @x3.",
-										"@x1 owes @x2 in back taxes to "+A.Name()+".  Sufficient were not found in a local bank account.  "
-												+ "Failure to pay could result in loss of property.");
+								notifyPlayer(owner,"",owed,"",A.Name(),CMLib.lang().L("@x5 Taxes Owed by @x1 on @x3."),
+										CMLib.lang().L("@x1 owes @x2 in back taxes to @x5.  Sufficient were not found in a local bank account.  "
+												+ "Failure to pay could result in loss of property."));
 							}
 							if((evasionBits!=null)
 							&&(evasionBits[Law.BIT_CRIMENAME].length()>0))
 							{
-								final MOB responsibleMob=(C!=null)?CMLib.players().getLoadPlayer(C.getResponsibleMemberName()):CMLib.players().getLoadPlayer(owner);
+								final MOB responsibleMob=(C!=null)?CMLib.players().getPlayer(C.getResponsibleMemberName()):CMLib.players().getPlayer(owner);
 								if(responsibleMob != null)
 									legalDetails.fillOutWarrant(responsibleMob,
 																this,
@@ -589,10 +656,10 @@ public class DefaultLawSet implements Law
 							final List<Coins> V=CMLib.beanCounter().makeAllCurrency(CMLib.beanCounter().getCurrency(A),owed+paid);
 							for(int v=0;v<V.size();v++)
 							{
-								final Coins COIN=V.get(v);
-								COIN.setContainer(container);
-								treasuryR.addItem(COIN);
-								COIN.putCoinsBack();
+								final Coins coinI=V.get(v);
+								coinI.setContainer(container);
+								treasuryR.addItem(coinI);
+								coinI.autoBundle();
 							}
 						}
 						if((evasionBits!=null)
@@ -702,6 +769,7 @@ public class DefaultLawSet implements Law
 
 	private void resetLaw(final Properties laws)
 	{
+		lastReset = System.currentTimeMillis();
 		theLaws=laws;
 		activated=(!getInternalStr("ACTIVATED").equalsIgnoreCase("FALSE"));
 		officerNames=CMParms.parse(getInternalStr("OFFICERS"));
@@ -748,6 +816,7 @@ public class DefaultLawSet implements Law
 
 		jailRooms=CMParms.parseSemicolons(getInternalStr("JAIL"),true);
 		releaseRooms=CMParms.parseSemicolons(getInternalStr("RELEASEROOM"),true);
+		trespassRoom=CMParms.parseSemicolons(getInternalStr("TRESPASSROOM"),true);
 
 		taxLaws.clear();
 		String taxLaw=getInternalStr("PROPERTYTAX");
@@ -793,6 +862,8 @@ public class DefaultLawSet implements Law
 			basicCrimes.put("PROPERTYROB",getInternalBits(basicLaw));
 
 		abilityCrimes.clear();
+		abilityCrimeCash.clear();
+		affectCrimeCash.clear();
 		otherCrimes.clear();
 		otherBits.clear();
 		bannedStuff.clear();
@@ -855,6 +926,12 @@ public class DefaultLawSet implements Law
 	}
 
 	@Override
+	public long lastResetTime()
+	{
+		return this.lastReset;
+	}
+
+	@Override
 	public String rawLawString()
 	{
 		if(theLaws!=null)
@@ -907,8 +984,6 @@ public class DefaultLawSet implements Law
 		}
 		return null;
 	}
-
-
 
 	public LegalWarrant removeWarrant(final MOB criminal,
 									  final String crime,

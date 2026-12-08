@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -242,6 +242,7 @@ public class SkyWatcher extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),21,"Chant_Shapelessness",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),21,"Chant_SpellWard",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),21,"Chant_SummonFog",true);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),21,"ImprovedHerbalism",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),22,"Skill_Meditation",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),22,"Chant_SummonLightning",true);

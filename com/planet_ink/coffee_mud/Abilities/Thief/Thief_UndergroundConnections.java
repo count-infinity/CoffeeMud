@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -98,6 +98,13 @@ public class Thief_UndergroundConnections extends ThiefSkill
 	protected List<MOB>		theGroup	= null;
 	protected List<Room>	storage		= null;
 	protected String		lastDesc	= null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because sharing collection with parent OK
+	}
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
@@ -282,7 +289,7 @@ public class Thief_UndergroundConnections extends ThiefSkill
 			target=(MOB)givenTarget;
 		if(target.isInCombat())
 		{
-			failureTell(mob,target,auto,L("Not while <S-NAME> <S-IS-ARE> fighting."));
+			failureTell(mob,target,auto,L("Not while <S-NAME> <S-IS-ARE> fighting."), commands);
 			return false;
 		}
 		final Room thisRoom=target.location();

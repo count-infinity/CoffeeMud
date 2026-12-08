@@ -25,7 +25,7 @@ import java.net.InetAddress;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,7 +74,7 @@ public class AddFile extends StdWebMacro
 							return " @break@";
 						else
 						{
-							final MOB mob=Authenticate.getAuthenticatedMob(httpReq);
+							final MOB mob=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 							final CMFile tF = new CMFile(template,mob);
 							if((!tF.exists())||(!tF.canRead()))
 								return " @break@";
@@ -87,7 +87,7 @@ public class AddFile extends StdWebMacro
 									httpReq.getRequestObjects(),
 									processStartTime,
 									lastFoundMacro,
-									new StringBuffer(new String(tF.raw()))).toString().getBytes();
+									new StringBuffer(new String(tF.raw())),httpResp).toString().getBytes();
 							nF.saveRaw(savable);
 						}
 					}

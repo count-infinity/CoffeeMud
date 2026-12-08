@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -349,7 +349,7 @@ public class CMLister extends StdLibrary implements ListingLibrary
 							say.append("^I");
 							if(compress)
 								say.append(CMLib.flags().getDispositionBlurbs(item2,viewerM)+"^I");
-							say.append(CMStrings.endWithAPeriod(itemSeenString(viewerM,item2,useName,longLook,sysmsgs, compress)));
+							say.append(CMStrings.endWithAPeriod(itemSeenString(viewerM,item2,useName,longLook,sysmsgs, compress), '.'));
 							if(!compress)
 								say.append(CMLib.flags().getDispositionBlurbs(item2,viewerM)+"^N\n\r");
 							else

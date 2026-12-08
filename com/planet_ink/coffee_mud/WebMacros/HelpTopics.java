@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,23 @@ public class HelpTopics extends StdWebMacro
 	public String name()
 	{
 		return "HelpTopics";
+	}
+
+	private String getParmFormat(final String id)
+	{
+		Ability A=CMClass.getAbility(id);
+		if(A==null)
+			A=CMClass.getAbilityPrototype(id);
+		String format=(A!=null)?A.miscTextFormat():null;
+		if((format==null)||(format.length()==0))
+		{
+			final Behavior B=CMClass.getBehavior(id);
+			if(B!=null)
+				format=B.parmsFormat();
+		}
+		if((format==null)||(format.length()==0)||(CMParms.FORMAT_UNDEFINED.equalsIgnoreCase(format)))
+			return "";
+		return format;
 	}
 
 	@Override @SuppressWarnings({ "unchecked", "rawtypes" })
@@ -63,7 +80,16 @@ public class HelpTopics extends StdWebMacro
 			{
 				final String s=CMLib.help().getHelpText(last,null,parms.containsKey("AHELP"));
 				if(s!=null)
-					return clearWebMacros(helpHelp(s,limit).toString());
+				{
+					final String help=helpHelp(s,limit);
+					if(httpReq.getUrlParameter("ADDFORMAT")!=null)
+					{
+						final String format=getParmFormat(last);
+						if(format.length()>0)
+							return clearWebMacros(help+"\n\r\n\r"+AbilityParmsCheck.wrapFormat("Format: "+format,limit));
+					}
+					return clearWebMacros(help);
+				}
 			}
 			return "";
 		}

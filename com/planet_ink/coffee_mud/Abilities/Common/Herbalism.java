@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Abilities.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.Common.CraftingSkill.CraftParms;
 import com.planet_ink.coffee_mud.Abilities.Common.CraftingSkill.CraftingActivity;
@@ -25,7 +26,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,7 +56,7 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 		return localizedName;
 	}
 
-	private static final String[] triggerStrings =I(new String[] {"HERBALISM","HERBREW","HBREW"});
+	private static final String[] triggerStrings =I(new String[] {"HBREW","HERBALISM","HERBREW"});
 	@Override
 	public String[] triggerStrings()
 	{
@@ -288,9 +289,9 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 		return autoGenInvoke(mob,commands,givenTarget,auto,asLevel,0,false,new ArrayList<CraftedItem>(0));
 	}
 
-	private int calculateDuration(final MOB mob, final Ability theSpell)
+	protected int calculateDuration(final MOB mob, final Ability theSpell, final int asLevel)
 	{
-		int duration=CMLib.ableMapper().qualifyingLevel(mob,theSpell)*5;
+		int duration=asLevel*5;
 		if(duration<10)
 			duration=10;
 		return duration;
@@ -309,18 +310,20 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 			final Ability theSpell=super.getCraftableSpellRecipeSpell(commands);
 			if(theSpell==null)
 				return false;
-			int level=super.getCraftableSpellLevel(commands);
-			if(level<0)
-				level=1;
+			final int level=super.getCraftableSpellLevel(commands, asLevel);
 			buildingI=buildItem(theSpell, level);
-			crafted.add(new CraftedItem(buildingI,null,calculateDuration(mob,theSpell)));
+			crafted.add(new CraftedItem(buildingI,null,calculateDuration(mob,theSpell,level)));
 			return true;
 		}
+		final String keyword = this.triggerStrings()[0].toLowerCase();
 		if(commands.size()<1)
 		{
-			commonTelL(mob,"Brew what? Enter \"hbrew list\" for a list, \"hbrew learn <item>\" to learn recipes, or \"hbrew stop\" to cancel.");
+			commonTelL(mob,"Brew what? Enter \"@x1 list\" for a list, \"@x1 learn <item>\" to learn recipes, or \"@x1 stop\" to cancel.",keyword);
 			return false;
 		}
+		int playerLevel = xlevel(mob);
+		if(asLevel > playerLevel)
+			playerLevel = asLevel;
 		final List<List<String>> recipes=addRecipes(mob,loadRecipes());
 		final String pos=commands.get(commands.size()-1);
 		if(((commands.get(0)).equalsIgnoreCase("LIST")))
@@ -332,12 +335,13 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 				allFlag=true;
 				mask="";
 			}
-			final StringBuffer buf=new StringBuffer(L("Potions you know how to brew:\n\r"));
+			final StringBuffer buf=new StringBuffer(L("^HPotions you know how to brew:\n\r"));
 			final int[] cols={
 					CMLib.lister().fixColWidth(20,mob.session()),
 					CMLib.lister().fixColWidth(5,mob.session())
 				};
-			buf.append(L("@x1 @x2 Ingredients\n\r",CMStrings.padRight(L("Chant"),cols[0]),CMStrings.padRight(L("Level"),cols[1])));
+			buf.append(L("^w@x1 @x2 Ingredients^N\n\r",CMStrings.padRight(L("Chant"),cols[0]),CMStrings.padRight(L("Level"),cols[1])));
+			buf.append("^w"+CMStrings.repeat("-",cols[0]+cols[1]+3+20)+"\n\r^N");
 			final boolean fillUsage=(usage.size()==0);
 			for(int r=0;r<recipes.size();r++)
 			{
@@ -349,7 +353,7 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 					final Ability A=mob.fetchAbility(spell);
 					if((A!=null)
 					&&(level>=0)
-					&&((level<=xlevel(mob))||allFlag))
+					&&((level<=playerLevel)||allFlag))
 					{
 						buf.append(CMStrings.padRight(A.name(),cols[0])+" "+CMStrings.padRight(""+level,cols[1])+" ");
 						for(int i=2;i<V.size();i++)
@@ -406,22 +410,22 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 				return false;
 			if(!mob.isMine(buildingI))
 			{
-				commonTelL(mob,"You'll need to pick that up first.");
+				commonFaiL(mob,commands,"You'll need to pick that up first.");
 				return false;
 			}
 			if(!(buildingI instanceof Container))
 			{
-				commonTelL(mob,"There's nothing in @x1 to brew!",buildingI.name(mob));
+				commonFaiL(mob,commands,"There's nothing in @x1 to brew!",buildingI.name(mob));
 				return false;
 			}
 			if(!(buildingI instanceof Drink))
 			{
-				commonTelL(mob,"You can't drink out of a @x1.",buildingI.name(mob));
+				commonFaiL(mob,commands,"You can't drink out of a @x1.",buildingI.name(mob));
 				return false;
 			}
 			if(((Drink)buildingI).liquidRemaining()==0)
 			{
-				commonTelL(mob,"The @x1 contains no liquid base.  Water is probably fine.",buildingI.name(mob));
+				commonFaiL(mob,commands,"The @x1 contains no liquid base.  Water is probably fine.",buildingI.name(mob));
 				return false;
 			}
 			final String recipeName=CMParms.combine(commands,0);
@@ -437,24 +441,40 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 					final int level=CMath.s_int(V.get(RCP_LEVEL));
 					final Ability A=mob.fetchAbility(spell);
 					if((A!=null)
-					&&(xlevel(mob)>=level)
+					&&(playerLevel>=level)
 					&&(A.name().equalsIgnoreCase(recipeName)))
 					{
 						theSpell=A;
 						theLevel=level;
+						if(asLevel > 0)
+						{
+							final int lowest = CMLib.ableMapper().lowestQualifyingLevel(A.ID());
+							if(asLevel > lowest)
+								theLevel=asLevel;
+							else
+								theLevel=lowest;
+						}
 						recipe=V;
 					}
 				}
 			}
 			if((theSpell==null)||(recipe==null))
 			{
-				commonTelL(mob,"You don't know how to brew '@x1'.  Try \"hbrew list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to brew '@x1'.  Try \"@x2 list\" for a list.",recipeName,keyword);
 				return false;
 			}
 			int experienceToLose=10;
 			if((theSpell.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_CHANT)
 			{
-				experienceToLose+=CMLib.ableMapper().qualifyingLevel(mob,theSpell)*10;
+				int spellLevel = CMLib.ableMapper().qualifyingLevel(mob,theSpell);
+				if(asLevel > 0)
+				{
+					spellLevel = asLevel;
+					final int lowest = CMLib.ableMapper().lowestQualifyingLevel(theSpell.ID());
+					if(spellLevel < lowest)
+						spellLevel = lowest;
+				}
+				experienceToLose+=spellLevel*10;
 				experienceToLose-=CMLib.ableMapper().qualifyingClassLevel(mob,theSpell)*5;
 			}
 
@@ -478,7 +498,7 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 					}
 					if(!ok)
 					{
-						commonTelL(mob,"This brew requires @x1.  Please place some inside the @x2 and try again.",ingredient.toLowerCase(),buildingI.name(mob));
+						commonFaiL(mob,commands,"This brew requires @x1.  Please place some inside the @x2 and try again.",ingredient.toLowerCase(),buildingI.name(mob));
 						return false;
 					}
 				}
@@ -501,7 +521,7 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 				}
 				if(!ok)
 				{
-					commonTelL(mob,"The @x1 must be removed from the @x2 before starting.",I.name(mob),buildingI.name(mob));
+					commonFaiL(mob,commands,"The @x1 must be removed from the @x2 before starting.",I.name(mob),buildingI.name(mob));
 					return false;
 				}
 			}
@@ -514,20 +534,26 @@ public class Herbalism extends SpellCraftingSkill implements ItemCraftor
 
 			experienceToLose=getXPCOSTAdjustment(mob,experienceToLose);
 			experienceToLose=-CMLib.leveler().postExperience(mob,"ABILITY:"+ID(),null,null,-experienceToLose, false);
-			commonTelL(mob,"You lose @x1 experience points for the effort.",""+experienceToLose);
+			if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+				commonTelL(mob,"You lose @x1 experience points for the effort.",CMLib.leveler().getXPAmountTerm(experienceToLose));
+			if(experienceToLose <= 0)
+			{
+				mob.tell(L("You are unable to complete this brewing."));
+				return false;
+			}
 			oldName=buildingI.name();
 			buildingI.destroy();
 			buildingI=buildItem(theSpell, theLevel);
 			playSound="hotspring.wav";
 
-			final int duration=calculateDuration(mob,theSpell);
+			final int duration=calculateDuration(mob,theSpell,theLevel);
 			messedUp=!proficiencyCheck(mob,0,auto);
 			final CMMsg msg=CMClass.getMsg(mob,buildingI,this,getActivityMessageType(),null);
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
 				buildingI=(Item)msg.target();
-				beneficialAffect(mob,mob,asLevel,duration);
+				beneficialAffect(mob,mob,theLevel,duration);
 			}
 		}
 		return true;

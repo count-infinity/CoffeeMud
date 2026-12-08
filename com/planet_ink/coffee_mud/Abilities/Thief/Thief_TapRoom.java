@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,16 @@ public class Thief_TapRoom extends ThiefSkill
 	public String ID()
 	{
 		return "Thief_TapRoom";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((SRC/DST);"
+				+ "[ROOM_ID(prompt=Cabled room/colh=Room)..;];"
+				+ "[STRING(prompt=Layer name/colh=Name)..;];"
+				+ "[NUMBER(prompt=Levels left/colh=Levels)..;];"
+				+ "[DECIMAL(prompt=Line code/colh=Code)])";
 	}
 
 	private final static String localizedName = CMLib.lang().L("Tap Room");

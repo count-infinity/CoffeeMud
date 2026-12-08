@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -71,14 +71,15 @@ public class GrinderItems
 		ISBOARDABLEITEM, ISPRIVATEPROPERTY, OWNER,
 		ISTECHCOMPONENT,ISSHIPENGINE,ISPANEL,ISFUELCONSUMER,ISPOWERGENERATION,
 		MANUFACTURER,POWCAPACITY,POWREMAINING,ACTIVATED,
-		MAXTHRUST,SPECIMPULSE,FUELEFFICIENCY,INSTALLFACTOR,
+		MAXTHRUST,SPECIMPULSE,INSTALLFACTOR,
 		PANELTYPE,GENAMTPERTICK,CONSUMEDMATS,AREAXML,RECIPESKILLHELP,
 		MINTHRUST,ISCONSTTHRUST,AVAILPORTS,CONTENTSACCESS,BLENDEDVIEW,
 		ISSHIPWARCOMP,SDIRNUMPORTS,SDIRPORTS,SWARMTYPES,
 		RECHARGERATE,OPENTICKS,ISCLOAK,ISBOOK,MAXPAGES,MAXCHARSPAGE,
 		STATESTR,STATESUBJSTR,RIDERSTR,ISRESOURCE,RSCSUBTYPE,
 		ISLIMB,RACEID,ENCHTYPE,ISAMMOWEAPON,ISSHIPDIRCOMP,
-		ISSOFT,SOFTPARENT,SOFTNAME,ISLIQUIDHOLDER,POWLEVEL
+		ISSOFT,SOFTPARENT,SOFTNAME,ISLIQUIDHOLDER,POWLEVEL,TAGS,
+		CORPSEDROP
 		;
 		public boolean isGenField;
 		private ItemDataField(final boolean isGeneric)
@@ -178,7 +179,8 @@ public class GrinderItems
 			case ISARMOR: // is armor
 				break;
 			case ARMOR: // armor
-				if(I instanceof Armor)
+				if((I instanceof Armor)
+				||((I instanceof Boardable))&&(old!=null)&&(old.length()>0))
 					I.basePhyStats().setArmor(CMath.s_int(old));
 				break;
 			case WORNDATA: // worn data
@@ -241,6 +243,15 @@ public class GrinderItems
 					I.setRawLogicalAnd(old.equals("on"));
 				break;
 			case ISTRAPPED: // is trapped
+				break;
+			case TAGS: // tags
+				{
+					final List<String> V=CMParms.parseSemicolons(old,true);
+					for(final Enumeration<String> e=I.tags();e.hasMoreElements();)
+						I.delTag(e.nextElement());
+					for(final String tatt : V)
+						I.addTag(tatt);
+				}
 				break;
 			case READABLESPELLS: // readable spells
 				if(((I instanceof SpellHolder))
@@ -417,6 +428,13 @@ public class GrinderItems
 				else
 				if((I.basePhyStats().sensesMask()&PhyStats.SENSE_ALWAYSCOMPRESSED)>0)
 					I.basePhyStats().setSensesMask(I.basePhyStats().sensesMask()-PhyStats.SENSE_ALWAYSCOMPRESSED);
+				break;
+			case CORPSEDROP:
+				if(old.equals("on"))
+					I.basePhyStats().setSensesMask(I.basePhyStats().sensesMask()|PhyStats.SENSE_CORPSEDROP);
+				else
+				if((I.basePhyStats().sensesMask()&PhyStats.SENSE_CORPSEDROP)>0)
+					I.basePhyStats().setSensesMask(I.basePhyStats().sensesMask()-PhyStats.SENSE_CORPSEDROP);
 				break;
 			case ISKEY: // is key
 				break;
@@ -760,11 +778,7 @@ public class GrinderItems
 				break;
 			case SPECIMPULSE:
 				if(I instanceof ShipEngine)
-					((ShipEngine)I).setSpecificImpulse(CMath.s_long(old));
-				break;
-			case FUELEFFICIENCY:
-				if(I instanceof ShipEngine)
-					((ShipEngine)I).setFuelEfficiency(CMath.s_pct(old));
+					((ShipEngine)I).setSpecificImpulse(CMath.s_pct(old));
 				break;
 			case INSTALLFACTOR:
 				if(I instanceof TechComponent)

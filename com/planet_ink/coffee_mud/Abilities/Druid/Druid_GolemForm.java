@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -79,6 +79,12 @@ public class Druid_GolemForm extends StdAbility
 	public int classificationCode()
 	{
 		return Ability.ACODE_SKILL | Ability.DOMAIN_SHAPE_SHIFTING;
+	}
+
+	@Override
+	public long flags()
+	{
+		return super.flags() | Ability.FLAG_POLYMORPHING;
 	}
 
 	protected Race		newRace		= null;
@@ -210,7 +216,13 @@ public class Druid_GolemForm extends StdAbility
 		final MOB mob=(MOB)affected;
 		super.unInvoke();
 		if((canBeUninvoked())&&(mob.location()!=null))
+		{
 			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> revert(s) to @x1 form.",mob.charStats().raceName().toLowerCase()));
+			CMLib.utensils().confirmWearability(mob);
+			mob.recoverCharStats();
+			mob.recoverMaxState();
+			mob.recoverPhyStats();
+		}
 	}
 
 	public void setRaceName(final MOB mob)
@@ -345,7 +357,7 @@ public class Druid_GolemForm extends StdAbility
 
 		if(success)
 		{
-			final CMMsg msg=CMClass.getMsg(mob,null,this,CMMsg.MSG_OK_ACTION,null);
+			final CMMsg msg=CMClass.getMsg(mob,null,this,CMMsg.MASK_ALWAYS|CMMsg.TYP_POLYMORPH,null);
 			if(R.okMessage(mob,msg))
 			{
 				R.send(mob,msg);
@@ -356,6 +368,9 @@ public class Druid_GolemForm extends StdAbility
 				raceLevel=getRaceLevel(classLevel);
 				beneficialAffect(mob,targetM,asLevel,Ability.TICKS_FOREVER);
 				CMLib.utensils().confirmWearability(targetM);
+				targetM.recoverCharStats();
+				targetM.recoverMaxState();
+				targetM.recoverPhyStats();
 			}
 		}
 		else

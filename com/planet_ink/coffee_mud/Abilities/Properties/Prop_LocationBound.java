@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,11 +67,24 @@ public class Prop_LocationBound extends Property
 	protected long			failsAt				= 0;
 	protected long			timesOutAfterMillis	= 0;
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([CHECK(name=ROOM/prompt=Room/colh=Room)])/"
+				+"([CHECK(name=PLAYEROK/prompt=PlayerOK/colh=PlayerOK)])/"
+				+"([CHECK(name=ABSOLUTE/prompt=Absolute/colh=Absolute)])/"
+				+"(TIMEOUT=[NUMBER(prompt=Timeout Secs/colh=Secs)])/"
+				+"([CHECK(name=AREA/prompt=Area Flag/colh=Area Flag)])/"
+				+"([ROOM_ID(prompt=Room ID/colh=Room)..;])/"
+				+"([AREA_NAME(prompt=Area Name/colh=Area Name)..;])"
+				+")..;)";
+	}
+				
 	protected BoundToType getBoundToType()
 	{
 		if(type != null)
 			return type;
-		if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(CMProps.isState(CMProps.HostState.RUNNING))
 		{
 			final String text=super.text();
 			if(text.length()>0)
@@ -158,8 +171,7 @@ public class Prop_LocationBound extends Property
 			if(affected instanceof MOB)
 			{
 				final MOB M=(MOB)affected;
-				final MOB mF=M.amUltimatelyFollowing();
-				if((mF!=null)&&(mF.isPlayer()))
+				if((M.amFollowing()!=null)&&(M.getGroupLeader().isPlayer()))
 					return true;
 			}
 			else

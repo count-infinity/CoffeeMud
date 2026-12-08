@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -165,8 +165,9 @@ public class Prayer_DepleteScroll extends Prayer
 								if(((Scroll)target).usesRemaining()>0)
 									((Scroll)target).setUsesRemaining(((Scroll)target).usesRemaining()-1);
 								M.addAbility((Ability)A.copyOf());
-								final CMMsg cmsg=CMClass.getMsg(M,null,A,CMMsg.TYP_CAST_SPELL,L("You feel @x1 release <O-NAME>",target.Name()),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null);
-								R.send(mob, cmsg);
+								final CMMsg cmsg=CMClass.getMsg(M,null,A,CMMsg.TYP_CAST_SPELL,CMMsg.NO_EFFECT,CMMsg.MASK_ALWAYS|CMMsg.TYP_CAST_SPELL,
+										L("You feel @x1 release <O-NAME>",target.Name()));
+								R.send(M, cmsg);
 							}
 						}
 						finally

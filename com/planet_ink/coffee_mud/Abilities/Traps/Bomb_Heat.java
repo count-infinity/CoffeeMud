@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -169,8 +169,8 @@ public class Bomb_Heat extends StdBomb
 				if(CMLib.english().startsWithAnArticle(name))
 					name=name.substring(name.indexOf(' ')+1).trim();
 				final Food F = (Food)CMClass.getBasicItem("GenFood");
-				F.setName("some cooked "+name);
-				F.setDisplayText(F.Name()+" is sitting here");
+				F.setName(L("some cooked @x1",name));
+				F.setDisplayText(L("@x1 is sitting here",F.Name()));
 				F.basePhyStats().setWeight(weight);
 				F.setNourishment(weight/5);
 				F.setBite(250>F.nourishment()?F.nourishment():250);

@@ -15,7 +15,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine.MPContext;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -24,11 +24,12 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ScriptableObject;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -69,19 +70,22 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 	protected int		waitRemaining		= -1;
 	protected int		ticksRemaining		= -1;
 	protected long		lastStartDateTime	= System.currentTimeMillis();
-	private boolean		stoppingQuest		= false;
+	protected boolean	stoppingQuest		= false;
 	protected int		spawn				= Quest.Spawn.NO.ordinal();
-	private QuestState	questState			= new QuestState();
-	private boolean		copy				= false;
-	private int[]		resetData			= null;
+	protected QuestState questState			= new QuestState();
+	protected boolean	copy				= false;
+	protected int[]		resetData			= null;
+	protected TimeClock	popularClock		= null;
+	protected Area		areaGuessA			= null;
 
-	public PairList<String,StringBuffer>internalFiles		= null;
-	private final AtomicBoolean			suspended			= new AtomicBoolean(false);
-	protected final Map<String,Long>	stepEllapsedTimes	= Collections.synchronizedMap(new HashMap<String,Long>());
-	protected final Map<String,Long>	winners				= new CaselessTreeMap<Long>();
-	protected volatile Behavable		checkAcceptHost		= null;
-	protected volatile ScriptingEngine	checkAcceptEng		= null;
-	protected final Object[] 			objs				= new Object[ScriptingEngine.SPECIAL_NUM_OBJECTS];
+	protected final AtomicBoolean			starting			= new AtomicBoolean(false);
+	protected PairList<String, StringBuffer>internalFiles		= null;
+	protected final AtomicBoolean			suspended			= new AtomicBoolean(false);
+	protected final Map<String, Long>		stepEllapsedTimes	= Collections.synchronizedMap(new HashMap<String, Long>());
+	protected final Map<String, Long>		winners				= new CaselessTreeMap<Long>();
+	protected volatile Behavable			checkAcceptHost		= null;
+	protected volatile ScriptingEngine		checkAcceptEng		= null;
+	protected final Object[]				objs				= new Object[ScriptingEngine.SPECIAL_NUM_OBJECTS];
 
 	protected volatile int parseId = 0;
 	protected final static AtomicInteger globalParseId			= new AtomicInteger(0);
@@ -164,7 +168,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 	protected ScriptingEngine ensureEngine()
 	{
 		if((checkAcceptHost == null)
-		||(this.checkAcceptEng==null)
+		||(checkAcceptEng==null)
 		||((checkAcceptHost.fetchBehavior(checkAcceptEng.ID())!=checkAcceptEng)
 			&&(!CMParms.contains(checkAcceptHost.scripts(),checkAcceptEng))))
 		{
@@ -356,7 +360,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 				for(final Iterator<String> k=Resources.findResourceKeys(filename);k.hasNext();)
 				{
 					final String key=k.next();
-					if(key.startsWith("PARSEDPRG: ")&&(key.toUpperCase().endsWith(filename)))
+					if(key.startsWith("PARSEDPRG: ")&&(key.toUpperCase().indexOf(filename)>=0))
 					{
 						foundKey = true;
 						delThese.add(key);
@@ -529,19 +533,37 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 	{
 		List<String> parsedLine=null;
 		String var=null;
-		String val=null;
-		final List<List<String>> setScripts=CMLib.quests().getNextQuestScriptCommands(script,"SET",startAtLine);
+		final List<List<String>> setScripts=CMLib.quests().getNextQuestScriptCommands(script, "SET", startAtLine);
+		Area areaGuessA = null;
 		for(int v=0;v<setScripts.size();v++)
 		{
 			parsedLine=setScripts.get(v);
 			if(parsedLine.size()>1)
 			{
 				var=parsedLine.get(1).toUpperCase();
-				val=CMParms.combine(parsedLine,2);
 				if(isStat(var))
-					setStat(var,val);
+					setStat(var,CMParms.combine(parsedLine,2));
+				else // set the area guess
+				if(areaGuessA == null)
+				{
+					if(var.equalsIgnoreCase("AREA"))
+					{
+						final List<Area> areas = parseSetAreaLine(parsedLine,true);
+						if(areas.size()>0)
+							areaGuessA=areas.get(CMLib.dice().roll(1,areas.size(),-1));
+					}
+					else
+					if(var.equalsIgnoreCase("AREAGROUP"))
+					{
+						final List<Area> areas = parseSetAreaLine(parsedLine,false);
+						if(areas.size()>0)
+							areaGuessA=areas.get(CMLib.dice().roll(1,areas.size(),-1));
+					}
+				}
 			}
 		}
+		if(areaGuessA != null)
+			this.areaGuessA = areaGuessA;
 	}
 
 	@Override
@@ -571,7 +593,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 				((ScriptingEngine)B).registerDefaultQuest(this);
 		}
 		if((E instanceof Item)
-		&&((((Item)E).numBehaviors()>0)||(((Item)E).numScripts()>0))
+		&&((E.numBehaviors()>0)||(E.numScripts()>0))
 		&&(!CMLib.threads().isTicking(E, Tickable.TICKID_ITEM_BEHAVIOR)))
 		{
 			CMLib.threads().startTickDown(E,Tickable.TICKID_ITEM_BEHAVIOR,1);
@@ -642,25 +664,67 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		return choices;
 	}
 
-	private TimeClock getMysteryTimeNowFromState()
+	@Override
+	public Area getQuestArea()
 	{
-		TimeClock NOW=null;
-		if(questState.mysteryData==null)
-			return (TimeClock)CMLib.time().globalClock().copyOf();
-		if((questState.mysteryData.whereAt!=null)&&(questState.mysteryData.whereAt.getArea()!=null))
-			NOW=(TimeClock)questState.mysteryData.whereAt.getArea().getTimeObj().copyOf();
-		else
-		if((questState.mysteryData.whereHappened!=null)&&(questState.mysteryData.whereHappened.getArea()!=null))
-			NOW=(TimeClock)questState.mysteryData.whereHappened.getArea().getTimeObj().copyOf();
-		else
-		if((questState.room!=null)&&(questState.room.getArea()!=null))
-			NOW=(TimeClock)questState.room.getArea().getTimeObj().copyOf();
-		else
-		if(questState.area!=null)
-			NOW=(TimeClock)questState.area.getTimeObj().copyOf();
-		else
-			NOW=(TimeClock)CMLib.time().globalClock().copyOf();
-		return NOW;
+		if(questState != null)
+		{
+			if(questState.mysteryData!=null)
+			{
+				if((questState.mysteryData.whereAt!=null)
+				&&(questState.mysteryData.whereAt.getArea()!=null))
+					return questState.mysteryData.whereAt.getArea();
+				if((questState.mysteryData.whereHappened!=null)
+				&&(questState.mysteryData.whereHappened.getArea()!=null))
+					return questState.mysteryData.whereHappened.getArea();
+			}
+			if((questState.room!=null)
+			&&(questState.room.getArea()!=null))
+				return questState.room.getArea();
+			if((questState.roomGroup !=null)
+			&&(questState.roomGroup.size()>0)
+			&&(questState.roomGroup.get(0).getArea()!=null))
+				return questState.roomGroup.get(0).getArea();
+			if(questState.area!=null)
+				return questState.area;
+		}
+		if(this.areaGuessA != null)
+			return areaGuessA;
+		return null;
+	}
+
+	private TimeClock getQuestClock()
+	{
+		final Area areaA = getQuestArea();
+		if(areaA != null)
+			return (TimeClock)areaA.getTimeObj().copyOf();
+		TimeClock mostPopular = popularClock;
+		if(mostPopular == null)
+		{
+			final Map<TimeClock,int[]> popularClocks=new HashMap<TimeClock,int[]>();
+			mostPopular = CMLib.time().globalClock();
+			int most = 0;
+			for(final Enumeration<Area> a=CMLib.map().areas();a.hasMoreElements();)
+			{
+				final Area A = a.nextElement();
+				if(A == null)
+					continue;
+				final TimeClock C = A.getTimeObj();
+				if(C == null)
+					continue;
+				if(!popularClocks.containsKey(C))
+					popularClocks.put(C, new int[] {1});
+				else
+					popularClocks.get(C)[0]++;
+				if(popularClocks.get(C)[0] >= most)
+				{
+					most  = popularClocks.get(C)[0];
+					mostPopular = C;
+				}
+			}
+			popularClock = mostPopular;
+		}
+		return (TimeClock)mostPopular.copyOf();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -827,6 +891,149 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		return finalScript;
 	}
 
+	private List<Area> parseSetAreaLine(final List<String> p, final boolean assumeOne)
+	{
+		final List<String> names=new ArrayList<String>();
+		final List<Area> areas=new ArrayList<Area>();
+		if((p.size()>3)&&(p.get(2).equalsIgnoreCase("any")))
+		{
+			for(int ip=3;ip<p.size();ip++)
+				names.add(p.get(ip));
+		}
+		else
+		if((p.size()==3)&&(p.get(2).equalsIgnoreCase("all")))
+		{
+			for(final Enumeration<Area> a = CMLib.map().areas();a.hasMoreElements();)
+			{
+				final Area A = a.nextElement();
+				if((A!=null)&&(!CMLib.flags().isHidden(A)))
+					areas.add(A);
+			}
+		}
+		else
+		if((p.size()>3)&&(p.get(2).equalsIgnoreCase("mask")))
+		{
+			names.clear();
+			final String combined = CMParms.combine(p,3);
+			final MaskingLibrary.CompiledZMask zMask = CMLib.masking().getPreCompiledMask(combined);
+			for(final Enumeration<Area> a = CMLib.map().areas();a.hasMoreElements();)
+			{
+				final Area A = a.nextElement();
+				if((A!=null)
+				&&(!CMLib.flags().isHidden(A))
+				&&(CMLib.masking().maskCheck(zMask, A, true)))
+					areas.add(A);
+			}
+		}
+		else
+		if((p.size()>3)&&(p.get(2).equalsIgnoreCase("select:")))
+		{
+			names.clear();
+			final Set<Area> set = new HashSet<Area>();
+			final String combined = CMParms.combine(p,2);
+			try
+			{
+				for(final Map<String,Object> m : CMLib.percolator().doMQLSelectObjects(null, combined))
+				{
+					for(final String key : m.keySet())
+					{
+						final Object A = m.get(key);
+						if(A instanceof Area)
+							set.add((Area)A);
+					}
+				}
+				areas.addAll(set);
+			}
+			catch (final MQLException e)
+			{
+				Log.errOut(e);
+			}
+		}
+		else
+		if(assumeOne)
+			names.add(CMParms.combine(p,2));
+		else
+		{
+			for(int ip=2;ip<p.size();ip++)
+				names.add(p.get(ip));
+		}
+		for(int n=0;n<names.size();n++)
+		{
+			final String areaName=names.get(n);
+			final int oldSize=areas.size();
+			if(areaName.equalsIgnoreCase("any"))
+				areas.add(CMLib.map().getRandomArea());
+			else
+			if(areaName.startsWith("#")&&(CMLib.map().isTaggedObject(areaName.substring(1), null)))
+			{
+				for(final Enumeration<Taggable> t = CMLib.map().getTaggedObjects(areaName.substring(1));t.hasMoreElements();)
+				{
+					final Taggable T = t.nextElement();
+					if(T instanceof Area)
+						areas.add((Area)T);
+				}
+			}
+			if(oldSize==areas.size())
+			{
+				for (final Enumeration<Area> e = CMLib.map().areas(); e.hasMoreElements(); )
+				{
+					final Area A2 = e.nextElement();
+					if (A2.Name().equalsIgnoreCase(areaName))
+					{
+						areas.add(A2);
+						break;
+					}
+				}
+			}
+			if(oldSize==areas.size())
+			{
+				for(final Enumeration<Boardable> e=CMLib.map().ships();e.hasMoreElements();)
+				{
+					final Boardable ship=e.nextElement();
+					final Area A2=(ship != null) ? ship.getArea() : null;
+					if(A2 != null)
+					{
+						if (A2.Name().equalsIgnoreCase(areaName))
+						{
+							areas.add(A2);
+							break;
+						}
+					}
+				}
+			}
+			if(oldSize==areas.size())
+			{
+				for(final Enumeration<Area> e=CMLib.map().areas();e.hasMoreElements();)
+				{
+					final Area A2=e.nextElement();
+					if(CMLib.english().containsString(A2.Name(),areaName))
+					{
+						areas.add(A2);
+						break;
+					}
+				}
+			}
+			if(oldSize==areas.size())
+			{
+				for(final Enumeration<Boardable> e=CMLib.map().ships();e.hasMoreElements();)
+				{
+					final Boardable ship=e.nextElement();
+					final Area A2=(ship != null) ? ship.getArea() : null;
+					if(A2 != null)
+					{
+						if(CMLib.english().containsString(A2.Name(),areaName))
+						{
+							areas.add(A2);
+							break;
+						}
+					}
+				}
+			}
+		}
+		return areas;
+	}
+
+
 	@SuppressWarnings("unchecked")
 	public void parseQuestScript(List<?> script, final List<Object> args, final int startLine)
 	{
@@ -884,6 +1091,25 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 					{
 						final JScriptQuest scope = new JScriptQuest(this,q);
 						cx.initStandardObjects(scope);
+						cx.setClassShutter(new ClassShutter()
+						{
+							@Override
+							public boolean visibleToScripts(final String fullClassName)
+							{
+								if(fullClassName.startsWith("java.io.")
+								||fullClassName.startsWith("java.nio.")
+								||fullClassName.startsWith("java.lang.Runtime")
+								||fullClassName.startsWith("java.lang.ProcessBuilder")
+								||fullClassName.startsWith("java.lang.reflect")
+								||fullClassName.startsWith("java.security")
+								||fullClassName.startsWith("sun.")
+								||fullClassName.startsWith("com.sun.")
+								||fullClassName.startsWith("org.mozilla.javascript")
+								||fullClassName.startsWith("java.rmi."))
+									return false;
+								return true;
+							}
+						});
 						scope.defineFunctionProperties(JScriptQuest.functions,
 													   JScriptQuest.class,
 													   ScriptableObject.DONTENUM);
@@ -1021,78 +1247,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						{
 							q.area=null;
 						}
-						final List<String> names=new ArrayList<String>();
-						final List<Area> areas=new ArrayList<Area>();
-						if((p.size()>3)&&(p.get(2).equalsIgnoreCase("any")))
-						{
-							for(int ip=3;ip<p.size();ip++)
-								names.add(p.get(ip));
-						}
-						else
-							names.add(CMParms.combine(p,2));
-						for(int n=0;n<names.size();n++)
-						{
-							final String areaName=names.get(n);
-							final int oldSize=areas.size();
-							if(areaName.equalsIgnoreCase("any"))
-								areas.add(CMLib.map().getRandomArea());
-							if(oldSize==areas.size())
-							{
-								for (final Enumeration<Area> e = CMLib.map().areas(); e.hasMoreElements(); )
-								{
-									final Area A2 = e.nextElement();
-									if (A2.Name().equalsIgnoreCase(areaName))
-									{
-										areas.add(A2);
-										break;
-									}
-								}
-							}
-							if(oldSize==areas.size())
-							{
-								for(final Enumeration<Boardable> e=CMLib.map().ships();e.hasMoreElements();)
-								{
-									final Boardable ship=e.nextElement();
-									final Area A2=(ship != null) ? ship.getArea() : null;
-									if(A2 != null)
-									{
-										if (A2.Name().equalsIgnoreCase(areaName))
-										{
-											areas.add(A2);
-											break;
-										}
-									}
-								}
-							}
-							if(oldSize==areas.size())
-							{
-								for(final Enumeration<Area> e=CMLib.map().areas();e.hasMoreElements();)
-								{
-									final Area A2=e.nextElement();
-									if(CMLib.english().containsString(A2.Name(),areaName))
-									{
-										areas.add(A2);
-										break;
-									}
-								}
-							}
-							if(oldSize==areas.size())
-							{
-								for(final Enumeration<Boardable> e=CMLib.map().ships();e.hasMoreElements();)
-								{
-									final Boardable ship=e.nextElement();
-									final Area A2=(ship != null) ? ship.getArea() : null;
-									if(A2 != null)
-									{
-										if(CMLib.english().containsString(A2.Name(),areaName))
-										{
-											areas.add(A2);
-											break;
-										}
-									}
-								}
-							}
-						}
+						final List<Area> areas = parseSetAreaLine(p,true);
 						if(areas.size()>0)
 							q.area=areas.get(CMLib.dice().roll(1,areas.size(),-1));
 						if(q.area==null)
@@ -1112,42 +1267,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						q.roomGroup=null;
 						if(p.size()<3)
 							continue;
-						final List<String> names=new ArrayList<String>();
-						final List<Area> areas=new ArrayList<Area>();
-						for(int ip=2;ip<p.size();ip++)
-							names.add(p.get(ip));
-						for(int n=0;n<names.size();n++)
-						{
-							final String areaName=names.get(n);
-							final int oldSize=areas.size();
-							if(areaName.equalsIgnoreCase("any"))
-								areas.add(CMLib.map().getRandomArea());
-							final boolean addAll=areaName.equalsIgnoreCase("all");
-							if(oldSize==areas.size())
-							{
-								if(addAll)
-								{
-									for (final Enumeration<Area> e = CMLib.map().areas(); e.hasMoreElements(); )
-									{
-										final Area A2=e.nextElement();
-										if(!areas.contains(A2))
-											areas.add(A2);
-									}
-								}
-								else
-								{
-									Area A2=CMLib.map().findArea(areaName);
-									if(A2 == null)
-									{
-										final Boardable ship=CMLib.map().findShip(areaName, true);
-										if(ship != null)
-											A2=ship.getArea();
-									}
-									if((A2!=null)&&(!areas.contains(A2)))
-										areas.add(A2);
-								}
-							}
-						}
+						final List<Area> areas = parseSetAreaLine(p,false);
 						if(areas.size()>0)
 						{
 							q.roomGroup=Collections.synchronizedList(new ArrayList<Room>());
@@ -1210,8 +1330,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 											{
 												final MOB M2=R2.fetchInhabitant(i);
 												if((M2!=null)
-												&&(M2.isMonster())
-												&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+												&&(!M2.isPlayer())
+												&&(!M2.getGroupLeader().isPlayer()))
 												{
 													if(mobType.equalsIgnoreCase("any"))
 														choices.add(M2);
@@ -1236,8 +1356,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 										for(final MOB M2 : q.mobGroup)
 										{
 											if((M2!=null)
-											&&(M2.isMonster())
-											&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+											&&(!M2.isPlayer())
+											&&(!M2.getGroupLeader().isPlayer()))
 											{
 												if(mobType.equalsIgnoreCase("any"))
 													choices.add(M2);
@@ -1266,8 +1386,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 								{
 									final MOB M2=choices.get(i);
 									if((M2!=null)
-									&&(M2.isMonster())
-									&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+									&&(!M2.isPlayer())
+									&&(!M2.getGroupLeader().isPlayer()))
 									{
 										if((CMClass.classID(M2).toUpperCase().indexOf(mobType)>=0)
 										||(M2.charStats().getMyRace().racialCategory().toUpperCase().indexOf(mobType)>=0)
@@ -1342,6 +1462,23 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 							final List<MOB> choices3=new ArrayList<MOB>();
 							try
 							{
+								if(mobName.startsWith("#")&&(CMLib.map().isTaggedObject(mobName.substring(1), null)))
+								{
+									for(final Enumeration<Taggable> t = CMLib.map().getTaggedObjects(mobName.substring(1));t.hasMoreElements();)
+									{
+										final Taggable T = t.nextElement();
+										if((T instanceof MOB)
+										&&(!((MOB)T).isPlayer())
+										&&(!((MOB)T).getGroupLeader().isPlayer()))
+										{
+											if((mask!=null)&&(!CMLib.masking().maskCheck(mask,(MOB)T,true)))
+												continue;
+											choices=choices0;
+											choices0.add((MOB)T);
+										}
+									}
+								}
+								else
 								for(final Enumeration<Room> e=getAppropriateRoomSet(q);e.hasMoreElements();)
 								{
 									final Room R2=e.nextElement();
@@ -1349,8 +1486,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 									{
 										final MOB M2=R2.fetchInhabitant(i);
 										if((M2!=null)
-										&&(M2.isMonster())
-										&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+										&&(!M2.isPlayer())
+										&&(!M2.getGroupLeader().isPlayer()))
 										{
 											if(CMLib.masking().maskCheck(mask,M2,true))
 											{
@@ -1495,6 +1632,21 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 							final boolean addAll=itemName.equalsIgnoreCase("all");
 							try
 							{
+								if(itemName.startsWith("#")&&(CMLib.map().isTaggedObject(itemName.substring(1), null)))
+								{
+									for(final Enumeration<Taggable> t = CMLib.map().getTaggedObjects(itemName.substring(1));t.hasMoreElements();)
+									{
+										final Taggable T = t.nextElement();
+										if(T instanceof Item)
+										{
+											if((mask!=null)&&(!CMLib.masking().maskCheck(mask,(Item)T,true)))
+												continue;
+											choices=choices0;
+											choices0.add((Item)T);
+										}
+									}
+								}
+								else
 								for(final Enumeration<Room> e=getAppropriateRoomSet(q);e.hasMoreElements();)
 								{
 									final Room R2=e.nextElement();
@@ -1856,7 +2008,9 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						}
 					}
 					else
-					if(cmd.equals("ROOM")||cmd.equals("ROOMGROUP")||cmd.equals("ROOMGROUPAROUND"))
+					if(cmd.equals("ROOM")
+					||cmd.equals("ROOMGROUP")
+					||cmd.equals("ROOMGROUPAROUND"))
 					{
 						int range=0;
 						if(cmd.equals("ROOM"))
@@ -1945,6 +2099,21 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 							{
 								final boolean addAll=localeName.equalsIgnoreCase("any")
 											 ||localeName.equalsIgnoreCase("all");
+								if(localeName.startsWith("#")&&(CMLib.map().isTaggedObject(localeName.substring(1), null)))
+								{
+									for(final Enumeration<Taggable> t = CMLib.map().getTaggedObjects(localeName.substring(1));t.hasMoreElements();)
+									{
+										final Taggable T = t.nextElement();
+										if(T instanceof Room)
+										{
+											if((mask!=null)&&(!CMLib.masking().maskCheck(mask,(Room)T,true)))
+												continue;
+											choices=choices0;
+											choices0.add((Room)T);
+										}
+									}
+								}
+								else
 								for(final Enumeration<Room> r=getAppropriateRoomSet(q, useThese);r.hasMoreElements();)
 								{
 									final Room R2=r.nextElement();
@@ -2058,8 +2227,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 								for(final MOB M2 : q.mobGroup)
 								{
 									if((M2!=null)
-									&&(M2.isMonster())
-									&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+									&&(!M2.isPlayer())
+									&&(!M2.getGroupLeader().isPlayer()))
 									{
 										if(!CMLib.masking().maskCheck(mask,M2,true))
 											continue;
@@ -2080,8 +2249,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 											{
 												final MOB M2=R2.fetchInhabitant(i);
 												if((M2!=null)
-												&&(M2.isMonster())
-												&&((M2.amUltimatelyFollowing()==null)||(M2.amUltimatelyFollowing().isMonster())))
+												&&(!M2.isPlayer())
+												&&(!M2.getGroupLeader().isPlayer()))
 												{
 													if(!CMLib.masking().maskCheck(mask,M2,true))
 														continue;
@@ -2729,7 +2898,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						if(p.size()<3)
 							continue;
 						V2=new ArrayList<TimeClock>();
-						final TimeClock NOW=getMysteryTimeNowFromState();
+						final TimeClock NOW=getQuestClock();
 						if(cmd.equals("WHENHAPPENEDGROUP"))
 						{
 							q.mysteryData.whenHappenedGroup=Collections.synchronizedList(V2);
@@ -2795,7 +2964,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						}
 						if(p.size()<3)
 							continue;
-						final TimeClock NOW=getMysteryTimeNowFromState();
+						final TimeClock NOW=getQuestClock();
 						TimeClock TC=null;
 						final String numStr=CMParms.combine(p,2);
 						if(!CMath.isMathExpression(numStr))
@@ -3971,7 +4140,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 							errorOccurred(q,isQuiet,"Quest '"+name()+"', cannot give script, script not given.");
 							break;
 						}
-						final String val=CMParms.rest(s,2);
+						final String val=CMParms.combine(p,2);
 						List<Environmental> toSet=new ArrayList<Environmental>();
 						if(q.envObject instanceof List)
 							toSet=(List<Environmental>)q.envObject;
@@ -4267,99 +4436,131 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 	// will call stopQuestInternal first to shut it down.
 	public boolean startQuestInternal()
 	{
-		final String prefix = CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS)?("QuestScript#"+parseId+" "):"";
-		if(prefix.length()>0)
-			Log.debugOut("Quest",prefix+name()+" Start Internal called ("+running()+": resetting state and starting from scratch.");
-
-		if(running())
+		if(!this.starting.getAndSet(true))
 		{
-			stopQuestInternal();
-			resetData=null;
-		}
-
-		final List<Object> args=new ArrayList<Object>();
-		questState=new QuestState();
-		final List<Object> baseScript=parseLoadScripts(script(),new ArrayList<Object>(),args,true);
-		if((!isCopy())
-		&&(getSpawn()!=Quest.Spawn.NO.ordinal()))
-		{
-			final Spawn spawn = Quest.Spawn.values()[getSpawn()];
-			switch(spawn)
+			try
 			{
-			case NO:
-				break;
-			case FIRST:
-			case TRUE:
-			case ONCE:
-				spawnQuest(script(),baseScript,false, spawn == Quest.Spawn.ONCE);
-				break;
-			case ANY:
-			case ANYONCE:
+				final String prefix = CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS)?("QuestScript#"+parseId+" "):"";
+				if(prefix.length()>0)
+					Log.debugOut("Quest",prefix+name()+" Start Internal called ("+running()+": resetting state and starting from scratch.");
+
+				if(running())
 				{
-					final List<String> parsed=CMLib.quests().parseQuestSteps(parseFinalQuestScript(baseScript),0,false);
-					final String stepScript = parsed.size()==0?"":parsed.get(CMLib.dice().roll(1, parsed.size(), -1));
-					spawnQuest(stepScript,baseScript,true, spawn == Quest.Spawn.ANYONCE);
-					break;
+					stopQuestInternal();
+					resetData=null;
 				}
-			case ALL:
-			case ALLONCE:
+
+				final List<Object> args=new ArrayList<Object>();
+				questState=new QuestState();
+				final List<Object> baseScript=parseLoadScripts(script(),new ArrayList<Object>(),args,true);
+				if((!isCopy())
+				&&(getSpawn()!=Quest.Spawn.NO.ordinal()))
 				{
-					final List<String> parsed=CMLib.quests().parseQuestSteps(parseFinalQuestScript(baseScript),0,false);
-					for(int p=0;p<parsed.size();p++)
-						spawnQuest(parsed.get(p),baseScript,true, spawn == Quest.Spawn.ALLONCE);
-					break;
+					final Spawn spawn = Quest.Spawn.values()[getSpawn()];
+					switch(spawn)
+					{
+					case NO:
+						break;
+					case FIRST:
+					case TRUE:
+					case ONCE:
+						spawnQuest(script(),baseScript,false, spawn == Quest.Spawn.ONCE);
+						break;
+					case ANY:
+					case ANYONCE:
+						{
+							final List<String> parsed=CMLib.quests().parseQuestSteps(parseFinalQuestScript(baseScript),0,false);
+							final String stepScript = parsed.size()==0?"":parsed.get(CMLib.dice().roll(1, parsed.size(), -1));
+							spawnQuest(stepScript,baseScript,true, spawn == Quest.Spawn.ANYONCE);
+							break;
+						}
+					case ALL:
+					case ALLONCE:
+						{
+							final List<String> parsed=CMLib.quests().parseQuestSteps(parseFinalQuestScript(baseScript),0,false);
+							for(int p=0;p<parsed.size();p++)
+								spawnQuest(parsed.get(p),baseScript,true, spawn == Quest.Spawn.ALLONCE);
+							break;
+						}
+					}
+					lastStartDateTime=System.currentTimeMillis();
+					enterDormantState();
+					return false; // always return false, since, per se, this quest is NOT started.
 				}
-			}
-			lastStartDateTime=System.currentTimeMillis();
-			enterDormantState();
-			return false; // always return false, since, per se, this quest is NOT started.
-		}
-		try
-		{
-			parseQuestScript(baseScript,args,0);
-		}
-		catch(final Exception t)
-		{
-			questState.error=true;
-			Log.errOut("DefaultQuest",t);
-		}
-		if(questState.error)
-		{
-			if(!questState.beQuiet)
-			{
-				int retry=0;
-				if((durable)&&(resetData==null))
-					retry=10;
+				try
+				{
+					parseQuestScript(baseScript,args,0);
+				}
+				catch(final Exception t)
+				{
+					questState.error=true;
+					Log.errOut("DefaultQuest",t);
+				}
+				if(questState.error)
+				{
+					if(!questState.beQuiet)
+					{
+						int retry=0;
+						if((durable)&&(resetData==null))
+							retry=10;
+						else
+						if(resetData!=null)
+							retry=resetData[0];
+						Log.errOut("Quest",prefix+"Errors starting '"
+								+name()
+								+"', quest not started"
+								+((retry>0)?", retry in "+retry+".":"."));
+					}
+					if((durable)&&(resetData==null))
+					{
+						resetQuest(10);
+						return false;
+					}
+					CMLib.coffeeTables().bump(this,CoffeeTableRow.STAT_QUESTFAILEDSTART);
+				}
 				else
-				if(resetData!=null)
-					retry=resetData[0];
-				Log.errOut("Quest",prefix+"Errors starting '"
-						+name()
-						+"', quest not started"
-						+((retry>0)?", retry in "+retry+".":"."));
+				if(!questState.done)
+					Log.errOut("Quest",prefix+"Nothing parsed in '"+name()+"', quest not started.");
+				else
+				if(duration()<0)
+				{
+					Log.errOut("Quest",prefix+"No duration, quest '"+name()+"' not started.");
+					questState.error=true;
+				}
+				if((!questState.error)&&(questState.done))
+				{
+					//TODO: send some global notice?  but receivers will want details....
+					boolean delmob=false;
+					MOB M=questState.getStateMob();
+					if(M == null)
+					{
+						delmob=true;
+						final Room R = questState.getStateRoom();
+						if(R != null)
+							M=CMLib.map().getFactoryMOB(R);
+						else
+							M=CMLib.map().getFactoryMOBInAnyRoom();
+						delmob=true;
+					}
+					try
+					{
+						CMLib.map().sendGlobalMessage(M, CMMsg.TYP_QUESTSTART, CMClass.getMsg(M, CMMsg.TYP_QUESTSTART, this.name()));
+						enterRunningState();
+					}
+					finally
+					{
+						if(delmob)
+							M.destroy();
+					}
+					return true;
+				}
+				stopQuestInternal();
 			}
-			if((durable)&&(resetData==null))
+			finally
 			{
-				resetQuest(10);
-				return false;
+				starting.set(false);
 			}
-			CMLib.coffeeTables().bump(this,CoffeeTableRow.STAT_QUESTFAILEDSTART);
 		}
-		else
-		if(!questState.done)
-			Log.errOut("Quest",prefix+"Nothing parsed in '"+name()+"', quest not started.");
-		else
-		if(duration()<0)
-		{
-			Log.errOut("Quest",prefix+"No duration, quest '"+name()+"' not started.");
-			questState.error=true;
-		}
-		if((!questState.error)&&(questState.done))
-		{
-			enterRunningState();
-			return true;
-		}
-		stopQuestInternal();
 		return false;
 	}
 
@@ -4418,7 +4619,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 							final MOB M=CMClass.getFactoryMOB(P.name(),P.phyStats().level(),CMLib.map().roomLocation(P));
 							try
 							{
-								for(final Enumeration<ScriptingEngine> se= ((Behavable)P).scripts(); se.hasMoreElements();)
+								for(final Enumeration<ScriptingEngine> se= P.scripts(); se.hasMoreElements();)
 								{
 									final ScriptingEngine SE=se.nextElement();
 									if(SE!=null)
@@ -4455,12 +4656,14 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 						if(P instanceof Item)
 						{
 							if((CMath.bset(P.basePhyStats().disposition(),PhyStats.IS_UNSAVABLE))
-							&&(!((Item)P).amDestroyed()))
+							&&(!P.amDestroyed()))
 							{
 								if(debug)
 									Log.debugOut("QuestScript#"+parseId+": Destroying "+P.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(P)));
-								((Item)P).destroy();
+								P.destroy();
 							}
+							else
+								PO.restoreOwner();
 						}
 						else
 						if(P instanceof MOB)
@@ -4558,7 +4761,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 									Behavior B=BB.fetchBehavior(((Behavior)O).ID());
 									if((E instanceof MOB)&&(B instanceof ScriptingEngine))
 										((ScriptingEngine)B).endQuest((PhysicalAgent)E,(MOB)E,name());
-									if((V.size()>2)
+									if((V.size()>2) // existing parms always means restoring changed parms
 									&&(V.get(2) instanceof String))
 									{
 										if(B==null)
@@ -4572,7 +4775,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 										if(debug)
 											Log.debugOut("QuestScript#"+parseId+": Reverting bparms on "+B.name()+" on "+E.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(E)));
 									}
-									else
+									else // lack of parms means the behavior was new, so remove it
 									if(B!=null)
 									{
 										if(debug)
@@ -4923,10 +5126,31 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		}
 		cleanQuestStep(0);
 		stoppingQuest=true;
-		if(!isCopy())
-			setScript(script(),true); // causes wait times/name to reload
-		enterDormantState();
-		stoppingQuest=false;
+		boolean delmob=false;
+		MOB M=questState.getStateMob();
+		if(M == null)
+		{
+			delmob=true;
+			final Room R = questState.getStateRoom();
+			if(R != null)
+				M=CMLib.map().getFactoryMOB(R);
+			else
+				M=CMLib.map().getFactoryMOBInAnyRoom();
+			delmob=true;
+		}
+		try
+		{
+			if(!isCopy())
+				setScript(script(),true); // causes wait times/name to reload
+			CMLib.map().sendGlobalMessage(M, CMMsg.TYP_QUESTSTOP, CMClass.getMsg(M, CMMsg.TYP_QUESTSTOP, this.name()));
+			enterDormantState();
+		}
+		finally
+		{
+			if(delmob)
+				M.destroy();
+			stoppingQuest=false;
+		}
 	}
 
 	@Override
@@ -4970,8 +5194,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 					return false;
 				final int mudmonth=CMath.s_parseIntExpression(sd2.substring(0,x));
 				final int mudday=CMath.s_parseIntExpression(sd2.substring(x+1));
-				final TimeClock C=(TimeClock)CMLib.time().globalClock().copyOf();
-				final TimeClock NOW=CMLib.time().globalClock();
+				final TimeClock NOW=getQuestClock();
+				final TimeClock C=(TimeClock)NOW.copyOf();
 				C.setMonth(mudmonth);
 				C.setDayOfMonth(mudday);
 				C.setHourOfDay(0);
@@ -4995,7 +5219,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 				int year=Calendar.getInstance().get(Calendar.YEAR);
 				long distance=CMLib.time().string2Millis(month+"/"+day+"/"+year+" 12:00 AM");
 				final Calendar C=Calendar.getInstance();
-				final long today=CMLib.time().string2Millis((C.get(Calendar.MONTH)+1)+"/"+C.get(Calendar.DAY_OF_MONTH)+"/"+C.get(Calendar.YEAR)+" 12:00 AM");
+				final String todayStr = (C.get(Calendar.MONTH)+1)+"/"+C.get(Calendar.DAY_OF_MONTH)+"/"+C.get(Calendar.YEAR)+" 12:00 AM";
+				final long today=CMLib.time().string2Millis(todayStr);
 				while(distance<today)
 					distance=CMLib.time().string2Millis(month+"/"+day+"/"+(++year)+" 12:00 AM");
 				waitRemaining=(int)((distance-today)/CMProps.getTickMillis());
@@ -5205,8 +5430,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		if(tickID!=Tickable.TICKID_QUEST)
 			return false;
 		if(CMSecurity.isDisabled(CMSecurity.DisFlag.QUESTS)
-		||(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-		||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		||(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+		||(!CMProps.isState(CMProps.HostState.RUNNING))
 		||(suspended()))
 			return true;
 
@@ -5396,6 +5621,14 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		if(affected==null)
 			return;
 		runtimeRegisterObject(affected);
+		if(CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS))
+		{
+			final boolean exists = affected.fetchEffect(abilityID) != null;
+			String msg =  "QuestScript#"+parseId+": Registering ";
+			msg += give ? "given ": "a ";
+			msg += exists ? "existing " : "missing ";
+			Log.debugOut(msg+" effect "+abilityID+" on "+affected.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(affected)));
+		}
 		final List<Object> V=Collections.synchronizedList(new ArrayList<Object>());
 		V.add(affected);
 		Ability A4=affected.fetchEffect(abilityID);
@@ -5430,8 +5663,6 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		}
 		synchronized(questState)
 		{
-			if(CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS))
-				Log.debugOut("QuestScript#"+parseId+": Registering effect "+abilityID+" on "+affected.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(affected)));
 			questState.addons.add(V,Integer.valueOf(questState.preserveState));
 		}
 	}
@@ -5442,6 +5673,14 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		if(behaving==null)
 			return;
 		runtimeRegisterObject(behaving);
+		if(CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS))
+		{
+			final boolean exists = behaving.fetchBehavior(behaviorID) != null;
+			String msg =  "QuestScript#"+parseId+": Registering ";
+			msg += give ? "given ": "a ";
+			msg += exists ? "existing " : "missing ";
+			Log.debugOut(msg + " behavior "+behaviorID+" on "+behaving.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(behaving)));
+		}
 		final List<Object> V=Collections.synchronizedList(new ArrayList<Object>());
 		V.add(behaving);
 		Behavior B=behaving.fetchBehavior(behaviorID);
@@ -5472,8 +5711,6 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 		B.registerDefaultQuest(name());
 		synchronized(questState)
 		{
-			if(CMSecurity.isDebugging(DbgFlag.QUESTSCRIPTS))
-				Log.debugOut("QuestScript#"+parseId+": Registering effect "+behaviorID+" on "+behaving.Name()+" @"+CMLib.map().getApproximateExtendedRoomID(CMLib.map().roomLocation(behaving)));
 			questState.addons.add(V,Integer.valueOf(questState.preserveState));
 		}
 	}
@@ -5934,7 +6171,7 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			text=text.substring(0,x);
 			if((xml.length()>0)&&(internalFiles==null))
 			{
-				final List<XMLLibrary.XMLTag> topXMLV=CMLib.xml().parseAllXML(xml);
+				final List<XMLTag> topXMLV=CMLib.xml().parseAllXML(xml);
 				for(int t=0;t<topXMLV.size();t++)
 				{
 					final XMLTag filePiece=topXMLV.get(t);
@@ -6213,10 +6450,24 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			setName(val);
 			break;
 		case 2:
-			setDuration(CMLib.time().parseTickExpression(val));
+			try
+			{
+				setDuration(CMLib.time().parseTickExpression(getQuestClock(), val));
+			}
+			catch(final CMException e)
+			{
+				Log.errOut(name(),e.getMessage());
+			}
 			break;
 		case 3:
-			setMinWait(CMLib.time().parseTickExpression(val));
+			try
+			{
+				setMinWait(CMLib.time().parseTickExpression(getQuestClock(), val));
+			}
+			catch(final CMException e)
+			{
+				Log.errOut(name(),e.getMessage());
+			}
 			break;
 		case 4:
 			setMinPlayers(CMath.s_parseIntExpression(val));
@@ -6234,7 +6485,14 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			setStartMudDate(val);
 			break;
 		case 9:
-			setWaitInterval(CMLib.time().parseTickExpression(val));
+			try
+			{
+				setWaitInterval(CMLib.time().parseTickExpression(getQuestClock(), val));
+			}
+			catch(final CMException e)
+			{
+				Log.errOut(name(),e.getMessage());
+			}
 			break;
 		case 10:
 		{
@@ -6257,13 +6515,20 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			break;
 		case 15:
 			{
-				final int ticks=CMLib.time().parseTickExpression(val);
-				if(ticks == 0)
-					this.setCopy(false);
-				else
+				try
 				{
-					this.setDuration(ticks);
-					this.setCopy(true);
+					final int ticks=CMLib.time().parseTickExpression(getQuestClock(), val);
+					if(ticks == 0)
+						this.setCopy(false);
+					else
+					{
+						this.setDuration(ticks);
+						this.setCopy(true);
+					}
+				}
+				catch(final CMException e)
+				{
+					Log.errOut(name(),e.getMessage());
 				}
 			}
 			break;
@@ -6274,10 +6539,17 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			this.category = val;
 			break;
 		default:
-			if((code.toUpperCase().trim().equalsIgnoreCase("REMAINING"))&&(running()))
-				ticksRemaining=CMLib.time().parseTickExpression(val);
-			else
-				questState.vars.put(code.toUpperCase().trim(), val);
+			try
+			{
+				if((code.toUpperCase().trim().equalsIgnoreCase("REMAINING"))&&(running()))
+					ticksRemaining=CMLib.time().parseTickExpression(getQuestClock(), val);
+				else
+					questState.vars.put(code.toUpperCase().trim(), val);
+			}
+			catch(final CMException e)
+			{
+				Log.errOut(name(),e.getMessage());
+			}
 			break;
 		}
 	}
@@ -6407,6 +6679,8 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 	{
 		public int preserveState;
 		public PhysicalAgent obj;
+		public Physical owner;
+		public Container container;
 		private static Converter<PreservedQuestObject, PhysicalAgent> converter = new Converter<PreservedQuestObject, PhysicalAgent>()
 		{
 			@Override
@@ -6416,10 +6690,49 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 			}
 		};
 
+		public void restoreOwner()
+		{
+			if((owner == null) || (obj == null) || (obj.amDestroyed()))
+				return;
+			if(obj instanceof Item)
+			{
+				if(((Item)obj).owner().isContent((Item)obj))
+					((ItemPossessor)owner).moveItemTo(container);
+			}
+			else
+			if((obj instanceof MOB)
+			&&(owner instanceof Room))
+				((Room)owner).bringMobHere((MOB)obj, false);
+		}
+
 		public PreservedQuestObject(final PhysicalAgent o, final int state)
 		{
 			this.obj = o;
 			this.preserveState = state;
+			if(o instanceof Item)
+			{
+				if((((Item)o).databaseID().length()>0)
+				&&(!CMath.bset(o.basePhyStats().disposition(),PhyStats.IS_UNSAVABLE)))
+				{
+					owner = ((Item)o).owner();
+					container = ((Item)o).container();
+				}
+				else
+					owner = null;
+			}
+			else
+			{
+				if(o instanceof MOB)
+				{
+					if(((MOB)o).databaseID().length()>0)
+						owner = ((MOB)o).location();
+					else
+						owner = null;
+				}
+				else
+					owner = null;
+				container = null;
+			}
 		}
 
 		public static Iterator<PhysicalAgent> getPOIter(final List<PreservedQuestObject> o)
@@ -6609,6 +6922,92 @@ public class DefaultQuest implements Quest, Tickable, CMObject
 				}
 			}
 			return O;
+		}
+
+		public MOB getStateMob()
+		{
+			if(worldObjects != null)
+			{
+				for(final PreservedQuestObject o : worldObjects)
+					if((o.obj instanceof MOB)&&(CMLib.flags().isInTheGame(o.obj, true)))
+						return (MOB)o.obj;
+			}
+			if((mob!=null)&&(CMLib.flags().isInTheGame(mob, true)))
+				return mob;
+			else
+			if(mobGroup != null)
+			{
+				for(final MOB M2 : mobGroup)
+					if((M2!=null)&&(CMLib.flags().isInTheGame(M2, true)))
+						return M2;
+			}
+			if((envObject instanceof MOB)&&(CMLib.flags().isInTheGame((MOB)envObject, true)))
+				return (MOB)envObject;
+			else
+			if(loadedMobs != null)
+			{
+				for(final MOB M2 : this.loadedMobs)
+					if((M2!=null)&&(CMLib.flags().isInTheGame(M2, true)))
+						return M2;
+			}
+			return null;
+		}
+
+		public Room getStateRoom()
+		{
+			final MOB M = getStateMob();
+			if((M!=null)&&(M.location()!=null)&&(CMLib.flags().isInTheGame(M, true)))
+				return M.location();
+			if(worldObjects != null)
+			{
+				for(final PreservedQuestObject o : worldObjects)
+					if((o.obj instanceof Room)&&(CMLib.flags().isInTheGame(o.obj, true)))
+						return (Room)o.obj;
+			}
+			if((room!=null)&&(CMLib.flags().isInTheGame(room, true)))
+				return room;
+			else
+			if(roomGroup != null)
+			{
+				for(final Room R2 : roomGroup)
+					if((R2!=null)&&(CMLib.flags().isInTheGame(R2, true)))
+						return R2;
+			}
+			if((envObject instanceof Room)&&(CMLib.flags().isInTheGame((Room)envObject, true)))
+				return (Room)envObject;
+			if(itemGroup != null)
+			{
+				for(final Item I2 : itemGroup)
+					if((I2!=null)&&(CMLib.flags().isInTheGame(I2, true)))
+					{
+						final Room R2 = CMLib.map().roomLocation(I2);
+						if(R2 != null)
+							return R2;
+					}
+			}
+			if(worldObjects != null)
+			{
+				for(final PreservedQuestObject o : worldObjects)
+					if((o.obj instanceof Area)&&(CMLib.flags().isInTheGame(o.obj, true)))
+					{
+						final Room R = ((Area)o.obj).getRandomProperRoom();
+						if(R != null)
+							return R;
+					}
+			}
+			if((area!=null)&&(CMLib.flags().isInTheGame(area, true)))
+			{
+				final Room R = area.getRandomProperRoom();
+				if(R != null)
+					return R;
+			}
+			if((envObject instanceof Area)&&(CMLib.flags().isInTheGame((Area)envObject, true)))
+			{
+				final Room R = ((Area)envObject).getRandomProperRoom();
+				if(R != null)
+					return R;
+			}
+			return null;
 		}
 	}
 

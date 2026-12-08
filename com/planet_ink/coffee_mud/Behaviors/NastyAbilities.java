@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,15 @@ public class NastyAbilities extends ActiveTicker
 	public String ID()
 	{
 		return "NastyAbilities";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(" + super.activeParmsFormat() + "/"
+				+ "([CHOICES(choices=FIGHTOK,CHECKLEVEL/prompt=Ability flag/colh=Flag)])"
+				+ ")..."
+				+ "(;([ZAPPERMASK(prompt=Ability mask/colh=Mask).. ]))";
 	}
 
 	@Override
@@ -117,9 +126,7 @@ public class NastyAbilities extends ActiveTicker
 					{
 						if(mask == null)
 						{
-							MOB followMOB=M;
-							if(M.amFollowing()!=null)
-								followMOB=M.amUltimatelyFollowing();
+							final MOB followMOB=M.getGroupLeader();
 							if((followMOB.getVictim()==mob)
 							||(followMOB.isMonster()))
 								continue;

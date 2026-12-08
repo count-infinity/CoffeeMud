@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -69,6 +69,15 @@ public class PlayerHelper extends StdBehavior
 				}
 			}
 		}
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+				+"([NUMBER(prompt=Num/colh=num)])"
+				+"(MSG=(\")[STRINGORNULL(prompt=Message/colh=msg)...](\"))"
+				+")...)";
 	}
 
 	@Override

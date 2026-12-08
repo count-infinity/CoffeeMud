@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -340,6 +340,17 @@ public interface ExpLevelLibrary extends CMLibrary
 	 * @return an array of xpmod objects
 	 */
 	public ModXP[] parseXPMods(final String modStr);
+
+	/**
+	 * When displaying an amount of experience points gained
+	 * or lost, before the word 'experience points', this
+	 * method is called to return the number as a string,
+	 * or an RP term.
+	 *
+	 * @param amount the amount of xp gained or lost
+	 * @return the string of the amount, or an adjective
+	 */
+	public String getXPAmountTerm(int amount);
 
 	/**
 	 * Modifies the given amount of experience and returns

@@ -10,13 +10,14 @@ import com.planet_ink.coffee_web.interfaces.DataBuffers;
 import com.planet_ink.coffee_web.interfaces.HTTPIOHandler;
 import com.planet_ink.coffee_web.interfaces.HTTPOutputConverter;
 import com.planet_ink.coffee_web.interfaces.HTTPRequest;
+import com.planet_ink.coffee_web.interfaces.HTTPResponse;
 import com.planet_ink.coffee_web.interfaces.ProtocolHandler;
 import com.planet_ink.coffee_web.util.CWDataBuffers;
 import com.planet_ink.coffee_web.util.CWThread;
 import com.planet_ink.coffee_web.util.CWConfig;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,7 +46,7 @@ public class HTTPException extends Exception
 {
 	private static final long 	serialVersionUID = 9016082700560347737L;
 
-	private final HTTPStatus 			status;		// status to return
+	private 	  HTTPStatus 			status;		// status to return
 	private final String 				body;		// optional body to send back with the error, usually ""
 	private final Map<HTTPHeader,String>errorHeaders = new Hashtable<HTTPHeader,String>(); // any optional/extraneous headers to send back
 	private final boolean				isDebugging;
@@ -77,6 +78,30 @@ public class HTTPException extends Exception
 			this.debugLogger=null;
 		}
 	}
+
+	/**
+	 * Construct new exception w/o a body but with a wrapped exception
+	 * @param e the exception to wrap
+	 */
+	public HTTPException(final Exception e)
+	{
+		super(e);
+		this.status = HTTPStatus.S500_INTERNAL_ERROR;
+		this.body="";
+		if(Thread.currentThread() instanceof CWThread)
+		{
+			this.config=((CWThread)Thread.currentThread()).getConfig();
+			this.isDebugging = config.isDebugging();
+			this.debugLogger=(isDebugging)?config.getLogger():null;
+		}
+		else
+		{
+			this.config=null;
+			this.isDebugging=false;
+			this.debugLogger=null;
+		}
+	}
+
 
 	/**
 	 * Construct new exception w/o a body
@@ -168,13 +193,13 @@ public class HTTPException extends Exception
 		{
 			str.append(HTTPHeader.Common.DATE.makeLine(HTTPIOHandler.DATE_FORMAT.format(date)));
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException e)
+		catch(final IndexOutOfBoundsException e)
 		{
 			try
 			{
 				str.append(HTTPHeader.Common.DATE.makeLine(HTTPIOHandler.DATE_FORMAT.format(new Date(System.currentTimeMillis()))));
 			}
-			catch(final java.lang.ArrayIndexOutOfBoundsException e2)
+			catch(final IndexOutOfBoundsException e2)
 			{
 			}
 		}
@@ -205,7 +230,11 @@ public class HTTPException extends Exception
 					if(converterClass != null)
 					{
 						final HTTPOutputConverter converter=converterClass.getDeclaredConstructor().newInstance();
-						finalBody=new CWDataBuffers(converter.convertOutput(config, request, errorFile, status, fileBytes.flushToBuffer()),0,true);
+						final HTTPResponse resp = new HTTPReqResponse();
+						resp.setStatusCode(status);
+						finalBody=new CWDataBuffers(converter.convertOutput(config, request, errorFile, resp, fileBytes.flushToBuffer()),0,true);
+						status = resp.getStatus();
+						headers.putAll(resp.getPopulatedHeaders());
 					}
 					else
 						finalBody=fileBytes;

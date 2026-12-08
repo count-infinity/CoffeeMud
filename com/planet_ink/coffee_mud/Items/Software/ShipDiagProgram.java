@@ -23,7 +23,7 @@ import java.io.*;
 import java.util.*;
 
 /*
- Copyright 2022-2024 Bo Zimmerman
+ Copyright 2022-2026 Bo Zimmerman
 
  Licensed under the Apache License, Version 2.0 (the "License");
  you may not use this file except in compliance with the License.
@@ -293,8 +293,8 @@ public class ShipDiagProgram extends GenShipProgram
 			if(((Item)shipSpaceObject).subjectToWearAndTear())
 				condPct = ((Item)shipSpaceObject).usesRemaining();
 			scr.append("^H");
-			scr.append(CMStrings.padRight(L("^gA"),2));
-			scr.append("^W").append(CMStrings.padRight(L("  "),6));
+			scr.append(CMStrings.padRight(("^gA"),2));
+			scr.append("^W").append(CMStrings.padRight("  ",6));
 			scr.append('^').append(getConditionColor(condPct));
 			scr.append(CMStrings.padRight(getConditionStr(condPct),8));
 			scr.append("^H").append(CMStrings.padRight(L("Ship Hull"),48));
@@ -308,11 +308,11 @@ public class ShipDiagProgram extends GenShipProgram
 				if(((Item)C).subjectToWearAndTear())
 					condPct = ((Item)C).usesRemaining();
 				scr.append("^H");
-				scr.append(CMStrings.padRight(C.activated()?L("^gA"):L("^rI"),2));
-				scr.append("^W").append(CMStrings.padRight(L("  "),6));
+				scr.append(CMStrings.padRight(C.activated()?("^gA"):("^rI"),2));
+				scr.append("^W").append(CMStrings.padRight("  ",6));
 				scr.append('^').append(getConditionColor(condPct));
 				scr.append(CMStrings.padRight(getConditionStr(condPct),8));
-				scr.append("^H").append(CMStrings.padRight(L(C.name()),48));
+				scr.append("^H").append(CMStrings.padRight(C.name(),48)); // object names presumed localized
 				scr.append("^.^N\n\r");
 			}
 		}
@@ -341,8 +341,8 @@ public class ShipDiagProgram extends GenShipProgram
 			if(((Item)shipSpaceObject).subjectToWearAndTear())
 				condPct = ((Item)shipSpaceObject).usesRemaining();
 			scr.append("^H");
-			scr.append(CMStrings.padRight(L("^gA"),2));
-			scr.append("^W").append(CMStrings.padRight(L("  "),6));
+			scr.append(CMStrings.padRight(("^gA"),2));
+			scr.append("^W").append(CMStrings.padRight("  ",6));
 			scr.append('^').append(getConditionColor(condPct));
 			scr.append(CMStrings.padRight(""+condPct+"%",8));
 			scr.append("^H").append(CMStrings.padRight(L("Ship Hull"),48));
@@ -357,11 +357,11 @@ public class ShipDiagProgram extends GenShipProgram
 				if(((Item)C).subjectToWearAndTear())
 					condPct = ((Item)C).usesRemaining();
 				scr.append("^H");
-				scr.append(CMStrings.padRight(C.activated()?L("^gA"):L("^rI"),2));
-				scr.append("^W").append(CMStrings.padRight(L("  "),6));
+				scr.append(CMStrings.padRight(C.activated()?("^gA"):("^rI"),2));
+				scr.append("^W").append(CMStrings.padRight("  ",6));
 				scr.append('^').append(getConditionColor(condPct));
 				scr.append(CMStrings.padRight(""+condPct+"%",8));
-				scr.append("^H").append(CMStrings.padRight(L(C.name()),48));
+				scr.append("^H").append(CMStrings.padRight(C.name(),48)); // item names presumed localized
 				scr.append("^.^N\n\r");
 			}
 		}
@@ -373,7 +373,7 @@ public class ShipDiagProgram extends GenShipProgram
 			header.append("^X");
 		final TimeClock C = CMLib.time().localClock(this);
 		final String time = C.getShortestTimeDescription();
-		header.append(CMStrings.centerPreserve(L(" -- Level 1 Diagnostic Report " + time+" -- "),60)).append("^.^N\n\r");
+		header.append(CMStrings.centerPreserve(L(" -- Level 1 Diagnostic Report @x1 -- ",time),60)).append("^.^N\n\r");
 		scr.insert(0, header.toString());
 		return scr.toString();
 	}
@@ -392,7 +392,7 @@ public class ShipDiagProgram extends GenShipProgram
 			if(((Item)shipSpaceObject).subjectToWearAndTear())
 				condPct = ((Item)shipSpaceObject).usesRemaining();
 			scr.append("^H");
-			scr.append(CMStrings.padRight(L("^gA"),2));
+			scr.append(CMStrings.padRight(("^gA"),2));
 			scr.append("^W").append(CMStrings.padRight(L("Cond: "),6));
 			scr.append('^').append(getConditionColor(condPct));
 			scr.append(CMStrings.padRight(""+condPct+"%",5));
@@ -412,7 +412,7 @@ public class ShipDiagProgram extends GenShipProgram
 				if(((Item)C).subjectToWearAndTear())
 					condPct = ((Item)C).usesRemaining();
 				scr.append("^H");
-				scr.append(CMStrings.padRight(C.activated()?L("^gA"):L("^rI"),2));
+				scr.append(CMStrings.padRight(C.activated()?("^gA"):("^rI"),2));
 				scr.append("^W").append(CMStrings.padRight(L("Cond: "),6));
 				scr.append('^').append(getConditionColor(condPct));
 				scr.append(CMStrings.padRight(""+condPct+"%",5));
@@ -425,7 +425,7 @@ public class ShipDiagProgram extends GenShipProgram
 				scr.append("^W").append(CMStrings.padRight(L("Pow: "),5));
 				scr.append(CMStrings.padRight(""+powerPerTick,5));
 				scr.append(" ");
-				scr.append("^H").append(CMStrings.padRight(L(C.name()),41));
+				scr.append("^H").append(CMStrings.padRight(C.name(),41)); // item names presumed localized
 				scr.append("^.^N\n\r");
 			}
 		}
@@ -437,7 +437,7 @@ public class ShipDiagProgram extends GenShipProgram
 			header.append("^X");
 		final TimeClock C = CMLib.time().localClock(this);
 		final String time = C.getShortestTimeDescription();
-		header.append(CMStrings.centerPreserve(L(" -- Level 2 Diagnostic Report " + time+" -- "),60)).append("^.^N\n\r");
+		header.append(CMStrings.centerPreserve(L(" -- Level 2 Diagnostic Report @x1 -- ",time),60)).append("^.^N\n\r");
 		scr.insert(0, header.toString());
 		return scr.toString();
 	}
@@ -456,7 +456,7 @@ public class ShipDiagProgram extends GenShipProgram
 			if(((Item)shipSpaceObject).subjectToWearAndTear())
 				condPct = ((Item)shipSpaceObject).usesRemaining();
 			scr.append("^H");
-			scr.append(CMStrings.padRight(L("^gA"),2));
+			scr.append(CMStrings.padRight(("^gA"),2));
 			scr.append("^W").append(CMStrings.padRight(L("Cond: "),6));
 			scr.append('^').append(getConditionColor(condPct));
 			scr.append(CMStrings.padRight(""+condPct+"%",5));
@@ -485,7 +485,7 @@ public class ShipDiagProgram extends GenShipProgram
 				if(((Item)C).subjectToWearAndTear())
 					condPct = ((Item)C).usesRemaining();
 				scr.append("^H");
-				scr.append(CMStrings.padRight(C.activated()?L("^gA"):L("^rI"),2));
+				scr.append(CMStrings.padRight(C.activated()?("^gA"):("^rI"),2));
 				scr.append("^W").append(CMStrings.padRight(L("Cond: "),6));
 				scr.append('^').append(getConditionColor(condPct));
 				scr.append(CMStrings.padRight(""+condPct+"%",5));
@@ -507,7 +507,7 @@ public class ShipDiagProgram extends GenShipProgram
 				scr.append('^').append(getConditionColor(efficiencyPct));
 				scr.append(CMStrings.padRight(""+efficiencyPct+"%",5));
 				scr.append(" ");
-				scr.append("^H").append(CMStrings.padRight(L(C.name()),41));
+				scr.append("^H").append(CMStrings.padRight(C.name(),41)); // item names presumed localized
 				scr.append("^.^N\n\r");
 			}
 		}
@@ -519,7 +519,7 @@ public class ShipDiagProgram extends GenShipProgram
 			header.append("^X");
 		final TimeClock C = CMLib.time().localClock(this);
 		final String time = C.getShortestTimeDescription();
-		header.append(CMStrings.centerPreserve(L(" -- Level 3 Diagnostic Report " + time+" -- "),60)).append("^.^N\n\r");
+		header.append(CMStrings.centerPreserve(L(" -- Level 3 Diagnostic Report @x1 -- ",time),60)).append("^.^N\n\r");
 		scr.insert(0, header.toString());
 		return scr.toString();
 	}

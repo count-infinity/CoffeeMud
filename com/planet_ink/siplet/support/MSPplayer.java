@@ -6,7 +6,7 @@ import java.util.*;
 import java.net.*;
 
 /*
-   Copyright 2000-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -75,10 +75,10 @@ public class MSPplayer extends Thread
 				if (url == null)
 					clip = ((Applet) applet).getAudioClip(((Applet) applet).getCodeBase(), key);
 				else
-					clip = ((Applet) applet).getAudioClip(new URL(url + key));
+					clip = ((Applet) applet).getAudioClip(new URI(url + key).toURL());
 			}
 		}
-		catch (final MalformedURLException m)
+		catch (final Exception m)
 		{
 			clip = null;
 			playing = false;

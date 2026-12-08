@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -166,13 +166,13 @@ public class Spell_MageClaws extends Spell
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> already <S-HAS-HAVE> mage claws."));
+			failureTell(mob,target,auto,L("<S-NAME> already <S-HAS-HAVE> mage claws."), commands);
 			return false;
 		}
 
 		if(!freeHands(target))
 		{
-			failureTell(mob,target,auto,L("<S-NAME> do(es) not have <S-HIS-HER> hands free."));
+			failureTell(mob,target,auto,L("<S-NAME> do(es) not have <S-HIS-HER> hands free."), commands);
 			return false;
 		}
 

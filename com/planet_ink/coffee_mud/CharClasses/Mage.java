@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -350,6 +350,7 @@ public class Mage extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_ClarifyScroll",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_FoolsGold",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_WallOfFire",false);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),13,"Spell_ResistPolymorph",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_Siphon",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_Portal",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),17,"Spell_RechargeWand",false);
@@ -360,6 +361,7 @@ public class Mage extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Spell_Delude",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Spell_ResistPetrification",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Spell_Summon",false);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Skill_ScrollFamiliarity",true);
 		if(!ID().equals("Transmuter"))
 		{
 			CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Spell_FindPlanarFamiliar", ID().equals("Conjurer")?25:0, "", false,

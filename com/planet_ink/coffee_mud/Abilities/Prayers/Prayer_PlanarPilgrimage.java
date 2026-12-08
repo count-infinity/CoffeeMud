@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ExpertiseLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TimeManager;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -27,7 +27,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -113,11 +113,11 @@ public class Prayer_PlanarPilgrimage extends Prayer
 			quest1.enterDormantState();
 			CMLib.quests().delQuest(quest1);
 			if(affected instanceof MOB)
-				((MOB)affected).tell("You have failed the planar pilgrimage.");
+				((MOB)affected).tell(L("You have failed the planar pilgrimage."));
 		}
 		else
 		if(affected instanceof MOB)
-			((MOB)affected).tell("You have failed the planar pilgrimage.");
+			((MOB)affected).tell(L("You have failed the planar pilgrimage."));
 		super.unInvoke();
 	}
 
@@ -137,7 +137,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 	}
 
 	@Override
-	protected int getTicksBetweenCasts()
+	public int getTicksBetweenCasts()
 	{
 		return (int)CMProps.getTicksPerDay();
 	}
@@ -186,7 +186,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 			quest1.stopQuest();
 			quest1.enterDormantState();
 			CMLib.quests().delQuest(quest1);
-			mob.tell("You have successfully completed the planar pilgrimage.");
+			mob.tell(L("You have successfully completed the planar pilgrimage."));
 			final MOB invokerM=invoker();
 			if(invokerM!=null)
 			{
@@ -272,6 +272,21 @@ public class Prayer_PlanarPilgrimage extends Prayer
 		}
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder codes=new StringBuilder("");
+		for(final QuestTemplate T : QuestTemplate.values())
+		{
+			if(codes.length()>0)
+				codes.append(",");
+			codes.append(T.name());
+		}
+		return "((PLANE=(\")[PLANE_NAME(prompt=Plane of existence/colh=Plane)...](\"))"
+			+"/(DEITY=(\")[DEITY(prompt=Worshipped deity/colh=Deity)...](\"))"
+			+"/(TEMPLATECODE=(\")[CHOICES(choices="+codes.toString()+"/prompt=Quest template/colh=Template)](\")))...";
+	}
+
 	protected Integer findMaxMat(final Area parentArea)
 	{
 		final int[] acceptableMaterials = new int[] {
@@ -330,7 +345,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 					Log.errOut("Unable to generate a quest for "+targetM.name()+" because no parent area");
 					return null;
 				}
-				final List<XMLLibrary.XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
+				final List<XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
 				if(!definedIDs.containsKey("QUEST_CRITERIA"))
 					definedIDs.put("QUEST_CRITERIA", "-NAME \"+"+targetM.Name()+"\" -NPC");
 				definedIDs.put("DURATION", ""+tickDown);
@@ -525,7 +540,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 					Q.setScript(s,true);
 					if((Q.name().trim().length()==0)||(Q.duration()<0))
 						throw new CMException("Unable to create your quest.  Please consult the log.");
-					//mob.tell("Generated quest '"+Q.name()+"'");
+					//mob.tell(L("Generated quest '@x1'",Q.name()));
 					final Quest badQ=CMLib.quests().fetchQuest(Q.name());
 					if(badQ!=null)
 						throw new CMException("Unable to create your quest.  One of that name already exists!");
@@ -749,7 +764,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 					Q.setScript(s,true);
 					if((Q.name().trim().length()==0)||(Q.duration()<0))
 						throw new CMException("Unable to create your quest.  Please consult the log.");
-					//mob.tell("Generated quest '"+Q.name()+"'");
+					//mob.tell(L("Generated quest '@x1'",Q.name()));
 					final Quest badQ=CMLib.quests().fetchQuest(Q.name());
 					if(badQ!=null)
 						throw new CMException("Unable to create your quest.  One of that name already exists!");
@@ -845,7 +860,7 @@ public class Prayer_PlanarPilgrimage extends Prayer
 		}
 		if(!targetM.charStats().getWorshipCharID().equals(deityName))
 		{
-			mob.tell(L("@x1 must worship also worship @x2 to begin the planar pilgrimage.",targetM.Name(),deityName));
+			mob.tell(L("@x1 must also worship @x2 to begin the planar pilgrimage.",targetM.Name(),deityName));
 			return false;
 		}
 

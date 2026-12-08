@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,6 +87,17 @@ public class Prayer_CurseMetal extends Prayer
 	}
 
 	protected Vector<Item>	affectedItems	= new Vector<Item>();
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Prayer_CurseMetal)
+		{
+			Prayer_CurseMetal A=(Prayer_CurseMetal)parentA;
+			affectedItems = new XVector<Item>(A.affectedItems);
+		}
+	}
 
 	@Override
 	public void setMiscText(final String newText)

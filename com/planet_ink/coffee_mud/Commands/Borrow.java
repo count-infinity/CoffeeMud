@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,7 +87,7 @@ public class Borrow extends StdCommand
 		if(SHOP instanceof Librarian)
 		{
 			final ShopKeeper SK=CMLib.coffeeShops().getShopKeeper(shopkeeper);
-			thisThang=SK.getShop().getStock(str,mob);
+			thisThang=SK.getShop(mob).getStock(str,mob);
 		}
 
 		if((thisThang==null)||(!CMLib.flags().canBeSeenBy(thisThang,mob)))

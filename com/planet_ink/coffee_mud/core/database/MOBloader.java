@@ -14,18 +14,16 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Common.interfaces.Clan.MemberRecord;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount.AccountFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerStats.PlayerFlag;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
-import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerCode;
-import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PrideCat;
-import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
-import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinnerPlayer;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -35,7 +33,7 @@ import java.util.*;
 import java.util.Map.Entry;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -141,7 +139,7 @@ public class MOBloader
 				final String password=DBConnections.getRes(R,"CMPASS");
 				mob.setName(username);
 				pstats.setPassword(password);
-				stats.setMyClasses(DBConnections.getRes(R,"CMCLAS"));
+				stats.setAllClassInfo(DBConnections.getRes(R,"CMCLAS"), DBConnections.getRes(R,"CMLEVL"));
 				stats.setStat(CharStats.STAT_STRENGTH,CMath.s_int(DBConnections.getRes(R,"CMSTRE")));
 				final Race raceR=CMClass.getRace(DBConnections.getRes(R,"CMRACE"));
 				dbE.registerRaceUsed(raceR);
@@ -153,7 +151,6 @@ public class MOBloader
 				stats.setStat(CharStats.STAT_INTELLIGENCE,CMath.s_int(DBConnections.getRes(R,"CMINTE")));
 				stats.setStat(CharStats.STAT_CHARISMA,CMath.s_int(DBConnections.getRes(R,"CMCHAR")));
 				state.setHitPoints(CMath.s_int(DBConnections.getRes(R,"CMHITP")));
-				stats.setMyLevels(DBConnections.getRes(R,"CMLEVL"));
 				int level=0;
 				for(int i=0;i<mob.baseCharStats().numClasses();i++)
 					level+=stats.getClassLevel(mob.baseCharStats().getMyClass(i));
@@ -240,7 +237,7 @@ public class MOBloader
 					}
 				}
 				mob.setImage(CMLib.xml().returnXMLValue(buf,"IMG"));
-				final List<XMLLibrary.XMLTag> CleanXML=CMLib.xml().parseAllXML(DBConnections.getRes(R,"CMMXML"));
+				final List<XMLTag> CleanXML=CMLib.xml().parseAllXML(DBConnections.getRes(R,"CMMXML"));
 				R.close();
 				if(pstats.getSavedPose().length()>0)
 					mob.setDisplayText(pstats.getSavedPose());
@@ -256,6 +253,14 @@ public class MOBloader
 							pstats.setAccount(pA);
 							break;
 						}
+					}
+					if(pstats.getAccount()==null)
+					{
+						final String accountName = this.DBGetAccountNameFromPlayer(mob.Name());
+						if((accountName != null) && (accountName.length()>0))
+							pstats.setAccount(CMLib.players().getLoadAccount(accountName));
+						else
+							Log.errOut("MOBloader","Couldn't find account for player "+mob.Name());
 					}
 				}
 				CMLib.achievements().loadPlayerSkillAwards(mob, pstats);
@@ -446,7 +451,7 @@ public class MOBloader
 		case ALIGNMENT:
 		{
 			final String alignmentID=CMLib.factions().getAlignmentID();
-			final List<XMLLibrary.XMLTag> CleanXML=CMLib.xml().parseAllXML(queryCMCHARStr(name, "CMMXML"));
+			final List<XMLTag> CleanXML=CMLib.xml().parseAllXML(queryCMCHARStr(name, "CMMXML"));
 			for(final Pair<String,Integer> p : CMLib.coffeeMaker().unpackFactionFromXML(null,CleanXML))
 				if(p.first.equalsIgnoreCase(alignmentID))
 					return p.second;
@@ -459,7 +464,7 @@ public class MOBloader
 		case CHARCLASS:
 		{
 			final CharStats stats = (CharStats)CMClass.getCommon("DefaultCharStats");
-			stats.setMyClasses(queryCMCHARStr(name, "CMCLAS"));
+			stats.setAllClassInfo(queryCMCHARStr(name, "CMCLAS"),"");
 			return stats.getCurrentClass();
 		}
 		case DAMAGE:
@@ -473,7 +478,7 @@ public class MOBloader
 		}
 		case FACTIONS:
 		{
-			final List<XMLLibrary.XMLTag> CleanXML=CMLib.xml().parseAllXML(queryCMCHARStr(name, "CMMXML"));
+			final List<XMLTag> CleanXML=CMLib.xml().parseAllXML(queryCMCHARStr(name, "CMMXML"));
 			return CMLib.coffeeMaker().unpackFactionFromXML(null,CleanXML);
 		}
 		case INVENTORY:
@@ -481,8 +486,7 @@ public class MOBloader
 		case LEVEL:
 		{
 			final CharStats stats = (CharStats)CMClass.getCommon("DefaultCharStats");
-			stats.setMyClasses(queryCMCHARStr(name, "CMCLAS"));
-			stats.setMyLevels(queryCMCHARStr(name, "CMLEVL"));
+			stats.setAllClassInfo(queryCMCHARStr(name, "CMCLAS"), queryCMCHARStr(name, "CMLEVL"));
 			int level=0;
 			for(int i=0;i<stats.numClasses();i++)
 				level+=stats.getClassLevel(stats.getMyClass(i));
@@ -543,10 +547,11 @@ public class MOBloader
 					if(pA.findPlayer(name)!=null)
 						return pA.getAccountName();
 				}
+				return this.DBGetAccountNameFromPlayer(name);
 			}
 			return "";
 		}
-		case AGE:
+		case AGEMINS:
 			return queryCMCHARLong(name, "CMAGEH");
 		case CHANNELMASK:
 			return Integer.valueOf((queryCMCHARLong(name, "CMCHAN")).intValue());
@@ -734,7 +739,7 @@ public class MOBloader
 		case ALIGNMENT:
 		{
 			final String alignmentID=CMLib.factions().getAlignmentID();
-			final List<XMLLibrary.XMLTag> xmlTags=CMLib.xml().parseAllXML(queryCMCHARStr(name,"CMMXML"));
+			final List<XMLTag> xmlTags=CMLib.xml().parseAllXML(queryCMCHARStr(name,"CMMXML"));
 			final List<Pair<String,Integer>> oldPack = CMLib.coffeeMaker().unpackFactionFromXML(null,xmlTags);
 			for(final Pair<String,Integer> p : oldPack)
 			{
@@ -742,9 +747,9 @@ public class MOBloader
 					p.second = Integer.valueOf(value.toString());
 			}
 			final String newXML = CMLib.coffeeMaker().getFactionXML(null, oldPack);
-			final XMLLibrary.XMLTag newFactionsTag=CMLib.xml().parseAllXML(newXML).get(0);
+			final XMLTag newFactionsTag=CMLib.xml().parseAllXML(newXML).get(0);
 			final StringBuilder newXMLStr = new StringBuilder("");
-			for(final XMLLibrary.XMLTag tag : xmlTags)
+			for(final XMLTag tag : xmlTags)
 			{
 				if(tag.tag().equalsIgnoreCase("FACTIONS"))
 					newXMLStr.append(newFactionsTag.toString());
@@ -763,10 +768,9 @@ public class MOBloader
 		case CHARCLASS:
 		{
 			final CharStats stats = (CharStats)CMClass.getCommon("DefaultCharStats");
-			stats.setMyClasses(queryCMCHARStr(name,"CMCLAS"));
-			stats.setMyLevels(queryCMCHARStr(name,"CMLEVL"));
+			stats.setAllClassInfo(queryCMCHARStr(name,"CMCLAS"), queryCMCHARStr(name,"CMLEVL"));
 			stats.setCurrentClass((CharClass)value);
-			updateCMCHARString(name, "CMCLAS", stats.getMyClassesStr());
+			updateCMCHARString(name, "CMCLAS", stats.getAllClassInfo().first);
 			break;
 		}
 		case DAMAGE:
@@ -778,7 +782,7 @@ public class MOBloader
 		case EXPERS:
 		{
 			final String buf=queryCMCHARStr(name, "CMPFIL");
-			final List<XMLLibrary.XMLTag> tags=CMLib.xml().parseAllXML(buf);
+			final List<XMLTag> tags=CMLib.xml().parseAllXML(buf);
 			@SuppressWarnings("unchecked")
 			final List<String> Ts=(List<String>)value;
 			final StringBuilder tbuf=new StringBuilder("");
@@ -789,7 +793,7 @@ public class MOBloader
 				tbuf.append(T.toString());
 			}
 			final StringBuilder str = new StringBuilder("");
-			for(final XMLLibrary.XMLTag tag : tags)
+			for(final XMLTag tag : tags)
 			{
 				if(tag.tag().equalsIgnoreCase("EDUS"))
 					tag.setValue(tbuf.toString());
@@ -800,13 +804,13 @@ public class MOBloader
 		}
 		case FACTIONS:
 		{
-			final List<XMLLibrary.XMLTag> xmlTags=CMLib.xml().parseAllXML(queryCMCHARStr(name,"CMMXML"));
+			final List<XMLTag> xmlTags=CMLib.xml().parseAllXML(queryCMCHARStr(name,"CMMXML"));
 			@SuppressWarnings("unchecked")
 			final XVector<Pair<String,Integer>> newPack = new XVector<Pair<String,Integer>>((List<Pair<String,Integer>>)value);
 			final String newXML = CMLib.coffeeMaker().getFactionXML(null, newPack);
-			final XMLLibrary.XMLTag newFactionsTag=CMLib.xml().parseAllXML(newXML).get(0);
+			final XMLTag newFactionsTag=CMLib.xml().parseAllXML(newXML).get(0);
 			final StringBuilder newXMLStr = new StringBuilder("");
-			for(final XMLLibrary.XMLTag tag : xmlTags)
+			for(final XMLTag tag : xmlTags)
 			{
 				if(tag.tag().equalsIgnoreCase("FACTIONS"))
 					newXMLStr.append(newFactionsTag.toString());
@@ -849,10 +853,9 @@ public class MOBloader
 		case LEVEL:
 		{
 			final CharStats stats = (CharStats)CMClass.getCommon("DefaultCharStats");
-			stats.setMyClasses(queryCMCHARStr(name,"CMCLAS"));
-			stats.setMyLevels(queryCMCHARStr(name,"CMLEVL"));
+			stats.setAllClassInfo(queryCMCHARStr(name,"CMCLAS"), queryCMCHARStr(name,"CMLEVL"));
 			stats.setClassLevel(stats.getCurrentClass(), CMath.s_int(value.toString()) - stats.combinedSubLevels());
-			updateCMCHARString(name, "CMLEVL", stats.getMyLevelsStr());
+			updateCMCHARString(name, "CMLEVL", stats.getAllClassInfo().second);
 			break;
 		}
 		case MONEY:
@@ -922,7 +925,7 @@ public class MOBloader
 		case TATTS:
 		{
 			final String buf=queryCMCHARStr(name, "CMPFIL");
-			final List<XMLLibrary.XMLTag> tags=CMLib.xml().parseAllXML(buf);
+			final List<XMLTag> tags=CMLib.xml().parseAllXML(buf);
 			@SuppressWarnings("unchecked")
 			final List<Tattoo> Ts=(List<Tattoo>)value;
 			final StringBuilder tbuf=new StringBuilder("");
@@ -933,7 +936,7 @@ public class MOBloader
 				tbuf.append(T.toString());
 			}
 			final StringBuilder str = new StringBuilder("");
-			for(final XMLLibrary.XMLTag tag : tags)
+			for(final XMLTag tag : tags)
 			{
 				if(tag.tag().equalsIgnoreCase("TATTS"))
 					tag.setValue(tbuf.toString());
@@ -944,7 +947,7 @@ public class MOBloader
 		}
 		case ACCOUNT:
 			break; // lets not go here
-		case AGE:
+		case AGEMINS:
 			updateCMCHARLong(name, "CMAGEH", value);
 			break;
 		case CHANNELMASK:
@@ -1188,29 +1191,113 @@ public class MOBloader
 		return items;
 	}
 
-	public MOB DBRead(final String name)
+	public TriadList<String, Item, String> DBReadPlayerItems(String name, final String classID, final String textMask)
 	{
-		if((name==null)||(name.length()==0))
-			return null;
-		if(emptyRoom==null)
-			emptyRoom=CMClass.getLocale("StdRoom");
-		final String[] oldLocID=new String[1];
-		if(CMLib.players().getPlayer(name)!=null) // super important to stay this t-group
-			return CMLib.players().getPlayer(name);
-		final MOB mob=DBReadUserOnly(name,oldLocID);
-		if(mob == null)
-			return null;
-		final int oldDisposition=mob.basePhyStats().disposition();
-		mob.basePhyStats().setDisposition(PhyStats.IS_NOT_SEEN|PhyStats.IS_SNEAKING);
-		mob.phyStats().setDisposition(PhyStats.IS_NOT_SEEN|PhyStats.IS_SNEAKING);
-		CMLib.players().addPlayer(mob);
-		mob.recoverPhyStats();
-		mob.recoverCharStats();
-		Room prevRoom=mob.location();
-		boolean inhab=false;
-		if(prevRoom!=null)
-			inhab=prevRoom.isInhabitant(mob);
-		mob.setLocation(mob.getStartRoom());
+		final TriadList<String,Item,String> items=new TriadVector<String,Item,String>();
+		name=CMStrings.capitalizeAndLower(DB.injectionClean(name));
+		DBConnection D=null;
+		// now grab the items
+		try
+		{
+			D=DB.DBFetch();
+			final StringBuilder sql = new StringBuilder("SELECT * FROM CMCHIT");
+			final List<String> wheres = new ArrayList<String>(3);
+			if((name != null)&&(name.length()>0))
+				wheres.add("CMITID='"+name+"'");
+			if((classID != null)&&(classID.length()>0))
+				wheres.add("CMUSERID='"+classID+"'");
+			if((textMask != null)&&(textMask.length()>0))
+				wheres.add("CMITTX LIKE '%"+textMask+"%'");
+			if(wheres.size()>0)
+			{
+				final StringBuilder clauses = new StringBuilder("");
+				for(int i=0;i<wheres.size();i++)
+				{
+					if(clauses.length()>0)
+						clauses.append(" AND ");
+					clauses.append(wheres.get(i));
+				}
+				sql.append(" WHERE ").append(clauses.toString());
+			}
+			final ResultSet R=D.query(sql.toString());
+			while(R.next())
+			{
+				final String user=DBConnections.getRes(R,"CMUSERID");
+				final String loID=DBConnections.getRes(R,"CMITLO");
+				final String itemID=DBConnections.getRes(R,"CMITID");
+				final String dbID=DBConnections.getRes(R,"CMITNM");
+				final String text=DBConnections.getResQuietly(R,"CMITTX");
+				items.add(user,DBBuildItemFromData(new String[]
+					{dbID, itemID, text, loID,
+					""+DBConnections.getLongRes(R, "CMITWO"),
+					""+DBConnections.getLongRes(R, "CMITUR"),
+					""+DBConnections.getLongRes(R, "CMITLV"),
+					""+DBConnections.getLongRes(R, "CMITAB"),
+					""+DBConnections.getLongRes(R, "CMHEIT")}),loID);
+			}
+		}
+		catch(final Exception sqle)
+		{
+			Log.errOut("MOB",sqle);
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		for(int i=0;i<items.size();i++)
+			CMLib.threads().unTickAll(items.getSecond(i));
+		return items;
+	}
+
+	public void DBUpdatePlayerItem(final String mobName, final Item thisItem, final Object location)
+	{
+		if((mobName==null)
+		||(thisItem==null)
+		||(thisItem.databaseID()==null)
+		||(thisItem.databaseID().trim().length()==0))
+			return;
+		CMLib.catalog().updateCatalogIntegrity(thisItem);
+		final String container;
+		if(location == null)
+			container="";
+		else
+		if(location instanceof Environmental)
+			container=""+getShortID(thisItem.container());
+		else
+			container=location.toString();
+		final String name=DB.injectionClean(mobName);
+		final String itemID=thisItem.databaseID();
+		thisItem.setDatabaseID(itemID);
+		final String sql = "UPDATE CMCHIT "
+				+ "SET CMUSERID='"+name+"', "
+				+ "CMITNM='"+(itemID)+"', "
+				+ "CMITID='"+thisItem.ID()+"', "
+				+ "CMITTX=?, "
+				+ "CMITLO='"+container+"', "
+				+ "CMITWO="+thisItem.rawWornCode()+", "
+				+ "CMITUR="+thisItem.usesRemaining()+", "
+				+ "CMITLV="+thisItem.basePhyStats().level()+", "
+				+ "CMITAB="+thisItem.basePhyStats().ability()+", "
+				+ "CMHEIT="+thisItem.basePhyStats().height()+"";
+		DBConnection D=null;
+		// now grab the items
+		try
+		{
+			DB.updateWithClobs(sql,thisItem.text());
+		}
+		catch(final Exception sqle)
+		{
+			Log.errOut("MOB",sqle);
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		D=null;
+	}
+
+	private Room DBReadItemsToPlayerMOB(final MOB mob, Room prevRoom, final String[] oldLocID)
+	{
 		DBConnection D=null;
 		// now grab the items
 		try
@@ -1246,14 +1333,15 @@ public class MOBloader
 							extraContentR=(Room)CMLib.coffeeMaker().unpackUnknownFromXML(addOnXml);
 						}
 						newItem.setMiscText(text);
-						final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(roomXML);
+						final List<XMLTag> xml=CMLib.xml().parseAllXML(roomXML);
 						if((xml!=null)&&(xml.size()>0))
 						{
 							final String roomID=xml.get(0).parms().get("ID");
 							final long expirationDate=CMath.s_long(xml.get(0).parms().get("EXPIRE"));
 							if(roomID.startsWith("SPACE.") && (newItem instanceof SpaceObject))
 							{
-								CMLib.space().addObjectToSpace((SpaceObject)newItem,CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true)));
+								CMLib.space().addObjectToSpace((SpaceObject)newItem,
+										new Coord3D(CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true))));
 								addToMOB=false;
 							}
 							else
@@ -1271,7 +1359,7 @@ public class MOBloader
 								else
 								if(newItem instanceof Boardable)
 								{
-									Log.errOut("Destroying "+newItem.name()+" on "+name+" because it has an invalid location '"+roomID+"'.");
+									Log.errOut("Destroying "+newItem.name()+" on "+mob.Name()+" because it has an invalid location '"+roomID+"'.");
 									newItem.destroy();
 									continue;
 								}
@@ -1344,7 +1432,7 @@ public class MOBloader
 									itemR.moveItemTo(I, Expire.Never, Move.Followers);
 							}
 							if((leadR!=null)&&(newItem instanceof Rider))
-								((Rider)newItem).setRiding(leadR);
+								newItem.setRiding(leadR);
 						}
 						extraContentR.destroy();
 						extraContentR=null;
@@ -1372,17 +1460,12 @@ public class MOBloader
 			DB.DBDone(D);
 		}
 		D=null;
-		if(prevRoom!=null)
-		{
-			mob.setLocation(prevRoom);
-			if(inhab&&(!prevRoom.isInhabitant(mob)))
-				prevRoom.addInhabitant(mob);
-		}
-		else
-		if((mob.location()!=null)
-		&&((inhab&&(!mob.location().isInhabitant(mob)))))
-			mob.location().addInhabitant(mob);
-		// now grab the abilities
+		return prevRoom;
+	}
+
+	private void DBReadAbilities(final MOB mob)
+	{
+		DBConnection D=null;
 		try
 		{
 			D=DB.DBFetch();
@@ -1421,7 +1504,7 @@ public class MOBloader
 				{
 					final Ability newAbility=CMClass.getRawAbility(abilityID);
 					if(newAbility==null)
-						Log.errOut("MOB","Couldn't find ability '"+abilityID+"'");
+						Log.errOut("MOB","Couldn't find ability '"+abilityID+"' for "+mob.Name());
 					else
 					{
 						if((proficiency<0)||(proficiency==Integer.MAX_VALUE))
@@ -1460,7 +1543,46 @@ public class MOBloader
 		{
 			DB.DBDone(D);
 		}
-		D=null;
+	}
+
+	public MOB DBRead(final String name)
+	{
+		if((name==null)||(name.length()==0))
+			return null;
+		if(emptyRoom==null)
+			emptyRoom=CMClass.getLocale("StdRoom");
+		final String[] oldLocID=new String[1];
+		if(CMLib.players().getPlayer(name)!=null) // super important to stay this t-group
+			return CMLib.players().getPlayer(name);
+		final MOB mob=DBReadUserOnly(name,oldLocID);
+		if(mob == null)
+			return null;
+		final int oldDisposition=mob.basePhyStats().disposition();
+		mob.basePhyStats().setDisposition(PhyStats.IS_NOT_SEEN|PhyStats.IS_SNEAKING);
+		mob.phyStats().setDisposition(PhyStats.IS_NOT_SEEN|PhyStats.IS_SNEAKING);
+		CMLib.players().addPlayer(mob);
+		mob.recoverPhyStats();
+		mob.recoverCharStats();
+		Room prevRoom=mob.location();
+		boolean inhab=false;
+		if(prevRoom!=null)
+			inhab=prevRoom.isInhabitant(mob);
+		mob.setLocation(mob.getStartRoom());
+		// grab the player items
+		prevRoom = this.DBReadItemsToPlayerMOB(mob, prevRoom, oldLocID);
+		if(prevRoom!=null)
+		{
+			mob.setLocation(prevRoom);
+			if(inhab&&(!prevRoom.isInhabitant(mob)))
+				prevRoom.addInhabitant(mob);
+		}
+		else
+		if((mob.location()!=null)
+		&&((inhab&&(!mob.location().isInhabitant(mob)))))
+			mob.location().addInhabitant(mob);
+		// now grab the abilities
+		DBReadAbilities(mob);
+		// finalize
 		mob.basePhyStats().setDisposition(oldDisposition);
 		mob.recoverPhyStats();
 		if(mob.baseCharStats()!=null)
@@ -1832,6 +1954,8 @@ public class MOBloader
 		final PlayerStats pstats=mob.playerStats();
 		if(pstats==null)
 			return;
+		if(!pstats.isSavable())
+			return;
 		final String name=DB.injectionClean(mob.Name());
 		final String email=DB.injectionClean(pstats.getEmail());
 		DB.update("UPDATE CMCHAR SET CMEMAL='"+email+"' WHERE CMUSERID='"+name+"'");
@@ -1959,7 +2083,7 @@ public class MOBloader
 			D=DB.DBFetch();
 			clan=DB.injectionClean(clan);
 			memberName=DB.injectionClean(CMStrings.capitalizeAndLower(memberName));
-			final ResultSet R=D.query("SELECT * FROM CMCHCL where CMCLAN='"+clan+"' AND CMUSERID='"+memberName+"'");
+			final ResultSet R=D.query("SELECT * FROM CMCHCL WHERE CMCLAN='"+clan+"' AND CMUSERID='"+memberName+"'");
 			if(R!=null)
 			{
 				member = BuildClanMemberRecord(R);
@@ -2125,6 +2249,9 @@ public class MOBloader
 
 	public void DBUpdatePassword(String name, String password)
 	{
+		final MOB M = (name != null) ? CMLib.players().getPlayer(name) : null;
+		if((M != null) && (M.playerStats() != null) && (!M.playerStats().isSavable()))
+			return;
 		name=CMStrings.capitalizeAndLower(DB.injectionClean(name));
 		password=DB.injectionClean(password);
 		DB.update("UPDATE CMCHAR SET CMPASS='"+password+"' WHERE CMUSERID='"+name+"'");
@@ -2190,10 +2317,11 @@ public class MOBloader
 
 		final String playerStatsXML=getPlayerStatsXML(mob);
 		final String factionDataXML=CMLib.coffeeMaker().getFactionXML(mob, null).toString();
+		final Pair<String, String> classInfo = mob.baseCharStats().getAllClassInfo();
 		DB.updateWithClobs(
 				 "UPDATE CMCHAR SET  CMPASS='"+pstats.getPasswordStr()+"'"
 				+", CMCHID='"+mob.ID()+"'"
-				+", CMCLAS='"+mob.baseCharStats().getMyClassesStr()+"'"
+				+", CMCLAS=?"
 				+", CMSTRE="+mob.baseCharStats().getStat(CharStats.STAT_STRENGTH)
 				+", CMRACE='"+mob.baseCharStats().getMyRace().ID()+"'"
 				+", CMDEXT="+mob.baseCharStats().getStat(CharStats.STAT_DEXTERITY)
@@ -2203,7 +2331,7 @@ public class MOBloader
 				+", CMINTE="+mob.baseCharStats().getStat(CharStats.STAT_INTELLIGENCE)
 				+", CMCHAR="+mob.baseCharStats().getStat(CharStats.STAT_CHARISMA)
 				+", CMHITP="+mob.baseState().getHitPoints()
-				+", CMLEVL='"+mob.baseCharStats().getMyLevelsStr()+"'"
+				+", CMLEVL=?"
 				+", CMMANA="+mob.baseState().getMana()
 				+", CMMOVE="+mob.baseState().getMovement()
 				+", CMALIG=-1"
@@ -2236,6 +2364,8 @@ public class MOBloader
 				+", CMDESC=?"
 				+"  WHERE CMUSERID='"+mob.Name()+"'"
 				,new String[][]{{
+					classInfo.first,
+					classInfo.second,
 					pstats.getPrompt(),
 					pstats.getColorStr(),
 					pstats.getEmail(),
@@ -2312,7 +2442,7 @@ public class MOBloader
 			return E.ID()+classID.substring(0, x).hashCode()+classID.substring(x);
 	}
 
-	protected String getDBItemUpdateString(final MOB mob, final Item thisItem)
+	protected String getDBItemInsertString(final MOB mob, final Item thisItem)
 	{
 		CMLib.catalog().updateCatalogIntegrity(thisItem);
 		final String container=((thisItem.container()!=null)?(""+getShortID(thisItem.container())):"");
@@ -2364,7 +2494,7 @@ public class MOBloader
 			&&(thisItem.isSavable()))
 			{
 				CMLib.catalog().updateCatalogIntegrity(thisItem);
-				final String sql=getDBItemUpdateString(mob,thisItem);
+				final String sql=getDBItemInsertString(mob,thisItem);
 				if(!useBulkInserts)
 					strings.add(new DBPreparedBatchEntry(sql,thisItem.text()+" "));
 				else
@@ -2429,36 +2559,36 @@ public class MOBloader
 				{
 					CMLib.catalog().updateCatalogIntegrity(thisItem);
 					final Item cont=thisItem.ultimateContainer(null);
-					final String sql=getDBItemUpdateString(mob,thisItem);
+					final String sql=getDBItemInsertString(mob,thisItem);
 					final String roomID;
 					if((cont.owner()==null)
 					&&(thisItem instanceof SpaceObject)
 					&&(CMLib.space().isObjectInSpace((SpaceObject)thisItem)))
-						roomID="SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates());
+						roomID="SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates().toLongs());
 					else
 					if(cont.owner() instanceof Room)
 						roomID=CMLib.map().getApproximateExtendedRoomID((Room)cont.owner());
 					else
 					if((thisItem instanceof SpaceObject)
 					&&(CMLib.space().isObjectInSpace((SpaceObject)thisItem)))
-						roomID="SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates());
+						roomID="SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates().toLongs());
 					else
 						roomID="";
 					String insert="";
 					if((thisItem instanceof Rider)
 					&&(thisItem instanceof NavigableItem)
-					&&(((Rider)thisItem).riding()!=null))
+					&&(thisItem.riding()!=null))
 					{
 						final Room R=CMLib.map().roomLocation(thisItem);
 						final Room fakeR=CMClass.getLocale("StoneRoom");
-						Rideable leadR=((Rider)thisItem).riding();
+						Rideable leadR=thisItem.riding();
 						while(leadR != null)
 						{
 							if(leadR instanceof MOB)
 							{
 								final MOB rideM=(MOB)leadR;
 								if((rideM.isMonster())
-								&&((rideM.amUltimatelyFollowing()==null)||(!rideM.amUltimatelyFollowing().isPlayer()))
+								&&((rideM.amFollowing()==null)||(!rideM.getGroupLeader().isPlayer()))
 								&&(rideM.location()==R))
 									fakeR.addInhabitant(rideM); // will not affect location
 								leadR=rideM.riding();
@@ -2502,6 +2632,8 @@ public class MOBloader
 	public void DBUpdateItems(final MOB mob)
 	{
 		if(mob.Name().length()==0)
+			return;
+		if((mob.playerStats() == null) || (!mob.playerStats().isSavable()))
 			return;
 		final List<DBPreparedBatchEntry> statements=new LinkedList<DBPreparedBatchEntry>();
 		final String name=DB.injectionClean(mob.Name());
@@ -2561,13 +2693,13 @@ public class MOBloader
 		{
 			DB.DBDone(D);
 		}
-		final List<PlayerData> pdV = CMLib.database().DBReadPlayerSectionData("SYSTEM_PRIDE_PARCHIVE");
+		final List<PAData> pdV = CMLib.database().DBReadPlayerSectionData("SYSTEM_PRIDE_PARCHIVE");
 		final XMLLibrary xLib = CMLib.xml();
 		final Long now = Long.valueOf(System.currentTimeMillis());
-		for(final PlayerData pd : pdV)
+		for(final PAData pd : pdV)
 		{
 			final String fakeName = pd.who();
-			final List<XMLLibrary.XMLTag> pieces = xLib.parseAllXML(pd.xml());
+			final List<XMLTag> pieces = xLib.parseAllXML(pd.xml());
 			final PrideCat cat = PrideCat.valueOf(xLib.getValFromPieces(pieces,"PCAT"));
 			final String unit = xLib.getValFromPieces(pieces, "PUNIT");
 			final PrideStat stat = PrideStat.valueOf(xLib.getValFromPieces(pieces, "PSTAT"));
@@ -2798,6 +2930,8 @@ public class MOBloader
 	{
 		if((mob==null)||(mob.Name().length()==0))
 			return;
+		if((mob.playerStats() == null) || (!mob.playerStats().isSavable()))
+			return;
 		final List<DBPreparedBatchEntry> statements=new LinkedList<DBPreparedBatchEntry>();
 		final String name=DB.injectionClean(mob.Name());
 		statements.add(new DBPreparedBatchEntry("DELETE FROM CMCHFO WHERE CMUSERID='"+name+"'"));
@@ -2838,6 +2972,16 @@ public class MOBloader
 		for(int f=0;f<followers.size();f++)
 		{
 			MOB followM = followers.get(f);
+			// a homed mob that becomes a follower no longer lives at home
+			final Room homeRoom = followM.getStartRoom();
+			if(homeRoom != null)
+			{
+				if(CMLib.law().getPropertyOwnerName(homeRoom).length() > 0)
+				{
+					CMLib.database().DBDeleteMOB(homeRoom.roomID(), followM);
+					followM.setStartRoom(null);
+				}
+			}
 			// prevent rejuving map mobs from getting text() called and wiping
 			// out their original specs
 			if((followM.basePhyStats().rejuv()>0)
@@ -2918,6 +3062,8 @@ public class MOBloader
 	{
 		if(mob.Name().length()==0)
 			return;
+		if((mob.playerStats() == null) || (!mob.playerStats().isSavable()))
+			return;
 		final List<DBPreparedBatchEntry> statements=new LinkedList<DBPreparedBatchEntry>();
 		statements.add(new DBPreparedBatchEntry("DELETE FROM CMCHAB WHERE CMUSERID='"+mob.Name()+"'"));
 		final HashSet<String> H=new HashSet<String>();
@@ -2929,23 +3075,30 @@ public class MOBloader
 			final Ability thisAbility=mob.fetchAbility(a);
 			if((thisAbility!=null)&&(thisAbility.isSavable()))
 			{
-				int proficiency=thisAbility.proficiency();
-				final Ability effectA=mob.fetchEffect(thisAbility.ID());
-				if(effectA!=null)
+				try
 				{
-					if((effectA.isSavable())&&(!effectA.canBeUninvoked())&&(!effectA.isAutoInvoked()))
-						proficiency=proficiency-200;
+					int proficiency=thisAbility.proficiency();
+					final Ability effectA=mob.fetchEffect(thisAbility.ID());
+					if(effectA!=null)
+					{
+						if((effectA.isSavable())&&(!effectA.canBeUninvoked())&&(!effectA.isAutoInvoked()))
+							proficiency=proficiency-200;
+					}
+					H.add(thisAbility.ID());
+					final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
+					+") values ('"+mob.Name()+"','"+thisAbility.ID()+"',"+proficiency+",?)";
+					if(!useBulkInserts)
+						statements.add(new DBPreparedBatchEntry(sql,thisAbility.text()));
+					else
+					{
+						final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,thisAbility.text());
+						if(entry != null)
+							statements.add(entry);
+					}
 				}
-				H.add(thisAbility.ID());
-				final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
-				+") values ('"+mob.Name()+"','"+thisAbility.ID()+"',"+proficiency+",?)";
-				if(!useBulkInserts)
-					statements.add(new DBPreparedBatchEntry(sql,thisAbility.text()));
-				else
+				catch(final Exception e)
 				{
-					final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,thisAbility.text());
-					if(entry != null)
-						statements.add(entry);
+					Log.errOut(e);
 				}
 			}
 		}
@@ -2954,15 +3107,22 @@ public class MOBloader
 			final Ability A=a.nextElement();
 			if((A!=null)&&(!H.contains(A.ID()))&&(A.isSavable())&&(!A.canBeUninvoked()))
 			{
-				final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
-				+") values ('"+mob.Name()+"','"+A.ID()+"',"+Integer.MAX_VALUE+",?)";
-				if(!useBulkInserts)
-					statements.add(new DBPreparedBatchEntry(sql,A.text()));
-				else
+				try
 				{
-					final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,A.text());
-					if(entry != null)
-						statements.add(entry);
+					final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
+					+") values ('"+mob.Name()+"','"+A.ID()+"',"+Integer.MAX_VALUE+",?)";
+					if(!useBulkInserts)
+						statements.add(new DBPreparedBatchEntry(sql,A.text()));
+					else
+					{
+						final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,A.text());
+						if(entry != null)
+							statements.add(entry);
+					}
+				}
+				catch(final Exception e)
+				{
+					Log.errOut(e);
 				}
 			}
 		}
@@ -2971,33 +3131,47 @@ public class MOBloader
 			final Behavior B=e.nextElement();
 			if((B!=null)&&(B.isSavable()))
 			{
+				try
+				{
+					final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
+					+") values ('"+mob.Name()+"','"+B.ID()+"',"+(Integer.MIN_VALUE+1)+",?"
+					+")";
+					if(!useBulkInserts)
+						statements.add(new DBPreparedBatchEntry(sql,B.getParms()));
+					else
+					{
+						final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,B.getParms());
+						if(entry != null)
+							statements.add(entry);
+					}
+				}
+				catch(final Exception er)
+				{
+					Log.errOut(er);
+				}
+			}
+		}
+		try
+		{
+			final String scriptStuff = CMLib.coffeeMaker().getGenScriptsXML(mob,true);
+			if(scriptStuff.length()>0)
+			{
 				final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
-				+") values ('"+mob.Name()+"','"+B.ID()+"',"+(Integer.MIN_VALUE+1)+",?"
+				+") values ('"+mob.Name()+"','ScriptingEngine',"+(Integer.MIN_VALUE+1)+",?"
 				+")";
 				if(!useBulkInserts)
-					statements.add(new DBPreparedBatchEntry(sql,B.getParms()));
+					statements.add(new DBPreparedBatchEntry(sql,scriptStuff));
 				else
 				{
-					final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,B.getParms());
+					final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,scriptStuff);
 					if(entry != null)
 						statements.add(entry);
 				}
 			}
 		}
-		final String scriptStuff = CMLib.coffeeMaker().getGenScriptsXML(mob,true);
-		if(scriptStuff.length()>0)
+		catch(final Exception e)
 		{
-			final String sql="INSERT INTO CMCHAB (CMUSERID, CMABID, CMABPF,CMABTX"
-			+") values ('"+mob.Name()+"','ScriptingEngine',"+(Integer.MIN_VALUE+1)+",?"
-			+")";
-			if(!useBulkInserts)
-				statements.add(new DBPreparedBatchEntry(sql,scriptStuff));
-			else
-			{
-				final DBPreparedBatchEntry entry = doBulkInsert(bulkSQL,bulkClobs,sql,scriptStuff);
-				if(entry != null)
-					statements.add(entry);
-			}
+			Log.errOut(e);
 		}
 		if((bulkSQL.length()>0) && useBulkInserts)
 			statements.add(new DBPreparedBatchEntry(bulkSQL.toString(),bulkClobs.toArray(new String[0])));
@@ -3011,8 +3185,11 @@ public class MOBloader
 		final PlayerStats pstats=mob.playerStats();
 		if(pstats==null)
 			return;
+		if(!pstats.isSavable())
+			return;
+		final Pair<String, String> classInfo = mob.baseCharStats().getAllClassInfo();
 		DB.update("INSERT INTO CMCHAR (CMCHID, CMUSERID, CMPASS, CMCLAS, CMRACE, CMGEND "
-				+") VALUES ('"+mob.ID()+"','"+mob.Name()+"','"+pstats.getPasswordStr()+"','"+mob.baseCharStats().getMyClassesStr()
+				+") VALUES ('"+mob.ID()+"','"+mob.Name()+"','"+pstats.getPasswordStr()+"','"+classInfo.first
 				+"','"+mob.baseCharStats().getMyRace().ID()+"','"+((char)mob.baseCharStats().getStat(CharStats.STAT_GENDER))
 				+"')");
 		final PlayerAccount account = pstats.getAccount();
@@ -3075,19 +3252,16 @@ public class MOBloader
 		PlayerAccount account = null;
 		try
 		{
-			// why in the hell is this a memory scan?
-			// case insensitivity from databases configured almost
-			// certainly by amateurs is the answer. That, and fakedb
-			// doesn't understand 'LIKE'
 			D=DB.DBFetch();
 			login=CMStrings.capitalizeAndLower(DB.injectionClean(login));
-			final ResultSet R=D.query("SELECT * FROM CMACCT WHERE CMANAM='"+login+"'");
-			if(R!=null) while(R.next())
-			{
-				final String username=DB.getRes(R,"CMANAM");
-				if(login.equalsIgnoreCase(username))
-					account = MakeAccount(username,R);
-			}
+			final ResultSet R=D.query("SELECT * FROM CMACCT WHERE CMANAM LIKE '"+login+"'");
+			if(R!=null)
+				while(R.next())
+				{
+					final String username=DB.getRes(R,"CMANAM");
+					if(login.equalsIgnoreCase(username))
+						account = MakeAccount(username,R);
+				}
 		}
 		catch(final Exception sqle)
 		{
@@ -3106,7 +3280,7 @@ public class MOBloader
 		PlayerAccount account = null;
 		final Vector<PlayerAccount> accounts = new Vector<PlayerAccount>();
 		if(mask!=null)
-			mask=mask.toLowerCase();
+			mask=DB.injectionClean(mask.toLowerCase());
 		try
 		{
 			// why in the hell is this a memory scan?
@@ -3114,16 +3288,53 @@ public class MOBloader
 			// certainly by amateurs is the answer. That, and fakedb
 			// doesn't understand 'LIKE'
 			D=DB.DBFetch();
-			final ResultSet R=D.query("SELECT * FROM CMACCT");
-			if(R!=null) while(R.next())
-			{
-				final String username=DB.getRes(R,"CMANAM");
-				if((mask==null)||(mask.length()==0)||(username.toLowerCase().indexOf(mask)>=0))
+			final ResultSet R;
+			if(mask !=null)
+				R=D.query("SELECT * FROM CMACCT WHERE CMANAM LIKE '%"+mask+"%'");
+			else
+				R=D.query("SELECT * FROM CMACCT");
+			if(R!=null)
+				while(R.next())
 				{
-					account = MakeAccount(username,R);
-					accounts.add(account);
+					final String username=DB.getRes(R,"CMANAM");
+					{
+						account = MakeAccount(username,R);
+						accounts.add(account);
+					}
 				}
-			}
+		}
+		catch(final Exception sqle)
+		{
+			Log.errOut("MOB",sqle);
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		return accounts;
+	}
+
+	public List<String> DBListAccountNames(String mask)
+	{
+		DBConnection D=null;
+		final Vector<String> accounts = new Vector<String>();
+		if(mask!=null)
+			mask=DB.injectionClean(mask.toLowerCase());
+		try
+		{
+			// why in the hell is this a memory scan?
+			// case insensitivity from databases configured almost
+			// certainly by amateurs is the answer. That, and fakedb
+			// doesn't understand 'LIKE'
+			D=DB.DBFetch();
+			final ResultSet R;
+			if(mask !=null)
+				R=D.query("SELECT CMANAM FROM CMACCT WHERE CMANAM LIKE '%"+mask+"%'");
+			else
+				R=D.query("SELECT CMANAM FROM CMACCT");
+			if(R!=null)
+				while(R.next())
+					accounts.add(DB.getRes(R,"CMANAM"));
 		}
 		catch(final Exception sqle)
 		{
@@ -3209,7 +3420,7 @@ public class MOBloader
 		}
 		catch(final Exception sqle)
 		{
-			Log.errOut("MOB",sqle);
+			Log.errOut("MOB",sqle.getMessage());
 		}
 		finally
 		{
@@ -3337,6 +3548,52 @@ public class MOBloader
 						if(c.equalsIgnoreCase(player))
 							return aname;
 					}
+				}
+			}
+		}
+		catch(final Exception sqle)
+		{
+			Log.errOut("MOB",sqle);
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		return null;
+	}
+
+	public String DBAccountEmailSearch(String email)
+	{
+		if((email==null)||(email.trim().length()==0))
+			return "";
+		DBConnection D=null;
+		for(final Enumeration<PlayerAccount> e=CMLib.players().accounts();e.hasMoreElements();)
+		{
+			final PlayerAccount A=e.nextElement();
+			if(((A!=null)&&(A.getEmail().equalsIgnoreCase(email))))
+				return A.getAccountName();
+		}
+		final String playerName = this.DBPlayerEmailSearch(email);
+		if((playerName!=null)&&(playerName.length()>0))
+		{
+			final MOB M = CMLib.players().getPlayer(playerName);
+			final PlayerAccount A = ((M!=null)&&(M.playerStats()!=null))?M.playerStats().getAccount():null;
+			if((A!=null)&&(A.getEmail().equalsIgnoreCase(email)))
+				return A.getAccountName();
+		}
+		try
+		{
+			D=DB.DBFetch();
+			email=DB.injectionClean(email.trim());
+			final ResultSet R=D.query("SELECT * FROM CMACCT WHERE CMAXML LIKE '%<EMAIL>"+email+"</EMAIL>%'");
+			if(R!=null)
+			{
+				while(R.next())
+				{
+					final String aname=DB.getRes(R,"CMANAM");
+					final PlayerAccount A = CMLib.players().getLoadAccount(aname);
+					if((A!=null)&&(A.getEmail().equalsIgnoreCase(email)))
+						return A.getAccountName();
 				}
 			}
 		}

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,17 @@ public class Spell_Breadcrumbs extends Spell
 	}
 
 	public Vector<Room> trail=null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Spell_Breadcrumbs)
+		{
+			Spell_Breadcrumbs A=(Spell_Breadcrumbs)parentA;
+			trail = (A.trail == null) ? null : new XVector<Room>(A.trail);
+		}
+	}
 
 	@Override
 	public void unInvoke()
@@ -188,7 +199,7 @@ public class Spell_Breadcrumbs extends Spell
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already dropping breadcrumbs."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already dropping breadcrumbs."), commands);
 			return false;
 		}
 

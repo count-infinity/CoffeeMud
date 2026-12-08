@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +40,8 @@ public class GenMultiPotion extends GenDrink implements Potion
 	{
 		return "GenMultiPotion";
 	}
+	
+	private List<Ability> spells = new ArrayList<Ability>();
 
 	public GenMultiPotion()
 	{
@@ -117,20 +119,31 @@ public class GenMultiPotion extends GenDrink implements Potion
 	@Override
 	public void setSpellList(final String list)
 	{
-		readableText = list;
+		setReadableText(list);
 	}
 
 	@Override
 	public List<Ability> getSpells()
 	{
-		return StdPotion.getSpells(this);
+		return spells;
+	}
+
+	@Override
+	public void setSpells(final List<Ability> spells)
+	{
+		if(spells==null)
+			return;
+		this.spells=spells;
+		readableText = StdPotion.buildSpellsList(spells);
+		StdPotion.calculateValue(this);
 	}
 
 	@Override
 	public void setReadableText(final String text)
 	{
 		readableText=text;
-		setSpellList(readableText);
+		spells = StdPotion.buildSpellsList(text);
+		StdPotion.calculateValue(this);
 	}
 
 	@Override

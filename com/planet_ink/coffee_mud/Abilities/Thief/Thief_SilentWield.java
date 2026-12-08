@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -111,6 +111,8 @@ public class Thief_SilentWield extends ThiefSkill
 		final Item item=super.getTarget(mob,null,givenTarget,commands,Wearable.FILTER_UNWORNONLY);
 		if(item==null)
 			return false;
+		if(commands.size()==0)
+			commands.add(item.Name());
 		if(!CMath.bset(item.rawProperLocationBitmap(), Wearable.WORN_WIELD))
 		{
 			mob.tell(L("That can't be wielded."));

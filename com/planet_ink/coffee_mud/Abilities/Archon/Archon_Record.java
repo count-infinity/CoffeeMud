@@ -20,7 +20,7 @@ import java.net.Socket;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -224,7 +224,8 @@ public class Archon_Record extends ArchonSkill
 					if(this.stripCRLF)
 						sessF.setStat("STRIPCRLF", "true");
 					this.stripSnoop = this.stripCRLF = false;
-					sessF.initializeSession(null,Thread.currentThread().getThreadGroup().getName(),filename);
+					sessF.setMob(null); // who to open the file as
+					sessF.initialize(null,filename);
 					sessF.setMob(target);
 					if(target.session()==null)
 						target.setSession(sessF);

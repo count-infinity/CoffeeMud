@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,12 @@ public class Skill_Buck extends StdSkill implements Behavior
 	public String ID()
 	{
 		return "Skill_Buck";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Buck behavior parms/colh=Parms).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Buck");
@@ -159,8 +165,8 @@ public class Skill_Buck extends StdSkill implements Behavior
 		&&(affected instanceof MOB))
 		{
 			((MOB)affected).delBehavior(this);
-			((MOB)affected).basePhyStats().addAmbiance("@NOAUTOBUCK");
-			((MOB)affected).recoverPhyStats();
+			affected.basePhyStats().addAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code());
+			affected.recoverPhyStats();
 		}
 	}
 
@@ -170,16 +176,16 @@ public class Skill_Buck extends StdSkill implements Behavior
 		if(!mob.isPlayer())
 		{
 			final PhyStats stats = mob.phyStats();
-			if(stats.isAmbiance("@TAMED"))
+			if(stats.isAmbiance(PhyStats.Ambiance.TAMED.code()))
 			{
-				if(!stats.isAmbiance("@NOAUTOBUCK"))
+				if(!stats.isAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code()))
 				{
-					mob.basePhyStats().addAmbiance("@NOAUTOBUCK");
-					stats.addAmbiance("@NOAUTOBUCK");
+					mob.basePhyStats().addAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code());
+					stats.addAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code());
 				}
 			}
 			else
-			if(!stats.isAmbiance("@NOAUTOBUCK"))
+			if(!stats.isAmbiance(PhyStats.Ambiance.NO_AUTO_BUCK.code()))
 			{
 				final Behavior B = mob.fetchBehavior(ID());
 				if(B == null)
@@ -241,10 +247,22 @@ public class Skill_Buck extends StdSkill implements Behavior
 			mob.tell(L("There is no one on you to buck!"));
 			return false;
 		}
+		int numElligibleRiders = 0;
+		final Rideable R=(Rideable)mob;
+		for(int i=0;i<R.numRiders();i++)
+		{
+			final Rider r=R.fetchRider(i);
+			if(r instanceof MOB)
+				numElligibleRiders++;
+		}
+		if(numElligibleRiders == 0)
+		{
+			mob.tell(L("There is no one on you to buck!"));
+			return false;
+		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
-		final Rideable R=(Rideable)mob;
 		int avgDex=0;
 		for(int i=0;i<R.numRiders();i++)
 		{
@@ -288,12 +306,6 @@ public class Skill_Buck extends StdSkill implements Behavior
 							}
 						}
 					}
-				}
-				else
-				{
-					roomR.show(mob, target, CMMsg.MSG_OK_ACTION,
-							auto?L("<T-NAME> is bucked!"):L("<S-NAME> buck(s) <T-NAME> off <S-NAMESELF>!"));
-					target.setRiding(null);
 				}
 			}
 		}

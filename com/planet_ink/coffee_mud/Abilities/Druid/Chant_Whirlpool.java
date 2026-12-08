@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -207,7 +207,8 @@ public class Chant_Whirlpool extends Chant
 					R.showHappens(CMMsg.MSG_OK_ACTION, L("@x1 is swept into a massive whirlpool!",I.Name()));
 					final GridLocale grid = (GridLocale)theWhirlpool;
 					final Room targetRoom = grid.getGridChild(grid.xGridSize()-1, 0);
-					targetRoom.moveItemTo(I);
+					if(targetRoom != null)
+						targetRoom.moveItemTo(I);
 				}
 			}
 			for(final Enumeration<MOB> r=R.inhabitants();r.hasMoreElements();)
@@ -219,7 +220,8 @@ public class Chant_Whirlpool extends Chant
 						M.tell(L("^XYou're swept into a terrible whirlpool!"));
 					final GridLocale grid = (GridLocale)theWhirlpool;
 					final Room targetRoom = grid.getGridChild(grid.xGridSize()-1, 0);
-					targetRoom.bringMobHere(M, false);
+					if(targetRoom != null)
+						targetRoom.bringMobHere(M, false);
 				}
 			}
 		}
@@ -245,7 +247,8 @@ public class Chant_Whirlpool extends Chant
 						M.tell(L("^XYou've stumbled into a terrible whirlpool!"));
 					final GridLocale grid = (GridLocale)theWhirlpool;
 					final Room targetRoom = grid.getGridChild(grid.xGridSize()-1, 0);
-					msg.setTarget(targetRoom);
+					if(targetRoom != null)
+						msg.setTarget(targetRoom);
 				}
 			}
 		}
@@ -304,7 +307,7 @@ public class Chant_Whirlpool extends Chant
 					W.theWhirlpool.setDisplayText(L("You are caught in a massive whirlpool"));
 					W.theWhirlpool.setDescription(L("The only way out appear to be to fight against the currents."));
 					final Area tempArea=CMClass.getAreaType("StdArea");
-					tempArea.setName("A Whirlpool");
+					tempArea.setName(L("A Whirlpool"));
 					W.theWhirlpool.setSavable(false);
 					W.theWhirlpool.setRoomID("");
 					W.theWhirlpool.setArea(tempArea);

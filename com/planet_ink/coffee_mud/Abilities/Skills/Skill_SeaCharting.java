@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -86,6 +86,13 @@ public class Skill_SeaCharting extends StdSkill
 	public int usageType()
 	{
 		return USAGE_MOVEMENT | USAGE_MANA;
+	}
+
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([ROOM_ID(prompt=Room ID/colh=RID)..;]..;)";
 	}
 
 	@Override
@@ -293,6 +300,11 @@ public class Skill_SeaCharting extends StdSkill
 					if((room == null)||(currentR==null))
 					{
 						mob.tell(L("You can't get there from here."));
+						return false;
+					}
+					if(currentR == room)
+					{
+						mob.tell(L("You are already there."));
 						return false;
 					}
 

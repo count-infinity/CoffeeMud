@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -150,6 +150,12 @@ public class Prayer_InfuseBalance extends Prayer implements Deity.DeityWorshippe
 			CMLib.city().deregisterHolyPlace(text(),(Places)affected);
 		this.affected=null;
 		super.finalize();
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([DEITY(prompt=Deity Name/colh=Deity).. ])";
 	}
 
 	protected void alterHolyPlaceRegistration(final Physical affected)

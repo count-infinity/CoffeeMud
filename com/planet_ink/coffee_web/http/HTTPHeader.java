@@ -3,7 +3,7 @@ package com.planet_ink.coffee_web.http;
 import com.planet_ink.coffee_web.interfaces.HTTPIOHandler;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,11 +99,13 @@ public interface HTTPHeader
 		ACCEPT("Accept"),
 		STATUS("Status"),
 		ACCEPT_ENCODING("Accept-Encoding"),
+		ACCEPT_LANGUAGE("Accept-Language"),
 		ACCEPT_RANGES("Accept-Ranges","bytes"),
 		ALLOW("Allow",HTTPMethod.getAllowedList()),
 		CACHE_CONTROL("Cache-Control"),
 		CONNECTION("Connection"),
 		CONTENT_DISPOSITION("Content-Disposition"),
+		CONTENT_LANGUAGE("Content-Language"),
 		CONTENT_ENCODING("Content-Encoding"),
 		CONTENT_LENGTH("Content-Length"),
 		CONTENT_RANGE("Content-Range"),
@@ -233,6 +235,29 @@ public interface HTTPHeader
 					return head;
 			}
 			return null;
+		}
+
+		/**
+		 * Finds the appropriate HTTPHeader object for the given header
+		 * Creates one if it doesn't exist.
+		 * @param str the string to match
+		 * @return the HTTPHeader object
+		 */
+		public static HTTPHeader findOrCreate(final String str)
+		{
+			try
+			{
+				return Common.valueOf(str.toUpperCase().replace('-','_'));
+			}
+			catch (final Exception e)
+			{
+			}
+			for(final HTTPHeader head : Common.values())
+			{
+				if(head.lowerCaseName().equalsIgnoreCase(str))
+					return head;
+			}
+			return createNew(str);
 		}
 
 		/**

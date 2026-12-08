@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -191,10 +191,8 @@ public class Give extends StdCommand
 			mob.location().send(mob,newMsg);
 			success=true;
 		}
-		if(giveThis instanceof Coins)
-			((Coins)giveThis).putCoinsBack();
-		if(giveThis instanceof RawMaterial)
-			((RawMaterial)giveThis).rebundle();
+		if(giveThis instanceof AutoBundler)
+			((AutoBundler)giveThis).autoBundle();
 		return success;
 	}
 

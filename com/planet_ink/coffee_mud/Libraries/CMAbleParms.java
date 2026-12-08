@@ -4,6 +4,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.AbilityMapping;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityParameters.AbilityParmEditor;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.core.exceptions.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -14,6 +15,9 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.AbilityComponent.CompConnector;
+import com.planet_ink.coffee_mud.Common.interfaces.AbilityComponent.CompLocation;
+import com.planet_ink.coffee_mud.Common.interfaces.AbilityComponent.CompType;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.RawMaterial.Material;
@@ -21,11 +25,15 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
+import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.net.Socket;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,27 +57,19 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 
 	protected Map<String,AbilityParmEditor> DEFAULT_EDITORS = null;
 
-	protected final static int[] ALL_BUCKET_MATERIAL_CHOICES = new int[]{RawMaterial.MATERIAL_CLOTH, RawMaterial.MATERIAL_METAL, RawMaterial.MATERIAL_LEATHER,
-			RawMaterial.MATERIAL_LIQUID, RawMaterial.MATERIAL_WOODEN, RawMaterial.MATERIAL_PRECIOUS,RawMaterial.MATERIAL_VEGETATION, RawMaterial.MATERIAL_ROCK };
-	protected final static int[] ALLOWED_BUCKET_ACODES = new int[]{Ability.ACODE_CHANT,Ability.ACODE_SPELL,Ability.ACODE_PRAYER,Ability.ACODE_SONG,Ability.ACODE_SKILL,
-			Ability.ACODE_THIEF_SKILL};
-	protected final static int[] ALLOWED_BUCKET_QUALITIES = new int[]{Ability.QUALITY_BENEFICIAL_OTHERS,Ability.QUALITY_BENEFICIAL_SELF,Ability.QUALITY_INDIFFERENT,
-			Ability.QUALITY_OK_OTHERS,Ability.QUALITY_OK_SELF};
-	protected final static String[] ADJUSTER_TOKENS = new String[]{"+","-","="};
-	protected final static String[] RESISTER_IMMUNER_TOKENS = new String[]{"%",";"};
-
 	public CMAbleParms()
 	{
 		super();
 	}
-
-
 
 	@Override
 	public String getGenericClassID(final Ability A)
 	{
 		if(A==null)
 			return null;
+		if(A.getStat("JAVACLASS").toLowerCase().indexOf("tweak")>=0)
+			return "GenTweakAbility";
+		else
 		if(A instanceof Trap)
 			return "GenTrap";
 		else
@@ -84,6 +84,9 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		else
 		if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_COMMON_SKILL)
 			return "GenGatheringSkill";
+		else
+		if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON)
+			return "GenPoison";
 		else
 		if((A instanceof Language)
 		&&((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE))
@@ -119,6 +122,9 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_COMMON_SKILL)
 			CR=(Ability)CMClass.getAbility("GenGatheringSkill").copyOf();
 		else
+		if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON)
+			CR=(Ability)CMClass.getAbility("GenPoison").copyOf();
+		else
 		if((A instanceof Language)
 		&&((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_LANGUAGE))
 		{
@@ -127,7 +133,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			final StringBuilder str = new StringBuilder("");
 			for (final String[] wset : lists)
 			{
-				if (str.length() > 0)
+				if(str.length() > 0)
 					str.append("/");
 				str.append(CMParms.toListString(wset));
 			}
@@ -176,6 +182,48 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		CR.setStat("POSTCASTABILITY", ""+A.ID());
 		CR.setStat("HELP", CMLib.help().getHelpText(A.ID(), null, false, true));
 		return CR;
+	}
+
+	@Override
+	public String getCraftingBrand(final Item buildingI)
+	{
+		if((buildingI != null) && (buildingI.rawSecretIdentity().length()>0))
+		{
+			final Ability A=buildingI.fetchEffect("Copyright");
+			if((A!=null)&&(A.text().length()>0))
+				return A.text();
+			Pattern P = (Pattern)Resources.getResource("SYSTEM_CRAFTING_BRAND_STR");
+			if(P == null)
+			{
+				final String CRAFTING_BRAND_STR=CMLib.lang().L("This is the work of @x1.");
+				String mask = CRAFTING_BRAND_STR;
+				int x = mask.indexOf("@x1");
+				if(x<0)
+					mask = mask+" @x1.";
+				x = mask.indexOf("@x1");
+				final String prefix = mask.substring(0,x);
+				final String suffix = mask.substring(x+3);
+				mask = ".*" + Pattern.quote(prefix) + "([^.]+)" + Pattern.quote(suffix) + ".*";
+				P = Pattern.compile(mask);
+				Resources.submitResource("SYSTEM_CRAFTING_BRAND_STR",P);
+			}
+			final Matcher matcher = P.matcher(buildingI.rawSecretIdentity());
+			if(matcher.find())
+				return matcher.group(1).trim();
+		}
+		return "";
+	}
+
+	@Override
+	public String createCraftingBrand(final MOB mob)
+	{
+
+		final String CRAFTING_BRAND_ANON=CMLib.lang().L("an anonymous craftsman");
+		final String CRAFTING_BRAND_STR=CMLib.lang().L("This is the work of @x1.");
+		if(mob==null)
+			return CMStrings.replaceVariables(CRAFTING_BRAND_STR,CRAFTING_BRAND_ANON);
+		else
+			return CMStrings.replaceVariables(CRAFTING_BRAND_STR,mob.Name());
 	}
 
 	protected String parseLayers(final short[] layerAtt, final short[] clothingLayers, String misctype)
@@ -357,7 +405,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				for(int c=0;c<colV.size();c++)
 				{
 					final Object o = colV.get(c);
-					if (o instanceof List)
+					if(o instanceof List)
 						continue;
 					final String ID = (o instanceof String) ? (String)o : ((AbilityParmEditor)o).ID();
 					final AbilityParmEditor A = editors.get(ID);
@@ -443,10 +491,10 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			||uClassID.startsWith("<AREA>")
 			||uClassID.startsWith("<ROOM>"))
 			{
-				final List<XMLLibrary.XMLTag> pieces=CMLib.xml().parseAllXML(classID);
+				final List<XMLTag> pieces=CMLib.xml().parseAllXML(classID);
 				if(pieces.size()>0)
 				{
-					final XMLLibrary.XMLTag tag = CMLib.xml().getPieceFromPieces(pieces, "ITEM");
+					final XMLTag tag = CMLib.xml().getPieceFromPieces(pieces, "ITEM");
 					if(tag != null)
 					{
 						final String realClassID=CMLib.xml().getValFromPieces(tag.contents(), "CLASSID");
@@ -481,6 +529,24 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		if(classIDRequired)
 			return null;
 		return CMClass.getItemPrototype("StdItem");
+	}
+
+	@SuppressWarnings("unchecked")
+	protected Pair<String[],String[]> getBuildingCodesNFlags()
+	{
+		Pair<String[],String[]> codesFlags = (Pair<String[],String[]>)Resources.getResource("BUILDING_SKILL_CODES_FLAGS");
+		if(codesFlags == null)
+		{
+			RecipeDriven A=(RecipeDriven)CMClass.getAbility("Masonry");
+			if(A==null)
+				A=(RecipeDriven)CMClass.getAbility("Construction");
+			if(A==null)
+				A=(RecipeDriven)CMClass.getAbility("Excavation");
+			if(A!=null)
+				A.getRecipeFormat();
+			codesFlags = (Pair<String[],String[]>)Resources.getResource("BUILDING_SKILL_CODES_FLAGS");
+		}
+		return codesFlags;
 	}
 
 	protected String stripData(final StringBuffer str, final String div)
@@ -678,7 +744,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			}
 			else
 			if((rowShow>=0)
-			&&(!A.confirmValue(dataRow.get(d).second)))
+			&&(!A.confirmValue(dataRow.get(d).second, null)))
 			{
 				final String data = dataRow.get(d).second.replace('@', ' ');
 				if(classModelI instanceof CMObject)
@@ -764,13 +830,18 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				try
 				{
 					final String oldVal = editRow.get(a).second;
-					fakeSession.getPreviousCMD().clear();
-					fakeSession.getPreviousCMD().addAll(new XVector<String>(A.fakeUserInput(oldVal)));
+					if(fakeSession.getHistory().size()>0)
+						fakeSession.getHistory().getLast().clear();
+					fakeSession.getHistory().getLast().addAll(new XVector<String>(A.fakeUserInput(oldVal)));
 					final String newVal = A.commandLinePrompt(mob,oldVal,showNumber,showFlag);
 					editRow.get(a).second=newVal;
 				}
+				catch (final IOException e)
+				{
+				}
 				catch (final Exception e)
 				{
+					Log.errOut(e);
 				}
 			}
 		}
@@ -928,7 +999,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 					if(A!=null)
 					{
 						classFieldData = A.commandLinePrompt(mob,editRow.get(keyIndex).second,new int[]{0},-999);
-						if(!A.confirmValue(classFieldData))
+						if(!A.confirmValue(classFieldData, null))
 						{
 							mob.tell(L("Invalid value.  Aborted."));
 							continue;
@@ -992,8 +1063,12 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		}
 		if((mob.session()!=null)&&(!mob.session().isStopped()))
 		{
-			final String prompt="Save to V)FS, F)ilesystem, or C)ancel (" + (recipe.wasVFS()?"V/f/c":"v/F/c")+"): ";
-			final String choice=mob.session().choose(prompt,L("VFC"),recipe.wasVFS()?L("V"):L("F"));
+			final String prompt;
+			if(recipe.wasVFS())
+				prompt="Save to V)FS, F)ilesystem, or C)ancel (V/f/c): ";
+			else
+				prompt="Save to V)FS, F)ilesystem, or C)ancel (v/F/c): ";
+			final String choice=mob.session().choose(prompt,("VFC"),recipe.wasVFS()?("V"):("F"));
 			if(choice.equalsIgnoreCase("C"))
 				mob.tell(L("Cancelled."));
 			else
@@ -1051,5311 +1126,37 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		}
 	}
 
-	protected static int getAppropriateResourceBucket(final Item I, final Object A)
-	{
-		final int myMaterial = ((I.material() & RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_MITHRIL) ? RawMaterial.MATERIAL_METAL : (I.material() & RawMaterial.MATERIAL_MASK);
-		if(A instanceof Behavior)
-			return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_LEATHER, RawMaterial.MATERIAL_VEGETATION}, myMaterial );
-		if(A instanceof Ability)
-		{
-			switch(((Ability)A).abilityCode() & Ability.ALL_ACODES)
-			{
-				case Ability.ACODE_CHANT:
-					return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_VEGETATION, RawMaterial.MATERIAL_ROCK}, myMaterial );
-				case Ability.ACODE_SPELL:
-					return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_WOODEN, RawMaterial.MATERIAL_PRECIOUS}, myMaterial );
-				case Ability.ACODE_PRAYER:
-					return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_METAL, RawMaterial.MATERIAL_ROCK}, myMaterial );
-				case Ability.ACODE_SONG:
-					return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_LIQUID, RawMaterial.MATERIAL_WOODEN}, myMaterial );
-				case Ability.ACODE_THIEF_SKILL:
-				case Ability.ACODE_SKILL:
-					return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_CLOTH, RawMaterial.MATERIAL_METAL}, myMaterial );
-				case Ability.ACODE_PROPERTY:
-					if(A instanceof TriggeredAffect)
-						return CMLib.dice().pick( new int[]{RawMaterial.MATERIAL_PRECIOUS, RawMaterial.MATERIAL_METAL}, myMaterial );
-					break;
-				default:
-					break;
-			}
-		}
-		return CMLib.dice().pick( ALL_BUCKET_MATERIAL_CHOICES, myMaterial );
-	}
-
-	protected static void addExtraMaterial(final Map<Integer,int[]> extraMatsM, final Item I, final Object A, double weight)
-	{
-		int times = 1;
-		if(weight >= 1.0)
-		{
-			times = (int)Math.round(weight / 1.0);
-			weight=.99;
-		}
-		final MaterialLibrary mats=CMLib.materials();
-		final int myBucket = getAppropriateResourceBucket(I,A);
-		if(myBucket != RawMaterial.RESOURCE_NOTHING)
-		{
-			final PairList<Integer,Double> bucket = RawMaterial.CODES.instance().getValueSortedResources(myBucket);
-			Integer resourceCode = (bucket.size()==0)
-					? Integer.valueOf(CMLib.dice().pick( RawMaterial.CODES.ALL(), I.material() ))
-					: bucket.get( (weight>=.99) ? bucket.size()-1 : 0 ).first;
-			for (final Pair<Integer, Double> p : bucket)
-			{
-				if((weight <= p.second.doubleValue())&&(mats.isResourceCodeRoomMapped(p.first.intValue())))
-				{
-					resourceCode = p.first;
-					break;
-				}
-			}
-			int tries=100;
-			while((--tries>0)&&(!mats.isResourceCodeRoomMapped(resourceCode.intValue())))
-				resourceCode=bucket.get(CMLib.dice().roll(1, bucket.size(), -1)).first;
-			resourceCode = Integer.valueOf( resourceCode.intValue() );
-			for(int x=0;x<times;x++)
-			{
-				final int[] amt = extraMatsM.get( resourceCode );
-				if(amt == null)
-					extraMatsM.put( resourceCode, new int[]{1} );
-				else
-					amt[0]++;
-			}
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	protected static Pair<String[],String[]> getBuildingCodesNFlags()
-	{
-		Pair<String[],String[]> codesFlags = (Pair<String[],String[]>)Resources.getResource("BUILDING_SKILL_CODES_FLAGS");
-		if(codesFlags == null)
-		{
-			RecipeDriven A=(RecipeDriven)CMClass.getAbility("Masonry");
-			if(A==null)
-				A=(RecipeDriven)CMClass.getAbility("Construction");
-			if(A==null)
-				A=(RecipeDriven)CMClass.getAbility("Excavation");
-			if(A!=null)
-				A.getRecipeFormat();
-			codesFlags = (Pair<String[],String[]>)Resources.getResource("BUILDING_SKILL_CODES_FLAGS");
-		}
-		return codesFlags;
-	}
-
-	protected static void addExtraAbilityMaterial(final Map<Integer,int[]> extraMatsM, final Item I, final Ability A)
-	{
-		double level = CMLib.ableMapper().lowestQualifyingLevel( A.ID() );
-		if( level <= 0.0 )
-		{
-			level = I.basePhyStats().level();
-			if( level <= 0.0 )
-				level = 1.0;
-			addExtraMaterial(extraMatsM, I, A, CMath.div( level, CMProps.getIntVar( CMProps.Int.LASTPLAYERLEVEL ) ));
-		}
-		else
-		{
-			final double levelCap = CMLib.ableMapper().getCalculatedMedianLowestQualifyingLevel();
-			addExtraMaterial(extraMatsM, I, A, CMath.div(level , ( levelCap * 2.0)));
-		}
-	}
-
-	public static Map<Integer,int[]> extraMaterial(final Item I)
-	{
-		final Map<Integer,int[]> extraMatsM=new TreeMap<Integer,int[]>();
-		/*
-		 * behaviors/properties of the item
-		 */
-		for(final Enumeration<Ability> a=I.effects(); a.hasMoreElements();)
-		{
-			final Ability A=a.nextElement();
-			if(A.isSavable())
-			{
-				if((A.abilityCode() & Ability.ALL_ACODES) == Ability.ACODE_PROPERTY)
-				{
-					if(A instanceof AbilityContainer)
-					{
-						for(final Enumeration<Ability> a1=((AbilityContainer)A).allAbilities(); a1.hasMoreElements(); )
-						{
-							addExtraAbilityMaterial(extraMatsM,I,a1.nextElement());
-						}
-					}
-					if(A instanceof TriggeredAffect)
-					{
-						if((A.flags() & Ability.FLAG_ADJUSTER) != 0)
-						{
-							int count = CMStrings.countSubstrings( new String[]{A.text()}, ADJUSTER_TOKENS );
-							if(count == 0)
-								count = 1;
-							for(int i=0;i<count;i++)
-								addExtraAbilityMaterial(extraMatsM,I,A);
-						}
-						else
-						if((A.flags() & (Ability.FLAG_RESISTER | Ability.FLAG_IMMUNER)) != 0)
-						{
-							int count = CMStrings.countSubstrings( new String[]{A.text()}, RESISTER_IMMUNER_TOKENS );
-							if(count == 0)
-								count = 1;
-							for(int i=0;i<count;i++)
-								addExtraAbilityMaterial(extraMatsM,I,A);
-						}
-					}
-				}
-				else
-				if((CMParms.indexOf(ALLOWED_BUCKET_ACODES, A.abilityCode() & Ability.ALL_ACODES ) >=0)
-				&&(CMParms.indexOf( ALLOWED_BUCKET_QUALITIES, A.abstractQuality()) >=0 ))
-				{
-					addExtraAbilityMaterial(extraMatsM,I,A);
-				}
-			}
-		}
-		for(final Enumeration<Behavior> b=I.behaviors(); b.hasMoreElements();)
-		{
-			final Behavior B=b.nextElement();
-			if(B.isSavable())
-			{
-				addExtraMaterial(extraMatsM, I, B, CMath.div( CMProps.getIntVar( CMProps.Int.LASTPLAYERLEVEL ), I.basePhyStats().level() ));
-			}
-		}
-		return extraMatsM;
-	}
-
 	@Override
 	public synchronized Map<String,AbilityParmEditor> getEditors()
 	{
 		if(DEFAULT_EDITORS != null)
 			return DEFAULT_EDITORS;
 
-		final Vector<AbilityParmEditorImpl> V=new XVector<AbilityParmEditorImpl>(new AbilityParmEditorImpl[]
-		{
-			new AbilityParmEditorImpl("SPELL_ID","The Spell ID",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(CMClass.abilities());
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Spell_ID";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Potion)
-						return ((Potion)I).getSpellList();
-					else
-					if((I instanceof Scroll)
-					&&(I instanceof MiscMagic))
-						return ((Scroll)I).getSpellList();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RESOURCE_NAME","Resource",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(RawMaterial.CODES.NAMES());
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "IRON";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return RawMaterial.CODES.NAME(I.material());
-				}
-			},
-			new AbilityParmEditorImpl("ITEM_NAME","Item Final Name",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Item Name";
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 10;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					final String oldName=CMStrings.removeColors(I.Name());
-					if(I.material()==RawMaterial.RESOURCE_GLASS)
-						return CMLib.english().removeArticleLead(oldName);
-
-					String newName=oldName;
-					final List<String> V=CMParms.parseSpaces(oldName,true);
-					for(int i=0;i<V.size();i++)
-					{
-						final String s=V.get(i);
-						final int code=RawMaterial.CODES.FIND_IgnoreCase(s);
-						if((code>0)&&(code==I.material()))
-						{
-							V.set(i, "%");
-							if((i>0)&&(CMLib.english().isAnArticle(V.get(i-1))))
-								V.remove(i-1);
-							newName=CMParms.combine(V);
-							break;
-						}
-					}
-					if(oldName.equals(newName))
-					{
-						for(int i=0;i<V.size();i++)
-						{
-							final String s=V.get(i);
-							final int code=RawMaterial.CODES.FIND_IgnoreCase(s);
-							if(code>0)
-							{
-								V.set(i, "%");
-								if((i>0)&&(CMLib.english().isAnArticle(V.get(i-1))))
-									V.remove(i-1);
-								newName=CMParms.combine(V);
-								break;
-							}
-						}
-					}
-					if(newName.indexOf( '%' )<0)
-					{
-						for(int i=0;i<V.size()-1;i++)
-						{
-							if(CMLib.english().isAnArticle( V.get( i ) ))
-							{
-								if(i==0)
-									V.set( i, "%" );
-								else
-									V.add(i+1, "%");
-								break;
-							}
-						}
-						newName=CMParms.combine( V );
-					}
-					if(newName.indexOf( '%' )<0)
-					{
-						newName="% "+newName;
-					}
-					return newName;
-				}
-			},
-			new AbilityParmEditorImpl("COLOR_TERM","Color term",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "color name";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 5;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("ACTIVE_VERB","Active Verb",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "verbing";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 3;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("DISPLAY_MASK","Display Mask",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "@x1 is here";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 3;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return CMStrings.replaceAll(I.displayText(), I.Name(), "@x1");
-				}
-			},
-			new AbilityParmEditorImpl("COLOR_MASK","Color mask",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.length()>0)
-					{
-						for(int i=0;i<oldVal.length();i++)
-							if("0123cCwWeEFm-*|".indexOf(oldVal.charAt(i))<0)
-								return false;
-					}
-					return true;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 5;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("EXPERTISENUM","Expertise#",ParmType.NUMBERORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 5;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("STAIRS_DESC","Exit Desc",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equals("STAIRS"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "@x1stairs to the @x2 floor";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("ZAPPERMASK","Zappermask",ParmType.STRINGORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("BUILDING_NOUN","Building noun",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "thing";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("BUILDER_MASK","Builder Mask",ParmType.STRINGORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("BUILDER_DESC","Info Description",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-			},
-			new AbilityParmEditorImpl("RES_SUBTYPE","Sub-Type",ParmType.STRINGORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof RawMaterial)
-						return 5;
-					return -1;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof RawMaterial)
-						return ((RawMaterial)I).getSubType();
-					return "";
-				}
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag)
-				throws java.io.IOException
-				{
-					return super.commandLinePrompt(mob, oldVal, showNumber, showFlag).toUpperCase().trim();
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					return super.webValue(httpReq,parms,oldVal,fieldName).toUpperCase().trim();
-				}
-			},
-			new AbilityParmEditorImpl("ITEM_LEVEL","Lvl",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if((I instanceof Weapon)||(I instanceof Armor))
-					{
-						final int timsLevel = CMLib.itemBuilder().timsLevelCalculator(I);
-						if((timsLevel > I.basePhyStats().level() ) && (timsLevel < CMProps.getIntVar(CMProps.Int.LASTPLAYERLEVEL)))
-							return ""+timsLevel;
-					}
-					return ""+I.basePhyStats().level();
-				}
-			},
-			new AbilityParmEditorImpl("BUILDING_GRID_SIZE","Grid Size",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equals("ROOM"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "1";
-				}
-			},
-			new AbilityParmEditorImpl("BUILD_TIME_TICKS","Time",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "20";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""+(10 + (I.basePhyStats().level()/2));
-				}
-			},
-			new AbilityParmEditorImpl("XLEVEL","Expertise Level",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "0";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("FUTURE_USE","Future Use",ParmType.STRINGORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "1";
-				}
-			},
-			new AbilityParmEditorImpl("AMOUNT_MATERIAL_REQUIRED","Amt",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "10";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""+Math.round(CMath.mul(I.basePhyStats().weight(),(A!=null)?A.getItemWeightMultiplier(false):1.0));
-				}
-			},
-			new AbilityParmEditorImpl("MATERIALS_REQUIRED","Amount/Cmp",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(httpReq.isUrlParameter(fieldName+"_WHICH"))
-					{
-						final String which=httpReq.getUrlParameter(fieldName+"_WHICH");
-						if((which.trim().length()==0)||(which.trim().equalsIgnoreCase("AMOUNT")))
-							return httpReq.getUrlParameter(fieldName+"_AMOUNT");
-						if(which.trim().equalsIgnoreCase("COMPONENT"))
-							return httpReq.getUrlParameter(fieldName+"_COMPONENT");
-						int x=1;
-						final List<AbilityComponent> comps=new Vector<AbilityComponent>();
-						while(httpReq.isUrlParameter(fieldName+"_CUST_TYPE_"+x))
-						{
-							String connector=httpReq.getUrlParameter(fieldName+"_CUST_CONN_"+x);
-							final String amt=httpReq.getUrlParameter(fieldName+"_CUST_AMT_"+x);
-							final String strVal=httpReq.getUrlParameter(fieldName+"_CUST_STR_"+x);
-							final String loc=httpReq.getUrlParameter(fieldName+"_CUST_LOC_"+x);
-							final String def=httpReq.getUrlParameter(fieldName+"_CUST_DEF_"+x);
-							final String typ=httpReq.getUrlParameter(fieldName+"_CUST_TYPE_"+x);
-							final String styp=httpReq.getUrlParameter(fieldName+"_CUST_STYPE_"+x);
-							final String con=httpReq.getUrlParameter(fieldName+"_CUST_CON_"+x);
-							if(connector==null)
-								connector="AND";
-							if(connector.equalsIgnoreCase("DEL")||(connector.length()==0))
-							{
-								x++;
-								continue;
-							}
-							try
-							{
-								final AbilityComponent able=CMLib.ableComponents().createBlankAbilityComponent("");
-								able.setConnector(AbilityComponent.CompConnector.valueOf(connector));
-								able.setAmount(CMath.s_int(amt));
-								able.setMask((def==null)?"":def);
-								able.setTriggererDef("");
-								able.setConsumed((con!=null) && con.equalsIgnoreCase("on"));
-								able.setLocation(AbilityComponent.CompLocation.valueOf(loc));
-								if(CMath.s_valueOf(AbilityComponent.CompType.class, typ)!=null)
-									able.setType(AbilityComponent.CompType.valueOf(typ), strVal, styp);
-								comps.add(able);
-							}
-							catch(final Exception e)
-							{
-							}
-							x++;
-						}
-						if(comps.size()>0)
-							return CMLib.ableComponents().getAbilityComponentCodedString(comps);
-					}
-					return oldVal;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					int amt=(int)Math.round(CMath.mul(I.basePhyStats().weight()-1,(A!=null)?A.getItemWeightMultiplier(false):1.0));
-					if(amt<1)
-						amt=1;
-					final Map<Integer,int[]> extraMatsM = CMAbleParms.extraMaterial( I );
-					if((extraMatsM == null) || (extraMatsM.size()==0))
-					{
-						return ""+amt;
-					}
-					final String subType = (I instanceof RawMaterial)?((RawMaterial)I).getSubType():"";
-					final List<AbilityComponent> comps=new Vector<AbilityComponent>();
-					AbilityComponent able=CMLib.ableComponents().createBlankAbilityComponent("");
-					able.setConnector(AbilityComponent.CompConnector.AND);
-					able.setAmount(amt);
-					able.setMask("");
-					able.setTriggererDef("");
-					able.setConsumed(true);
-					able.setLocation(AbilityComponent.CompLocation.ONGROUND);
-					able.setType(AbilityComponent.CompType.MATERIAL, Integer.valueOf(I.material() & RawMaterial.MATERIAL_MASK), subType);
-					comps.add(able);
-					for(final Integer resourceCode : extraMatsM.keySet())
-					{
-						able=CMLib.ableComponents().createBlankAbilityComponent("");
-						able.setConnector(AbilityComponent.CompConnector.AND);
-						able.setAmount(extraMatsM.get(resourceCode)[0]);
-						able.setMask("");
-						able.setTriggererDef("");
-						able.setConsumed(true);
-						able.setLocation(AbilityComponent.CompLocation.ONGROUND);
-						able.setType(AbilityComponent.CompType.RESOURCE, resourceCode, "");
-						comps.add(able);
-					}
-					return CMLib.ableComponents().getAbilityComponentCodedString(comps);
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					String value=webValue(httpReq,parms,oldVal,fieldName);
-					if(value.endsWith("$"))
-						value = value.substring(0,oldVal.length()-1);
-					value = value.trim();
-					final String curWhich=httpReq.getUrlParameter(fieldName+"_WHICH");
-					int type=0;
-					if("COMPONENT".equalsIgnoreCase(curWhich))
-						type=1;
-					else
-					if("EMBEDDED".equalsIgnoreCase(curWhich))
-						type=2;
-					else
-					if("AMOUNT".equalsIgnoreCase(curWhich))
-						type=0;
-					else
-					if(CMLib.ableComponents().getAbilityComponentMap().containsKey(value.toUpperCase().trim()))
-						type=1;
-					else
-					if(value.startsWith("("))
-						type=2;
-					else
-						type=0;
-
-					List<AbilityComponent> comps=null;
-					if(type==2)
-					{
-						final Hashtable<String,List<AbilityComponent>> H=new Hashtable<String,List<AbilityComponent>>();
-						final String s="ID="+value;
-						CMLib.ableComponents().addAbilityComponent(s, H);
-						comps=H.get("ID");
-					}
-					if(comps==null)
-						comps=new ArrayList<AbilityComponent>(1);
-
-					final StringBuffer str = new StringBuffer("<FONT SIZE=-1>");
-					str.append("<INPUT TYPE=RADIO NAME="+fieldName+"_WHICH "+(type==0?"CHECKED ":"")+"VALUE=\"AMOUNT\">");
-					str.append("\n\rAmount: <INPUT TYPE=TEXT SIZE=3 NAME="+fieldName+"_AMOUNT VALUE=\""+(type!=0?"":value)+"\"  ONKEYDOWN=\"document.RESOURCES."+fieldName+"_WHICH[0].checked=true;\">");
-					str.append("\n\r<BR>");
-					str.append("<INPUT TYPE=RADIO NAME="+fieldName+"_WHICH "+(type==1?"CHECKED ":"")+"VALUE=\"COMPONENT\">");
-					str.append(L("\n\rSkill Components:"));
-					str.append("\n\r<SELECT NAME="+fieldName+"_COMPONENT ONCHANGE=\"document.RESOURCES."+fieldName+"_WHICH[1].checked=true;\">");
-					str.append("<OPTION VALUE=\"0\"");
-					if((type!=1)||(value.length()==0)||(value.equalsIgnoreCase("0")))
-						str.append(" SELECTED");
-					str.append(">&nbsp;");
-					for(final String S : CMLib.ableComponents().getAbilityComponentMap().keySet())
-					{
-						str.append("<OPTION VALUE=\""+S+"\"");
-						if((type==1)&&(value.equalsIgnoreCase(S)))
-							str.append(" SELECTED");
-						str.append(">"+S);
-					}
-					str.append("</SELECT>");
-					str.append("\n\r<BR>");
-					str.append("<INPUT TYPE=RADIO NAME="+fieldName+"_WHICH "+(type==2?"CHECKED ":"")+"VALUE=\"EMBEDDED\">");
-					str.append("\n\rCustom:");
-					str.append("\n\r<BR>");
-					AbilityComponent comp;
-					for(int i=0;i<=comps.size();i++)
-					{
-						comp=(i<comps.size())?comps.get(i):null;
-						if(i>0)
-						{
-							str.append("\n\r<SELECT NAME="+fieldName+"_CUST_CONN_"+(i+1)+" ONCHANGE=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-							if(comp!=null)
-								str.append("<OPTION VALUE=\"DEL\">DEL");
-							else
-							if(type==2)
-								str.append("<OPTION VALUE=\"\" SELECTED>");
-							for(final AbilityComponent.CompConnector conector : AbilityComponent.CompConnector.values())
-							{
-								str.append("<OPTION VALUE=\""+conector.toString()+"\" ");
-								if((type==2)&&(comp!=null)&&(conector==comp.getConnector()))
-									str.append("SELECTED ");
-								str.append(">"+CMStrings.capitalizeAndLower(conector.toString()));
-							}
-							str.append("</SELECT>");
-						}
-						str.append("\n\rAmt: <INPUT TYPE=TEXT SIZE=2 NAME="+fieldName+"_CUST_AMT_"+(i+1)+" VALUE=\""+(((type!=2)||(comp==null))?"":Integer.toString(comp.getAmount()))+"\"  ONKEYDOWN=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-						str.append("\n\r<SELECT NAME="+fieldName+"_CUST_TYPE_"+(i+1)+" ONCHANGE=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true; ReShow();\">");
-						final AbilityComponent.CompType compType=(comp!=null)?comp.getType():AbilityComponent.CompType.STRING;
-						final String subType=(comp != null)?comp.getSubType():"";
-						for(final AbilityComponent.CompType conn : AbilityComponent.CompType.values())
-						{
-							str.append("<OPTION VALUE=\""+conn.toString()+"\" ");
-							if(conn==compType)
-								str.append("SELECTED ");
-							str.append(">"+CMStrings.capitalizeAndLower(conn.toString()));
-						}
-						str.append("</SELECT>");
-						if(compType==AbilityComponent.CompType.STRING)
-							str.append("\n\r<INPUT TYPE=TEXT SIZE=10 NAME="+fieldName+"_CUST_STR_"+(i+1)+" VALUE=\""+(((type!=2)||(comp==null))?"":comp.getStringType())+"\"  ONKEYDOWN=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-						else
-						{
-							str.append("\n\r<SELECT NAME="+fieldName+"_CUST_STR_"+(i+1)+" ONCHANGE=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-							if(compType==AbilityComponent.CompType.MATERIAL)
-							{
-								final RawMaterial.Material[] M=RawMaterial.Material.values();
-								Arrays.sort(M,new Comparator<RawMaterial.Material>()
-								{
-									@Override
-									public int compare(final Material o1, final Material o2)
-									{
-										return o1.name().compareToIgnoreCase(o2.name());
-									}
-								});
-								for(final RawMaterial.Material m : M)
-								{
-									str.append("<OPTION VALUE="+m.mask());
-									if((type==2)&&(comp!=null)&&(m.mask()==comp.getLongType()))
-										str.append(" SELECTED");
-									str.append(">"+m.noun());
-								}
-							}
-							else
-							if(compType==AbilityComponent.CompType.RESOURCE)
-							{
-								final List<Pair<String,Integer>> L=new Vector<Pair<String,Integer>>();
-								for(int x=0;x<RawMaterial.CODES.TOTAL();x++)
-									L.add(new Pair<String,Integer>(RawMaterial.CODES.NAME(x),Integer.valueOf(RawMaterial.CODES.GET(x))));
-								Collections.sort(L,new Comparator<Pair<String,Integer>>()
-								{
-									@Override
-									public int compare(final Pair<String, Integer> o1, final Pair<String, Integer> o2)
-									{
-										return o1.first.compareToIgnoreCase(o2.first);
-									}
-								});
-								for(final Pair<String,Integer> p : L)
-								{
-									str.append("<OPTION VALUE="+p.second);
-									if((type==2)&&(comp!=null)&&(p.second.longValue()==comp.getLongType()))
-										str.append(" SELECTED");
-									str.append(">"+p.first);
-								}
-							}
-							str.append("</SELECT>");
-							str.append(" <INPUT TYPE=TEXT SIZE=2 NAME="+fieldName+"_CUST_STYPE_"+(i+1)+" VALUE=\""+subType+"\">");
-						}
-						str.append("\n\r<SELECT NAME="+fieldName+"_CUST_LOC_"+(i+1)+" ONCHANGE=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-						for(final AbilityComponent.CompLocation conn : AbilityComponent.CompLocation.values())
-						{
-							str.append("<OPTION VALUE=\""+conn.toString()+"\" ");
-							if((type==2)&&(comp!=null)&&(conn==comp.getLocation()))
-								str.append("SELECTED ");
-							str.append(">"+CMStrings.capitalizeAndLower(conn.toString()));
-						}
-						str.append("</SELECT>");
-						str.append("\n\rConsumed:<INPUT TYPE=CHECKBOX NAME="+fieldName+"_CUST_CON_"+(i+1)+" "+((type!=2)||(comp==null)||(!comp.isConsumed())?"":"CHECKED")+"  ONCLICK=\"document.RESOURCES."+fieldName+"_WHICH[2].checked=true;\">");
-						if(i<comps.size())
-							str.append("\n\r<BR>\n\r");
-						else
-							str.append("\n\r<a href=\"javascript:ReShow();\">&lt;*&gt;</a>\n\r");
-					}
-					str.append("<BR>");
-					str.append("</FONT>");
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					return new String[] { oldVal };
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					++showNumber[0];
-					String str = oldVal;
-					while(!mob.session().isStopped())
-					{
-						final String help="<AMOUNT>"
-							+"\n\rSkill Component: "+CMParms.toListString(CMLib.ableComponents().getAbilityComponentMap().keySet())
-							+"\n\rCustom Component: ([DISPOSITION]:[FATE]:[AMOUNT]:[COMPONENT ID]:[MASK]) && ...";
-						str=CMLib.genEd().prompt(mob,oldVal,showNumber[0],showFlag,prompt(),true,help).trim();
-						if(str.equals(oldVal))
-							return oldVal;
-						if(CMath.isInteger(str))
-							return Integer.toString(CMath.s_int(str));
-						if(CMLib.ableComponents().getAbilityComponentMap().containsKey(str.toUpperCase().trim()))
-							return str.toUpperCase().trim();
-						String error=null;
-						if(str.trim().startsWith("("))
-						{
-							error=CMLib.ableComponents().addAbilityComponent("ID="+str, new Hashtable<String,List<AbilityComponent>>());
-							if(error==null)
-								return str;
-						}
-						mob.session().println(L("'@x1' is not an amount of material, a component key, or custom component list@x2.  Please use ? for help.",str,(error==null?"":"("+error+")")));
-					}
-					return str;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-			},
-			new AbilityParmEditorImpl("OPTIONAL_AMOUNT_REQUIRED","Amt",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("ITEM_BASE_VALUE","Value",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "5";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""+I.baseGoldValue();
-				}
-			},
-			new AbilityParmEditorImpl("FREQUENCY","Frequency",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "1";
-				}
-			},
-			new AbilityParmEditorImpl("ROOM_CLASS_ID","Class ID",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("ROOM")
-						||chk.equalsIgnoreCase("EXCAVATE"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final Vector<Environmental> V  = new Vector<Environmental>();
-					V.addAll(new XVector<Room>(CMClass.locales()));
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Plains";
-				}
-			},
-			new AbilityParmEditorImpl("ALLITEM_CLASS_ID","Class ID",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("ITEM"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final XVector<Environmental> V  = new XVector<Environmental>();
-					V.addAll(CMClass.basicItems());
-					V.addAll(CMClass.weapons());
-					V.addAll(CMClass.tech());
-					V.addAll(CMClass.armor());
-					V.addAll(CMClass.miscMagic());
-					V.addAll(CMClass.clanItems());
-					for(int i=V.size()-1;i<=0;i--)
-					{
-						if(V.get(i) instanceof CMObjectWrapper)
-							V.remove(i);
-					}
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "StdItem";
-				}
-			},
-			new AbilityParmEditorImpl("ROOM_CLASS_ID_OR_NONE","Class ID",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("DEMOLISH")
-						||chk.equalsIgnoreCase("STAIRS"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final Vector<Object> V  = new Vector<Object>();
-					V.add("");
-					V.addAll(new XVector<Room>(CMClass.locales()));
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("EXIT_CLASS_ID","Class ID",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("DOOR"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final Vector<Environmental> V  = new Vector<Environmental>();
-					V.addAll(new XVector<Exit>(CMClass.exits()));
-					final Vector<CMObject> V2=new Vector<CMObject>();
-					Environmental I;
-					for(final Enumeration<Environmental> e=V.elements();e.hasMoreElements();)
-					{
-						I=e.nextElement();
-						if(I.isGeneric())
-							V2.addElement(I);
-					}
-					createChoices(V2);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "GenExit";
-				}
-			},
-			new AbilityParmEditorImpl("ITEM_CLASS_ID","Class ID",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					final List<Item> V  = new ArrayList<Item>();
-					V.addAll(new XVector<ClanItem>(CMClass.clanItems()));
-					V.addAll(new XVector<Armor>(CMClass.armor()));
-					V.addAll(new XVector<Item>(CMClass.basicItems()));
-					V.addAll(new XVector<MiscMagic>(CMClass.miscMagic()));
-					V.addAll(new XVector<Technical>(CMClass.tech()));
-					V.addAll(new XVector<Weapon>(CMClass.weapons()));
-					final List<Item> V2=new ArrayList<Item>();
-					Item I;
-					for(final Iterator<Item> e=V.iterator();e.hasNext();)
-					{
-						I=e.next();
-						if(I.isGeneric() || I.ID().equalsIgnoreCase("StdDeckOfCards"))
-							V2.add(I);
-					}
-					for(int i=V.size()-1;i<=0;i--)
-					{
-						if(V.get(i) instanceof CMObjectWrapper)
-							V.remove(i);
-					}
-					createChoices(V2);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.isGeneric())
-						return I.ID();
-					if(I instanceof Weapon)
-						return "GenWeapon";
-					if(I instanceof Armor)
-						return "GenArmor";
-					if(I instanceof Rideable)
-						return "GenRideable";
-					return "GenItem";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "GenItem";
-				}
-			},
-			new AbilityParmEditorImpl("CODED_WEAR_LOCATION","Wear Locs",ParmType.SPECIAL)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof FalseLimb)
-						return -1;
-					return ((o instanceof Armor) || (o instanceof MusicalInstrument)) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return oldVal.trim().length() > 0;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "NECK";
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final short[] layerAtt = new short[1];
-					final short[] layers = new short[1];
-					final long[] wornLoc = new long[1];
-					final boolean[] logicalAnd = new boolean[1];
-					final double[] hardBonus=new double[1];
-					CMLib.ableParms().parseWearLocation(layerAtt,layers,wornLoc,logicalAnd,hardBonus,oldVal);
-					if(httpReq.isUrlParameter(fieldName+"_WORNDATA"))
-					{
-						wornLoc[0]=CMath.s_long(httpReq.getUrlParameter(fieldName+"_WORNDATA"));
-						for(int i=1;;i++)
-							if(httpReq.isUrlParameter(fieldName+"_WORNDATA"+(Integer.toString(i))))
-								wornLoc[0]=wornLoc[0]|CMath.s_long(httpReq.getUrlParameter(fieldName+"_WORNDATA"+(Integer.toString(i))));
-							else
-								break;
-						logicalAnd[0] = httpReq.getUrlParameter(fieldName+"_ISTWOHANDED").equalsIgnoreCase("on");
-						layers[0] = CMath.s_short(httpReq.getUrlParameter(fieldName+"_LAYER"));
-						layerAtt[0] = 0;
-						if((httpReq.isUrlParameter(fieldName+"_SEETHRU"))
-						&&(httpReq.getUrlParameter(fieldName+"_SEETHRU").equalsIgnoreCase("on")))
-							layerAtt[0] |= Armor.LAYERMASK_SEETHROUGH;
-						if((httpReq.isUrlParameter(fieldName+"_MULTIWEAR"))
-						&&(httpReq.getUrlParameter(fieldName+"_MULTIWEAR").equalsIgnoreCase("on")))
-							layerAtt[0] |= Armor.LAYERMASK_MULTIWEAR;
-					}
-					return reconvert(layerAtt,layers,wornLoc,logicalAnd,hardBonus);
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String value = webValue(httpReq,parms,oldVal,fieldName);
-					final short[] layerAtt = new short[1];
-					final short[] layers = new short[1];
-					final long[] wornLoc = new long[1];
-					final boolean[] logicalAnd = new boolean[1];
-					final double[] hardBonus=new double[1];
-					CMLib.ableParms().parseWearLocation(layerAtt,layers,wornLoc,logicalAnd,hardBonus,value);
-					final StringBuffer str = new StringBuffer("");
-					str.append("\n\r<SELECT NAME="+fieldName+"_WORNDATA MULTIPLE>");
-					final Wearable.CODES codes = Wearable.CODES.instance();
-					for(int i=1;i<codes.total();i++)
-					{
-						final String climstr=codes.name(i);
-						final int mask=(int)CMath.pow(2,i-1);
-						str.append("<OPTION VALUE="+mask);
-						if((wornLoc[0]&mask)>0)
-							str.append(" SELECTED");
-						str.append(">"+climstr);
-					}
-					str.append("</SELECT>");
-					str.append("<BR>\n\r<INPUT TYPE=RADIO NAME="+fieldName+"_ISTWOHANDED value=\"on\" "+(logicalAnd[0]?"CHECKED":"")+">Is worn on All above Locations.");
-					str.append("<BR>\n\r<INPUT TYPE=RADIO NAME="+fieldName+"_ISTWOHANDED value=\"\" "+(logicalAnd[0]?"":"CHECKED")+">Is worn on ANY of the above Locations.");
-					str.append("<BR>\n\rLayer: <INPUT TYPE=TEXT NAME="+fieldName+"_LAYER SIZE=5 VALUE=\""+layers[0]+"\">");
-					final boolean seeThru = CMath.bset(layerAtt[0],Armor.LAYERMASK_SEETHROUGH);
-					final boolean multiWear = CMath.bset(layerAtt[0],Armor.LAYERMASK_MULTIWEAR);
-					str.append("&nbsp;&nbsp;\n\r<INPUT TYPE=CHECKBOX NAME="+fieldName+"_SEETHRU value=\"on\" "+(seeThru?"CHECKED":"")+">Is see-through.");
-					str.append("&nbsp;&nbsp;\n\r<INPUT TYPE=CHECKBOX NAME="+fieldName+"_MULTIWEAR value=\"on\" "+(multiWear?"CHECKED":"")+">Is multi-wear.");
-					return str.toString();
-				}
-
-				public String reconvert(final short[] layerAtt, final short[] layers, final long[] wornLoc, final boolean[] logicalAnd, final double[] hardBonus)
-				{
-					final StringBuffer newVal = new StringBuffer("");
-					if((layerAtt[0]!=0)||(layers[0]!=0))
-					{
-						if(CMath.bset(layerAtt[0],Armor.LAYERMASK_MULTIWEAR))
-							newVal.append('M');
-						if(CMath.bset(layerAtt[0],Armor.LAYERMASK_SEETHROUGH))
-							newVal.append('S');
-						newVal.append(layers[0]);
-						newVal.append(':');
-					}
-					boolean needLink=false;
-					final Wearable.CODES codes = Wearable.CODES.instance();
-					for(int wo=1;wo<codes.total();wo++)
-					{
-						if(CMath.bset(wornLoc[0],CMath.pow(2,wo-1)))
-						{
-							if(needLink)
-								newVal.append(logicalAnd[0]?"&&":"||");
-							needLink = true;
-							newVal.append(codes.name(wo).toUpperCase());
-						}
-					}
-					return newVal.toString();
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor C, final Item I)
-				{
-					if(!(I instanceof Armor))
-						return "HELD";
-					final Armor A=(Armor)I;
-					final boolean[] logicalAnd=new boolean[]{I.rawLogicalAnd()};
-					final long[] wornLoc=new long[]{I.rawProperLocationBitmap()};
-					final double[] hardBonus=new double[]{0.0};
-					final short[] layerAtt=new short[]{A.getLayerAttributes()};
-					final short[] layers=new short[]{A.getClothingLayer()};
-					return reconvert(layerAtt,layers,wornLoc,logicalAnd,hardBonus);
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final ArrayList<String> V = new ArrayList<String>();
-					final short[] layerAtt = new short[1];
-					final short[] layers = new short[1];
-					final long[] wornLoc = new long[1];
-					final boolean[] logicalAnd = new boolean[1];
-					final double[] hardBonus=new double[1];
-					CMLib.ableParms().parseWearLocation(layerAtt,layers,wornLoc,logicalAnd,hardBonus,oldVal);
-					V.add(""+layers[0]);
-					if(CMath.bset(layerAtt[0],Armor.LAYERMASK_SEETHROUGH))
-						V.add("Y");
-					else
-						V.add("N");
-					if(CMath.bset(layerAtt[0],Armor.LAYERMASK_MULTIWEAR))
-						V.add("Y");
-					else
-						V.add("N");
-					V.add("1");
-					V.add("1");
-					final Wearable.CODES codes = Wearable.CODES.instance();
-					for(int i=0;i<codes.total();i++)
-					{
-						if(CMath.bset(wornLoc[0],codes.get(i)))
-						{
-							V.add(""+(i+2));
-							V.add(""+(i+2));
-						}
-					}
-					V.add("0");
-					return CMParms.toStringArray(V);
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final short[] layerAtt = new short[1];
-					final short[] layers = new short[1];
-					final long[] wornLoc = new long[1];
-					final boolean[] logicalAnd = new boolean[1];
-					final double[] hardBonus=new double[1];
-					CMLib.ableParms().parseWearLocation(layerAtt,layers,wornLoc,logicalAnd,hardBonus,oldVal);
-					CMLib.genEd().wornLayer(mob,layerAtt,layers,++showNumber[0],showFlag);
-					CMLib.genEd().wornLocation(mob,wornLoc,logicalAnd,++showNumber[0],showFlag);
-					return reconvert(layerAtt,layers,wornLoc,logicalAnd,hardBonus);
-				}
-			},
-			new AbilityParmEditorImpl("PAGES_CHARS","Max Pgs/Chrs.",ParmType.SPECIAL)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Book) ? 1 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1/0";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Book)
-						return ""+((Book)I).getMaxPages()+"/"+((Book)I).getMaxCharsPerPage();
-					return "1/0";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return oldVal.trim().length() > 0;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					int maxPages=1;
-					int maxCharsPage=0;
-					if(oldVal.length()>0)
-					{
-						final int x=oldVal.indexOf('/');
-						if(x>0)
-						{
-							maxPages=CMath.s_int(oldVal.substring(0,x));
-							maxCharsPage=CMath.s_int(oldVal.substring(x+1));
-						}
-					}
-					if(httpReq.isUrlParameter(fieldName+"_MAXPAGES"))
-						maxPages = CMath.s_int(httpReq.getUrlParameter(fieldName+"_MAXPAGES"));
-					if(httpReq.isUrlParameter(fieldName+"_MAXCHARSPAGE"))
-						maxCharsPage = CMath.s_int(httpReq.getUrlParameter(fieldName+"_MAXCHARSPAGE"));
-					return ""+maxPages+"/"+maxCharsPage;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String value = webValue(httpReq, parms, oldVal, fieldName);
-					final StringBuffer str = new StringBuffer("");
-					str.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0><TR>");
-					final String[] vals = this.fakeUserInput(value);
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Max Pages")+"</FONT></TD>");
-					str.append("<TD WIDTH=25%><INPUT TYPE=TEXT SIZE=5 NAME="+fieldName+"_MAXPAGES VALUE=\""+vals[0]+"\">");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Max Chars Page")+"</FONT></TD>");
-					str.append("<TD WIDTH=25%><INPUT TYPE=TEXT SIZE=5 NAME="+fieldName+"_MAXCHARSPAGE VALUE=\""+vals[1]+"\">");
-					str.append("</TD>");
-					str.append("</TR></TABLE>");
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final ArrayList<String> V = new ArrayList<String>();
-					int maxPages=1;
-					int maxCharsPage=0;
-					if(oldVal.length()>0)
-					{
-						final int x=oldVal.indexOf('/');
-						if(x>0)
-						{
-							maxPages=CMath.s_int(oldVal.substring(0,x));
-							maxCharsPage=CMath.s_int(oldVal.substring(x+1));
-						}
-					}
-					V.add(""+maxPages);
-					V.add(""+maxCharsPage);
-					return CMParms.toStringArray(V);
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final String[] input=this.fakeUserInput(oldVal);
-					int maxPages=CMath.s_int(input[0]);
-					int maxCharsPage=CMath.s_int(input[1]);
-					maxPages = CMLib.genEd().prompt(mob, maxPages, ++showNumber[0], showFlag, L("Max Pages"), null);
-					maxCharsPage = CMLib.genEd().prompt(mob, maxCharsPage, ++showNumber[0], showFlag, L("Max Chars/Page"), null);
-					return maxPages+"/"+maxCharsPage;
-				}
-			},
-			new AbilityParmEditorImpl("RIDE_OVERRIDE_STRS","Ride Strings",ParmType.SPECIAL)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Rideable) ? 1 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Rideable)
-					{
-						final Rideable R=(Rideable)I;
-						final StringBuilder str=new StringBuilder("");
-						//STATESTR,STATESUBJSTR,RIDERSTR,MOUNTSTR,DISMOUNTSTR,PUTSTR
-						str.append(R.getStateString().replace(';', ',')).append(';');
-						str.append(R.getStateStringSubject().replace(';', ',')).append(';');
-						str.append(R.getRideString().replace(';', ',')).append(';');
-						str.append(R.getMountString().replace(';', ',')).append(';');
-						str.append(R.getDismountString().replace(';', ',')).append(';');
-						str.append(R.getPutString().replace(';', ','));
-						if(str.length()==5)
-							return "";
-						return str.toString();
-					}
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String[] finput = this.fakeUserInput(oldVal);
-					String stateStr=finput[0];
-					String stateSubjectStr=finput[1];
-					String riderStr=finput[2];
-					String mountStr=finput[3];
-					String dismountStr=finput[4];
-					String putStr=finput[5];
-					if(httpReq.isUrlParameter(fieldName+"_RSTATESTR"))
-						stateStr = httpReq.getUrlParameter(fieldName+"_RSTATESTR");
-					if(httpReq.isUrlParameter(fieldName+"_RSTATESUBJSTR"))
-						stateSubjectStr = httpReq.getUrlParameter(fieldName+"_RSTATESUBJSTR");
-					if(httpReq.isUrlParameter(fieldName+"_RRIDERSTR"))
-						riderStr = httpReq.getUrlParameter(fieldName+"_RRIDERSTR");
-					if(httpReq.isUrlParameter(fieldName+"_RMOUNTSTR"))
-						mountStr = httpReq.getUrlParameter(fieldName+"_RMOUNTSTR");
-					if(httpReq.isUrlParameter(fieldName+"_RDISMOUNTSTR"))
-						dismountStr = httpReq.getUrlParameter(fieldName+"_RDISMOUNTSTR");
-					if(httpReq.isUrlParameter(fieldName+"_RPUTSTR"))
-						putStr = httpReq.getUrlParameter(fieldName+"_RPUTSTR");
-					final StringBuilder str=new StringBuilder("");
-					str.append(stateStr.replace(';', ',')).append(';');
-					str.append(stateSubjectStr.replace(';', ',')).append(';');
-					str.append(riderStr.replace(';', ',')).append(';');
-					str.append(mountStr.replace(';', ',')).append(';');
-					str.append(dismountStr.replace(';', ',')).append(';');
-					str.append(putStr.replace(';', ','));
-					if(str.length()==5)
-						return "";
-					return str.toString();
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String value = webValue(httpReq, parms, oldVal, fieldName);
-					final StringBuffer str = new StringBuffer("");
-					str.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
-					final String[] vals = this.fakeUserInput(value);
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("State")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RSTATESTR VALUE=\""+vals[0]+"\">");
-					str.append("</TR>");
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("State Subj.")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RSTATESUBJSTR VALUE=\""+vals[1]+"\">");
-					str.append("</TR>");
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Rider")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RRIDERSTR VALUE=\""+vals[2]+"\">");
-					str.append("</TR>");
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Mount")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RMOUNTSTR VALUE=\""+vals[3]+"\">");
-					str.append("</TR>");
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Dismount")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RDISMOUNTSTR VALUE=\""+vals[4]+"\">");
-					str.append("</TR>");
-					str.append("<TR>");
-					str.append("<TD WIDTH=25%><FONT COLOR=WHITE>"+L("Put")+"</FONT></TD>");
-					str.append("<TD><INPUT TYPE=TEXT SIZE=50 NAME="+fieldName+"_RPUTSTR VALUE=\""+vals[5]+"\">");
-					str.append("</TR>");
-					str.append("</TABLE>");
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final ArrayList<String> V = new ArrayList<String>();
-					String stateStr="";
-					String stateSubjectStr="";
-					String riderStr="";
-					String mountStr="";
-					String dismountStr="";
-					String putStr="";
-					if(oldVal.length()>0)
-					{
-						final List<String> lst=CMParms.parseSemicolons(oldVal.trim(),false);
-						if(lst.size()>0)
-							stateStr=lst.get(0).replace(';',',');
-						if(lst.size()>1)
-							stateSubjectStr=lst.get(1).replace(';',',');
-						if(lst.size()>2)
-							riderStr=lst.get(2).replace(';',',');
-						if(lst.size()>3)
-							mountStr=lst.get(3).replace(';',',');
-						if(lst.size()>4)
-							dismountStr=lst.get(4).replace(';',',');
-						if(lst.size()>5)
-							putStr=lst.get(5).replace(';',',');
-					}
-					V.add(stateStr);
-					V.add(stateSubjectStr);
-					V.add(riderStr);
-					V.add(mountStr);
-					V.add(dismountStr);
-					V.add(putStr);
-					return CMParms.toStringArray(V);
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final String[] finput = this.fakeUserInput(oldVal);
-					String stateStr=finput[0];
-					String stateSubjectStr=finput[1];
-					String riderStr=finput[2];
-					String mountStr=finput[3];
-					String dismountStr=finput[4];
-					String putStr=finput[5];
-					stateStr = CMLib.genEd().prompt(mob, stateStr, ++showNumber[0], showFlag, L("State Str"), true);
-					stateSubjectStr = CMLib.genEd().prompt(mob, stateSubjectStr, ++showNumber[0], showFlag, L("State Subject"), true);
-					riderStr = CMLib.genEd().prompt(mob, riderStr, ++showNumber[0], showFlag, L("Ride Str"), true);
-					mountStr = CMLib.genEd().prompt(mob, mountStr, ++showNumber[0], showFlag, L("Mount Str"), true);
-					dismountStr = CMLib.genEd().prompt(mob, dismountStr, ++showNumber[0], showFlag, L("Dismount Str"), true);
-					putStr = CMLib.genEd().prompt(mob, putStr, ++showNumber[0], showFlag, L("Put Str"), true);
-					final StringBuilder str=new StringBuilder("");
-					str.append(stateStr.replace(';', ',')).append(';');
-					str.append(stateSubjectStr.replace(';', ',')).append(';');
-					str.append(riderStr.replace(';', ',')).append(';');
-					str.append(mountStr.replace(';', ',')).append(';');
-					str.append(dismountStr.replace(';', ',')).append(';');
-					str.append(putStr.replace(';', ','));
-					if(str.length()==5)
-						return "";
-					return str.toString();
-				}
-			},
-			new AbilityParmEditorImpl("CONTAINER_CAPACITY","Cap.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Container) ? 1 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "20";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Container)
-						return ""+((Container)I).capacity();
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("BASE_ARMOR_AMOUNT","Arm.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Armor) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""+I.basePhyStats().armor();
-				}
-			},
-			new AbilityParmEditorImpl("BOARDABLE_POP","Pop.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Boardable) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "100";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Boardable)
-						return ""+((Boardable)I).getArea().numberOfProperIDedRooms()*10;
-					return "100";
-				}
-			},
-			new AbilityParmEditorImpl("CONTAINER_TYPE","Con.",ParmType.MULTICHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createBinaryChoices(Container.CONTAIN_DESCS);
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Container) ? 1 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "0";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Container))
-						return "";
-					final Container C=(Container)I;
-					final StringBuilder str=new StringBuilder("");
-					for(int i=1;i<Container.CONTAIN_DESCS.length;i++)
-					{
-						if(CMath.isSet(C.containTypes(), i-1))
-						{
-							if(str.length()>0)
-								str.append("|");
-							str.append(Container.CONTAIN_DESCS[i]);
-						}
-					}
-					return str.toString();
-				}
-			},
-			new AbilityParmEditorImpl("CONTAINER_TYPE_OR_LIDLOCK","Con.",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-					super.choices = new PairVector<String,String>();
-					for(final String s : Container.CONTAIN_DESCS)
-						choices().add(s.toUpperCase().trim(),s);
-					choices().add("LID","Lid");
-					choices().add("LOCK","Lid+Lock");
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Container) ? 1 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					final StringBuilder str=new StringBuilder("");
-					if(I instanceof Container)
-					{
-						final Container C=(Container)I;
-						if(C.hasALock())
-							str.append("LOCK");
-						if(str.length()>0)
-							str.append("|");
-						if(C.hasADoor())
-							str.append("LID");
-						if(str.length()>0)
-							str.append("|");
-						for(int i=1;i<Container.CONTAIN_DESCS.length;i++)
-						{
-							if(CMath.isSet(C.containTypes(), i-1))
-							{
-								if(str.length()>0)
-									str.append("|");
-								str.append(Container.CONTAIN_DESCS[i]);
-							}
-						}
-					}
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return new String[]{"NULL"};
-					return CMParms.parseAny(oldVal,'|',true).toArray(new String[0]);
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String webValue = httpReq.getUrlParameter(fieldName);
-					if(webValue == null)
-						return oldVal;
-					String id="";
-					int index=0;
-					final StringBuilder str=new StringBuilder("");
-					for(;httpReq.isUrlParameter(fieldName+id);id=""+(++index))
-					{
-						final String newVal = httpReq.getUrlParameter(fieldName+id);
-						if((newVal!=null)&&(newVal.length()>0)&&(choices().containsFirst(newVal)))
-							str.append(newVal).append("|");
-					}
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag)
-				throws java.io.IOException
-				{
-					return CMLib.genEd().promptMultiSelectList(mob,oldVal,"|",++showNumber[0],showFlag,prompt(),choices(),false);
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					final List<String> webVals=CMParms.parseAny(oldVal.toUpperCase().trim(), "|", true);
-					for(final String s : webVals)
-					{
-						if(!choices().containsFirst(s))
-							return false;
-					}
-					return true;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String webValue = webValue(httpReq,parms,oldVal,fieldName);
-					final List<String> webVals=CMParms.parseAny(webValue.toUpperCase().trim(), "|", true);
-					String onChange = null;
-					onChange = " MULTIPLE ";
-					if(!parms.containsKey("NOSELECT"))
-						onChange+= "ONCHANGE=\"MultiSelect(this);\"";
-					final StringBuilder str=new StringBuilder("");
-					str.append("\n\r<SELECT NAME="+fieldName+onChange+">");
-					for(int i=0;i<choices().size();i++)
-					{
-						final String option = (choices().get(i).first);
-						str.append("<OPTION VALUE=\""+option+"\" ");
-						if(webVals.contains(option))
-							str.append("SELECTED");
-						str.append(">"+(choices().get(i).second));
-					}
-					return str.toString()+"</SELECT>";
-				}
-			},
-			new AbilityParmEditorImpl("CONTAINER_TYPE_OR_LIDLOCK_OR_RIDEBASIS","Con./Ride",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-					super.choices = new PairVector<String,String>();
-					for(final String s : Container.CONTAIN_DESCS)
-						choices().add(s.toUpperCase().trim(),s);
-					choices().add("LID","Lid");
-					choices().add("LOCK","Lid+Lock");
-					for(final String s : new String[] { "", "CHAIR", "TABLE", "LADDER", "ENTER", "BED" })
-						choices().add(s, CMStrings.capitalizeAndLower(s));
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return ((o instanceof Container) || (o instanceof Rideable)) ? 1 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					final StringBuilder str=new StringBuilder("");
-					if(I instanceof Container)
-					{
-						final Container C=(Container)I;
-						if(C.hasALock())
-							str.append("LOCK|");
-						if(C.hasADoor())
-							str.append("LID|");
-						for(int i=1;i<Container.CONTAIN_DESCS.length;i++)
-						{
-							if(CMath.isSet(C.containTypes(), i-1))
-								str.append(Container.CONTAIN_DESCS[i]).append("|");
-						}
-					}
-					if(I instanceof Rideable)
-					{
-						switch(((Rideable)I).rideBasis())
-						{
-						case FURNITURE_SIT:
-							str.append("SIT|");
-							break;
-						case FURNITURE_TABLE:
-							str.append("TABLE|");
-							break;
-						case LADDER:
-							str.append("LADDER|");
-							break;
-						case ENTER_IN:
-							str.append("ENTER|");
-							break;
-						case FURNITURE_SLEEP:
-							str.append("BED|");
-							break;
-						case AIR_FLYING:
-						case LAND_BASED:
-						case WAGON:
-						case WATER_BASED:
-							// not supported
-							break;
-						}
-					}
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return new String[]{""};
-					return CMParms.parseAny(oldVal,'|',true).toArray(new String[0]);
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String webValue = httpReq.getUrlParameter(fieldName);
-					if(webValue == null)
-						return oldVal;
-					String id="";
-					int index=0;
-					final StringBuilder str=new StringBuilder("");
-					for(;httpReq.isUrlParameter(fieldName+id);id=""+(++index))
-					{
-						final String newVal = httpReq.getUrlParameter(fieldName+id);
-						if((newVal!=null)&&(newVal.length()>0)&&(choices().containsFirst(newVal)))
-							str.append(newVal).append("|");
-					}
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag)
-				throws java.io.IOException
-				{
-					return CMLib.genEd().promptMultiSelectList(mob,oldVal,"|",++showNumber[0],showFlag,prompt(),choices(),false);
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					final List<String> webVals=CMParms.parseAny(oldVal.toUpperCase().trim(), "|", true);
-					for(final String s : webVals)
-					{
-						if(!choices().containsFirst(s))
-							return false;
-					}
-					return true;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String webValue = webValue(httpReq,parms,oldVal,fieldName);
-					final List<String> webVals=CMParms.parseAny(webValue.toUpperCase().trim(), "|", true);
-					String onChange = null;
-					onChange = " MULTIPLE ";
-					if(!parms.containsKey("NOSELECT"))
-						onChange+= "ONCHANGE=\"MultiSelect(this);\"";
-					final StringBuilder str=new StringBuilder("");
-					str.append("\n\r<SELECT NAME="+fieldName+onChange+">");
-					for(int i=0;i<choices().size();i++)
-					{
-						final String option = (choices().get(i).first);
-						str.append("<OPTION VALUE=\""+option+"\" ");
-						if(webVals.contains(option))
-							str.append("SELECTED");
-						str.append(">"+(choices().get(i).second));
-					}
-					return str.toString()+"</SELECT>";
-				}
-			},
-			new AbilityParmEditorImpl("CODED_SPELL_LIST","Spell Affects",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-				@Override
-				public boolean confirmValue(String oldVal)
-				{
-					if(oldVal.length()==0)
-						return true;
-					if(oldVal.charAt(0)=='*')
-						oldVal = oldVal.substring(1);
-					final int x=oldVal.indexOf('(');
-					int y=oldVal.indexOf(';');
-					if((x<y)&&(x>0))
-						y=x;
-					if(y<0)
-						return CMClass.getAbility(oldVal)!=null;
-					return CMClass.getAbility(oldVal.substring(0,y))!=null;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return CMLib.coffeeMaker().getCodedSpellsOrBehaviors(I);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				public String rebuild(final List<CMObject> spells) throws CMException
-				{
-					final StringBuffer newVal = new StringBuffer("");
-					if(spells.size()==1)
-					{
-						newVal.append("*" + spells.get(0).ID() + ";");
-						if(spells.get(0) instanceof Ability)
-							newVal.append(((Ability)spells.get(0)).text());
-						else
-						if(spells.get(0) instanceof Behavior)
-							newVal.append(((Behavior)spells.get(0)).getParms());
-					}
-					else
-					{
-						if(spells.size()>1)
-						{
-							for(int s=0;s<spells.size();s++)
-							{
-								final String txt;
-								if(spells.get(s) instanceof Ability)
-									txt=((Ability)spells.get(s)).text();
-								else
-								if(spells.get(s) instanceof Behavior)
-									txt=((Behavior)spells.get(s)).getParms();
-								else
-									txt="";
-								if(txt.length()>0)
-								{
-									if((txt.indexOf(';')>=0)
-									||(CMClass.getAbility(txt.trim())!=null)
-									||(CMClass.getBehavior(txt.trim())!=null))
-										throw new CMException("You may not have more than one spell when one of the spells parameters is a spell id or a ; character.");
-								}
-								newVal.append(spells.get(s).ID());
-								if(txt.length()>0)
-									newVal.append(";" + txt);
-								if(s<(spells.size()-1))
-									newVal.append(";");
-							}
-						}
-					}
-					return newVal.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final Vector<String> V = new Vector<String>();
-					final Vector<String> V2 = new Vector<String>();
-					final List<CMObject> spells=CMLib.coffeeMaker().getCodedSpellsOrBehaviors(oldVal);
-					for(int s=0;s<spells.size();s++)
-					{
-						final CMObject O = spells.get(s);
-						V.addElement(O.ID());
-						V2.addElement(O.ID());
-						if(O instanceof Ability)
-							V2.addElement(((Ability)O).text());
-						else
-						if(O instanceof Behavior)
-							V2.addElement(((Behavior)O).getParms());
-						else
-							V2.add("");
-					}
-					V.addAll(V2);
-					V.addElement("");
-					return CMParms.toStringArray(V);
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					List<CMObject> spells=null;
-					if(httpReq.isUrlParameter(fieldName+"_AFFECT1"))
-					{
-						spells = new Vector<CMObject>();
-						int num=1;
-						String behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
-						String theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
-						while((behav!=null)&&(theparm!=null))
-						{
-							if(behav.length()>0)
-							{
-								final Ability A=CMClass.getAbility(behav);
-								if(A!=null)
-								{
-									if(theparm.trim().length()>0)
-										A.setMiscText(theparm);
-									spells.add(A);
-								}
-								else
-								{
-									final Behavior B=CMClass.getBehavior(behav);
-									if(B!=null)
-									{
-										if(theparm.trim().length()>0)
-											B.setParms(theparm);
-										spells.add(B);
-									}
-								}
-							}
-							num++;
-							behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
-							theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
-						}
-					}
-					else
-						spells = CMLib.coffeeMaker().getCodedSpellsOrBehaviors(oldVal);
-					try
-					{
-						return rebuild(spells);
-					}
-					catch(final Exception e)
-					{
-						return oldVal;
-					}
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final List<CMObject> spells=CMLib.coffeeMaker().getCodedSpellsOrBehaviors(webValue(httpReq,parms,oldVal,fieldName));
-					final StringBuffer str = new StringBuffer("");
-					str.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
-					for(int i=0;i<spells.size();i++)
-					{
-						final CMObject A=spells.get(i);
-						str.append("<TR><TD WIDTH=50%>");
-						str.append("\n\r<SELECT ONCHANGE=\"EditAffect(this);\" NAME="+fieldName+"_AFFECT"+(i+1)+">");
-						str.append("<OPTION VALUE=\"\">Delete!");
-						str.append("<OPTION VALUE=\""+A.ID()+"\" SELECTED>"+A.ID());
-						str.append("</SELECT>");
-						str.append("</TD><TD WIDTH=50%>");
-						final String parmstr=(A instanceof Ability)?((Ability)A).text():((Behavior)A).getParms();
-						final String theparm=CMStrings.replaceAll(parmstr,"\"","&quot;");
-						str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME="+fieldName+"_ADATA"+(i+1)+" VALUE=\""+theparm+"\">");
-						str.append("</TD></TR>");
-					}
-					str.append("<TR><TD WIDTH=50%>");
-					str.append("\n\r<SELECT ONCHANGE=\"AddAffect(this);\" NAME="+fieldName+"_AFFECT"+(spells.size()+1)+">");
-					str.append("<OPTION SELECTED VALUE=\"\">Select an Effect/Behav");
-					for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
-					{
-						final Ability A=a.nextElement();
-						if((A.classificationCode()&Ability.ALL_DOMAINS)==Ability.DOMAIN_ARCHON)
-							continue;
-						final String cnam=A.ID();
-						str.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
-					}
-					for(final Enumeration<Behavior> b=CMClass.behaviors();b.hasMoreElements();)
-					{
-						final Behavior B=b.nextElement();
-						final String cnam=B.ID();
-						str.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
-					}
-					str.append("</SELECT>");
-					str.append("</TD><TD WIDTH=50%>");
-					str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME="+fieldName+"_ADATA"+(spells.size()+1)+" VALUE=\"\">");
-					str.append("</TD></TR>");
-					str.append("</TABLE>");
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final List<CMObject> spells=CMLib.coffeeMaker().getCodedSpellsOrBehaviors(oldVal);
-					final StringBuffer rawCheck = new StringBuffer("");
-					for(int s=0;s<spells.size();s++)
-					{
-						rawCheck.append(spells.get(s).ID()).append(";");
-						if(spells.get(s) instanceof Ability)
-							rawCheck.append(((Ability)spells.get(s)).text()).append(";");
-						else
-						if(spells.get(s) instanceof Behavior)
-							rawCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
-					}
-					boolean okToProceed = true;
-					++showNumber[0];
-					String newVal = null;
-					while(okToProceed)
-					{
-						okToProceed = false;
-						CMLib.genEd().spellsOrBehavs(mob,spells,showNumber[0],showFlag,true);
-						final StringBuffer sameCheck = new StringBuffer("");
-						for(int s=0;s<spells.size();s++)
-						{
-							sameCheck.append(spells.get(s).ID()).append(';');
-							if(spells.get(s) instanceof Ability)
-								sameCheck.append(((Ability)spells.get(s)).text()).append(";");
-							else
-							if(spells.get(s) instanceof Behavior)
-								sameCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
-						}
-						if(sameCheck.toString().equals(rawCheck.toString()))
-							return oldVal;
-						try
-						{
-							newVal = rebuild(spells);
-						}
-						catch(final CMException e)
-						{
-							mob.tell(e.getMessage());
-							okToProceed = true;
-							break;
-						}
-					}
-					return (newVal==null)?oldVal:newVal.toString();
-				}
-			},
-			new AbilityParmEditorImpl("BUILDING_FLAGS","Flags",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					final Pair<String[],String[]> codesFlags = CMAbleParms.getBuildingCodesNFlags();
-					final String[] names = CMParms.parseSpaces(oldVal, true).toArray(new String[0]);
-					for(final String name : names)
-					{
-						if(!CMParms.containsIgnoreCase(codesFlags.second, name))
-							return false;
-					}
-					return true;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					return CMParms.parseSpaces(oldVal, true).toArray(new String[0]);
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String webValue = httpReq.getUrlParameter(fieldName);
-					if(webValue == null)
-						return oldVal;
-					final StringBuilder s=new StringBuilder("");
-					String id="";
-					int index=0;
-					final Pair<String[],String[]> codesFlags = CMAbleParms.getBuildingCodesNFlags();
-					for(;httpReq.isUrlParameter(fieldName+id);id=""+(++index))
-					{
-						final String newVal = httpReq.getUrlParameter(fieldName+id);
-						if(CMParms.containsIgnoreCase(codesFlags.second, newVal.toUpperCase().trim()))
-							s.append(" ").append(newVal.toUpperCase().trim());
-					}
-					return s.toString().trim();
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final StringBuffer str = new StringBuffer("");
-					final String webValue = webValue(httpReq,parms,oldVal,fieldName);
-					String onChange = null;
-					onChange = " MULTIPLE ";
-					if(!parms.containsKey("NOSELECT"))
-						onChange+= "ONCHANGE=\"MultiSelect(this);\"";
-					final Pair<String[],String[]> codesFlags = CMAbleParms.getBuildingCodesNFlags();
-					final String[] fakeValues = this.fakeUserInput(webValue);
-					str.append("\n\r<SELECT NAME="+fieldName+onChange+">");
-					for(int i=0;i<codesFlags.second.length;i++)
-					{
-						final String option = (codesFlags.second[i]);
-						str.append("<OPTION VALUE=\""+option+"\" ");
-						if(CMParms.containsIgnoreCase(fakeValues, option))
-							str.append("SELECTED");
-						str.append(">"+option);
-					}
-					return str.toString()+"</SELECT>";
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final Pair<String[],String[]> codesFlags = CMAbleParms.getBuildingCodesNFlags();
-					final String help=CMParms.combineWith(Arrays.asList(codesFlags.second), ',');
-					final String newVal = CMLib.genEd().prompt(mob, oldVal, ++showNumber[0], showFlag, L("Flags"), true, help);
-					String[] newVals;
-					if(newVal.indexOf(',')>0)
-						newVals = CMParms.parseCommas(newVal.toUpperCase().trim(), true).toArray(new String[0]);
-					else
-					if(newVal.indexOf(';')>0)
-						newVals = CMParms.parseSemicolons(newVal.toUpperCase().trim(), true).toArray(new String[0]);
-					else
-						newVals = CMParms.parse(newVal.toUpperCase().trim()).toArray(new String[0]);
-					final StringBuilder finalVal = new StringBuilder("");
-					for(int i=0;i<newVals.length;i++)
-					{
-						if(CMParms.containsIgnoreCase(codesFlags.second, newVals[i]))
-							finalVal.append(" ").append(newVals[i]);
-					}
-					return finalVal.toString().toUpperCase().trim();
-				}
-			},
-			new AbilityParmEditorImpl("EXIT_NAMES","Exit Words",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("DOOR"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					final String[] names = CMParms.parseAny(oldVal.trim(), '|', true).toArray(new String[0]);
-					if(names.length > 6)
-						return false;
-					return true;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "door|open|close|A closed door.|An open doorway.|";
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-
-					final Vector<String> V = new Vector<String>();
-					V.addAll(CMParms.parseAny(oldVal.trim(), '|', true));
-					while(V.size()<6)
-						V.add("");
-					return CMParms.toStringArray(V);
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(httpReq.isUrlParameter(fieldName+"_W1"))
-					{
-						final StringBuilder str=new StringBuilder("");
-						str.append(httpReq.getUrlParameter(fieldName+"_W1")).append("|");
-						str.append(httpReq.getUrlParameter(fieldName+"_W2")).append("|");
-						str.append(httpReq.getUrlParameter(fieldName+"_W3")).append("|");
-						str.append(httpReq.getUrlParameter(fieldName+"_W4")).append("|");
-						str.append(httpReq.getUrlParameter(fieldName+"_W5")).append("|");
-						str.append(httpReq.getUrlParameter(fieldName+"_W6"));
-						String s=str.toString();
-						while(s.endsWith("|"))
-							s=s.substring(0,s.length()-1);
-						return s;
-					}
-					else
-					{
-						return oldVal;
-					}
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final StringBuffer str = new StringBuffer("");
-					str.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
-					final String[] vals = this.fakeUserInput(oldVal);
-					final String[] keys = new String[]{"Noun","Open","Close","Closed Display","Open Display","Description"};
-					for(int i=0;i<keys.length;i++)
-					{
-						str.append("<TR><TD WIDTH=30%><FONT COLOR=WHITE>"+L(keys[i])+"</FONT></TD>");
-						str.append("<TD><INPUT TYPE=TEXT SIZE=30 NAME="+fieldName+"_W"+(i+1)+" VALUE=\""+vals[i]+"\">");
-						str.append("</TD></TR>");
-					}
-					str.append("</TABLE>");
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final String[] vals = this.fakeUserInput(oldVal);
-					final StringBuilder newVal = new StringBuilder("");
-					newVal.append(CMLib.genEd().prompt(mob, vals[0], ++showNumber[0], showFlag, L("Exit Noun"), true)).append("|");
-					newVal.append(CMLib.genEd().prompt(mob, vals[1], ++showNumber[0], showFlag, L("Open Verb"), true)).append("|");
-					newVal.append(CMLib.genEd().prompt(mob, vals[2], ++showNumber[0], showFlag, L("Close Verb"), true)).append("|");
-					newVal.append(CMLib.genEd().prompt(mob, vals[3], ++showNumber[0], showFlag, L("Opened Text"), true)).append("|");
-					newVal.append(CMLib.genEd().prompt(mob, vals[4], ++showNumber[0], showFlag, L("Closed Text"), true)).append("|");
-					newVal.append(CMLib.genEd().prompt(mob, vals[5], ++showNumber[0], showFlag, L("Description"), true));
-					String s=newVal.toString();
-					while(s.endsWith("|"))
-						s=s.substring(0,s.length()-1);
-					return s;
-				}
-			},
-			new AbilityParmEditorImpl("PCODED_SPELL_LIST","Spell Affects",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof String)
-					{
-						final String chk=((String)o).toUpperCase();
-						if(chk.equalsIgnoreCase("WALL")
-						||chk.equalsIgnoreCase("DEMOLISH")
-						||chk.equalsIgnoreCase("TITLE")
-						||chk.equalsIgnoreCase("DESC"))
-							return -1;
-						final Pair<String[],String[]> codeFlags = CMAbleParms.getBuildingCodesNFlags();
-						if(CMParms.contains(codeFlags.first, chk))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					final String[] spells = CMParms.parseAny(oldVal.trim(), ')', true).toArray(new String[0]);
-					for(String spell : spells)
-					{
-						final int x=spell.indexOf('(');
-						if(x>0)
-							spell=spell.substring(0,x);
-						if(spell.trim().length()==0)
-							continue;
-						if((CMClass.getAbility(spell)==null)&&(CMClass.getBehavior(spell)==null))
-							return false;
-					}
-					return true;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				public String rebuild(final List<CMObject> spells) throws CMException
-				{
-					final StringBuffer newVal = new StringBuffer("");
-					for(int s=0;s<spells.size();s++)
-					{
-						final String txt;
-						if(spells.get(s) instanceof Ability)
-							txt = ((Ability)spells.get(s)).text().trim();
-						else
-						if(spells.get(s) instanceof Behavior)
-							txt = ((Behavior)spells.get(s)).getParms().trim();
-						else
-							continue;
-						newVal.append(spells.get(s).ID()).append("(").append(txt).append(")");
-					}
-					return newVal.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final Vector<String> V = new Vector<String>();
-					final String[] spells = CMParms.parseAny(oldVal.trim(), ')', true).toArray(new String[0]);
-					for(String spell : spells)
-					{
-						final int x=spell.indexOf('(');
-						String parms="";
-						if(x>0)
-						{
-							parms=spell.substring(x+1).trim();
-							spell=spell.substring(0,x);
-						}
-						if(spell.trim().length()==0)
-							continue;
-						if((CMClass.getAbility(spell)!=null)
-						||(CMClass.getBehavior(spell)!=null))
-						{
-							V.add(spell);
-							V.add(parms);
-						}
-					}
-					return CMParms.toStringArray(V);
-				}
-
-				public List<CMObject> getCodedSpells(final String oldVal)
-				{
-					final String[] spellStrs = this.fakeUserInput(oldVal);
-					final List<CMObject> spells=new ArrayList<CMObject>(spellStrs.length/2);
-					for(int s=0;s<spellStrs.length;s+=2)
-					{
-						final Ability A=CMClass.getAbility(spellStrs[s]);
-						if(A!=null)
-						{
-							if(spellStrs[s+1].length()>0)
-								A.setMiscText(spellStrs[s+1]);
-							spells.add(A);
-						}
-						else
-						{
-							final Behavior B=CMClass.getBehavior(spellStrs[s]);
-							if(spellStrs[s+1].length()>0)
-								B.setParms(spellStrs[s+1]);
-							spells.add(B);
-						}
-					}
-					return spells;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					List<CMObject> spells=null;
-					if(httpReq.isUrlParameter(fieldName+"_AFFECT1"))
-					{
-						spells = new Vector<CMObject>();
-						int num=1;
-						String behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
-						String theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
-						while((behav!=null)&&(theparm!=null))
-						{
-							if(behav.length()>0)
-							{
-								final Ability A=CMClass.getAbility(behav);
-								if(A!=null)
-								{
-									if(theparm.trim().length()>0)
-										A.setMiscText(theparm);
-									spells.add(A);
-								}
-								else
-								{
-									final Behavior B=CMClass.getBehavior(behav);
-									if(theparm.trim().length()>0)
-										B.setParms(theparm);
-									spells.add(B);
-								}
-							}
-							num++;
-							behav=httpReq.getUrlParameter(fieldName+"_AFFECT"+num);
-							theparm=httpReq.getUrlParameter(fieldName+"_ADATA"+num);
-						}
-					}
-					else
-					{
-						spells = getCodedSpells(oldVal);
-					}
-					try
-					{
-						return rebuild(spells);
-					}
-					catch(final Exception e)
-					{
-						return oldVal;
-					}
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final List<CMObject> spells=getCodedSpells(webValue(httpReq,parms,oldVal,fieldName));
-					final StringBuffer str = new StringBuffer("");
-					str.append("<TABLE WIDTH=100% BORDER=\"1\" CELLSPACING=0 CELLPADDING=0>");
-					for(int i=0;i<spells.size();i++)
-					{
-						final CMObject A=spells.get(i);
-						str.append("<TR><TD WIDTH=50%>");
-						str.append("\n\r<SELECT ONCHANGE=\"EditAffect(this);\" NAME="+fieldName+"_AFFECT"+(i+1)+">");
-						str.append("<OPTION VALUE=\"\">Delete!");
-						str.append("<OPTION VALUE=\""+A.ID()+"\" SELECTED>"+A.ID());
-						str.append("</SELECT>");
-						str.append("</TD><TD WIDTH=50%>");
-						final String theparm;
-						if(A instanceof Ability)
-							theparm=CMStrings.replaceAll(((Ability)A).text(),"\"","&quot;");
-						else
-						if(A instanceof Behavior)
-							theparm=CMStrings.replaceAll(((Behavior)A).getParms(),"\"","&quot;");
-						else
-							continue;
-						str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME="+fieldName+"_ADATA"+(i+1)+" VALUE=\""+theparm+"\">");
-						str.append("</TD></TR>");
-					}
-					str.append("<TR><TD WIDTH=50%>");
-					str.append("\n\r<SELECT ONCHANGE=\"AddAffect(this);\" NAME="+fieldName+"_AFFECT"+(spells.size()+1)+">");
-					str.append("<OPTION SELECTED VALUE=\"\">Select Effect/Behavior");
-					for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
-					{
-						final Ability A=a.nextElement();
-						if((A.classificationCode()&Ability.ALL_DOMAINS)==Ability.DOMAIN_ARCHON)
-							continue;
-						final String cnam=A.ID();
-						str.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
-					}
-					for(final Enumeration<Behavior> a=CMClass.behaviors();a.hasMoreElements();)
-					{
-						final Behavior A=a.nextElement();
-						final String cnam=A.ID();
-						str.append("<OPTION VALUE=\""+cnam+"\">"+cnam);
-					}
-					str.append("</SELECT>");
-					str.append("</TD><TD WIDTH=50%>");
-					str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME="+fieldName+"_ADATA"+(spells.size()+1)+" VALUE=\"\">");
-					str.append("</TD></TR>");
-					str.append("</TABLE>");
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					final List<CMObject> spells=getCodedSpells(oldVal);
-					final StringBuffer rawCheck = new StringBuffer("");
-					for(int s=0;s<spells.size();s++)
-					{
-						rawCheck.append(spells.get(s).ID()).append(";");
-						if(spells.get(s) instanceof Ability)
-							rawCheck.append(((Ability)spells.get(s)).text()).append(";");
-						else
-						if(spells.get(s) instanceof Behavior)
-							rawCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
-						else
-							rawCheck.append(";");
-					}
-					boolean okToProceed = true;
-					++showNumber[0];
-					String newVal = null;
-					while(okToProceed)
-					{
-						okToProceed = false;
-						CMLib.genEd().spellsOrBehaviors(mob,spells,showNumber[0],showFlag,true);
-						final StringBuffer sameCheck = new StringBuffer("");
-						for(int s=0;s<spells.size();s++)
-						{
-							if(spells.get(s) instanceof Ability)
-								rawCheck.append(((Ability)spells.get(s)).text()).append(";");
-							else
-							if(spells.get(s) instanceof Behavior)
-								rawCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
-							else
-								rawCheck.append(";");
-						}
-						if(sameCheck.toString().equals(rawCheck.toString()))
-							return oldVal;
-						try
-						{
-							newVal = rebuild(spells);
-						}
-						catch(final CMException e)
-						{
-							mob.tell(e.getMessage());
-							okToProceed = true;
-							break;
-						}
-					}
-					return (newVal==null)?oldVal:newVal.toString();
-				}
-			},
-			new AbilityParmEditorImpl("ABILITY_ID","Ability ID",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return false;
-					final Ability A=CMClass.getAbility(oldVal);
-					return (A instanceof Trap);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					if(confirmValue(oldVal))
-						return new String[] {oldVal};
-					return new String[] {defaultValue()};
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(confirmValue(httpReq.getUrlParameter(fieldName)))
-						return httpReq.getUrlParameter(fieldName);
-					return oldVal;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final StringBuffer str = new StringBuffer("");
-					final String val = webValue(httpReq,parms,oldVal,fieldName);
-					str.append("\n\r<SELECT NAME="+fieldName+">");
-					str.append("<OPTION SELECTED VALUE=\"\">Select Effect/Behavior");
-					for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
-					{
-						final Ability A=a.nextElement();
-						if(((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_TRAP)
-						&&(A instanceof Trap)
-						&&(((Trap)A).maySetTrap(null, Integer.MAX_VALUE)))
-						{
-							str.append("<OPTION VALUE=\""+A.ID()+"\"");
-							if(A.ID().equalsIgnoreCase(val))
-								str.append(" SELECTED");
-							str.append(">"+A.ID());
-						}
-					}
-					str.append("</SELECT>");
-					return str.toString();
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					++showNumber[0];
-					if((showFlag>0)&&(showFlag!=showNumber[0]))
-						return oldVal;
-					String behave="NO";
-					while((mob.session()!=null)&&(!mob.session().isStopped())&&(behave.length()>0))
-					{
-						mob.tell(L("@x1. Trap ID: '@x2'.",""+showNumber,oldVal));
-						if((showFlag!=showNumber[0])&&(showFlag>-999))
-							return oldVal;
-						behave=mob.session().prompt(L("Enter trap ability ID (?):"),"");
-						if(behave.length()>0)
-						{
-							if(behave.equalsIgnoreCase("?"))
-							{
-								mob.tell(CMLib.lister().build3ColTable(mob,CMClass.abilities(new Filterer<Ability>() {
-									@Override
-									public boolean passesFilter(final Ability obj)
-									{
-										if(((obj.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_TRAP)
-										&&(obj instanceof Trap)
-										&&(((Trap)obj).maySetTrap(null, Integer.MAX_VALUE)))
-											return true;
-										return false;
-									}
-								})).toString());
-							}
-							else
-							{
-								Ability chosenOne=CMClass.getAbility(behave);
-								if((chosenOne instanceof Ability)
-								&&((chosenOne.classificationCode()&Ability.ALL_DOMAINS)==Ability.DOMAIN_ARCHON)
-								&&(!CMSecurity.isASysOp(mob)))
-									chosenOne=null;
-								if((chosenOne!=null)
-								&&((chosenOne.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_TRAP)
-								&&(chosenOne instanceof Trap))
-								{
-									oldVal = chosenOne.ID();
-									behave="";
-								}
-								else
-									mob.tell(L("'@x1' is not a recognized trap.  Try '?'.",behave));
-							}
-						}
-						else
-							mob.tell(L("(no change)"));
-					}
-					return oldVal;
-				}
-			},
-			new AbilityParmEditorImpl("TRIGGER_MSG","Trigger Msg",ParmType.STRINGORNULL)
-			{
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-				@Override
-				public void createChoices()
-				{
-				}
-			},
-			new AbilityParmEditorImpl("DAMAGE_MSG","Damage Msg",ParmType.STRINGORNULL)
-			{
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-				@Override
-				public void createChoices()
-				{
-				}
-			},
-			new AbilityParmEditorImpl("AVOID_MSG","Avoid Msg",ParmType.STRINGORNULL)
-			{
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-				@Override
-				public void createChoices()
-				{
-				}
-			},
-			new AbilityParmEditorImpl("ABILITY_ID","Ability ID",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(CMClass.abilities(new Filterer<Ability>() {
-
-						@Override
-						public boolean passesFilter(final Ability obj)
-						{
-							return ((obj.classificationCode()&Ability.ALL_DOMAINS)!=Ability.DOMAIN_ARCHON);
-						}
-					}));
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					final Ability A=CMClass.getAbility(oldVal);
-					if(A==null)
-						return false;
-					return ((A.classificationCode()&Ability.ALL_DOMAINS)!=Ability.DOMAIN_ARCHON);
-				}
-			},
-			new AbilityParmEditorImpl("TRAP_ID","Trap ID",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(CMClass.abilities(new Filterer<Ability>() {
-
-						@Override
-						public boolean passesFilter(final Ability obj)
-						{
-							return (obj instanceof Trap)
-								&&((obj.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_TRAP)
-								&&(((Trap)obj).maySetTrap(null, -1));
-						}
-					}));
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public int maxColWidth()
-				{
-					return 20;
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return false;
-					final Ability A=CMClass.getAbility(oldVal);
-					return (A instanceof Trap);
-				}
-			},
-			new AbilityParmEditorImpl("BASE_DAMAGE","Dmg.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Weapon) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Weapon)
-						return ""+((Weapon)I).basePhyStats().damage();
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("DECORATION_FLAG","Flag",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "BLENDED", "HIPS", "BLENDED+HIPS" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "BLENDED";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("LID_LOCK","Lid.",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Container) ? 1 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					super.choices = new PairVector<String,String>();
-					choices().add("","");
-					choices().add("LID","Lid");
-					choices().add("LOCK","Lid+Lock");
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Container))
-						return "";
-					final Container C=(Container)I;
-					if(C.hasALock())
-						return "LOCK";
-					if(C.hasADoor())
-						return "LID";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("BUILDING_CODE","Code",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(getBuildingCodesNFlags().first);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "TITLE";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "TITLE";
-				}
-			},
-			new AbilityParmEditorImpl("STATUE","Statue",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return ((!(o instanceof Armor)) && (!(o instanceof Container)) && (!(o instanceof Drink))) ? 1 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "STATUE" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Weapon)
-						return "";
-					if(I instanceof Armor)
-						return "";
-					if(I instanceof Ammunition)
-						return "";
-					final int x=I.Name().lastIndexOf(" of ");
-					if(x<0)
-						return "";
-					final String ender=I.Name();
-					if(!I.displayText().endsWith(ender+" is here"))
-						return "";
-					if(!I.description().startsWith(ender+". "))
-						return "";
-					return "STATUE";
-				}
-			},
-			new AbilityParmEditorImpl("RIDE_BASIS","Ride",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Rideable) ? 3 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "CHAIR", "TABLE", "LADDER", "ENTER", "BED" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Rideable))
-						return "";
-					switch(((Rideable)I).rideBasis())
-					{
-					case FURNITURE_SIT:
-						return "SIT";
-					case FURNITURE_TABLE:
-						return "TABLE";
-					case LADDER:
-						return "LADDER";
-					case ENTER_IN:
-						return "ENTER";
-					case FURNITURE_SLEEP:
-						return "BED";
-					default:
-						return "";
-					}
-				}
-			},
-			new AbilityParmEditorImpl("LIQUID_CAPACITY","Liq.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Drink) ? 4 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "25";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Drink))
-						return "";
-					return ""+((Drink)I).liquidHeld();
-				}
-			},
-			new AbilityParmEditorImpl("MAX_WAND_USES","Max.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Wand) ? 5 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "25";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Wand))
-						return "";
-					return ""+((Wand)I).getMaxCharges();
-				}
-			},
-			new AbilityParmEditorImpl("WAND_TYPE","MagicT",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Wand) ? 2 : -1;
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 3;
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal==null)
-						return false;
-					if(oldVal.length()==0)
-						return true;
-					return super.confirmValue(oldVal);
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					if((oldVal==null) || (oldVal.length()==0))
-						return new String[] { "ANY" };
-					return new String[] { oldVal };
-				}
-
-				@Override
-				public void createChoices()
-				{
-					choices = new PairVector<String,String>();
-					choices.add("ANY", "Any");
-					for(final String[] set : Wand.WandUsage.WAND_OPTIONS)
-						choices.add(set[0], CMStrings.capitalizeAllFirstLettersAndLower(set[1]));
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "ANY";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Wand)
-					{
-						final int ofType=((Wand)I).getEnchantType();
-						if((ofType<0)||(ofType>Ability.ACODE.DESCS_.size()))
-							return "ANY";
-						return Ability.ACODE.DESCS_.get(ofType);
-					}
-					return "ANY";
-				}
-			},
-			new AbilityParmEditorImpl("DICE_SIDES","Dice.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof CMObject)
-					{
-						if(((CMObject)o).ID().endsWith("Dice"))
-							return 1;
-					}
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "6";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""+I.basePhyStats().ability();
-				}
-			},
-			new AbilityParmEditorImpl("WEAPON_CLASS","WClas",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Weapon) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(Weapon.CLASS_DESCS);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "BLUNT";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Weapon)
-						return Weapon.CLASS_DESCS[((Weapon)I).weaponClassification()];
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("SMOKE_FLAG","Smoke",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Light) ? 5 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "SMOKE" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof Light))
-						return "";
-					if((I instanceof Container)
-					&&(((Light)I).getDuration() > 199)
-					&&(((Container)I).capacity()==0))
-						return "SMOKE";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("WEAPON_HANDS_REQUIRED","Hand",ParmType.NUMBERORNULL)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Weapon) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Weapon)
-						return ((Weapon)I).rawLogicalAnd()?"2":"1";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("KEY_VALUE_PARMS","Keys",ParmType.STRINGORNULL)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					// how would I even start....
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("LIGHT_DURATION","Dur.",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Light) ? 5 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "10";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Light)
-						return ""+((Light)I).getDuration();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("CLAN_ITEM_CODENUMBER","Typ.",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof ClanItem) ? 10 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createNumberedChoices(ClanItem.ClanItemType.ALL);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof ClanItem)
-						return ""+((ClanItem)I).getClanItemType().ordinal();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("CLAN_EXPERIENCE_COST_AMOUNT","Exp",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "100";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof ClanItem))
-						return "100";
-					if(I.getClass().getName().toString().indexOf("Flag")>0)
-						return "2500";
-					if(I.getClass().getName().toString().indexOf("ClanItem")>0)
-						return "1000";
-					if(I.getClass().getName().toString().indexOf("GenClanSpecialItem")>0)
-						return "500";
-					return "100";
-				}
-			},
-			new AbilityParmEditorImpl("CLAN_AREA_FLAG","Area",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return o.getClass().getName().toString().indexOf("LawBook") > 0 ? 5 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "AREA" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return (I.getClass().getName().toString().indexOf("LawBook")>0)?"AREA":"";
-				}
-			},
-			new AbilityParmEditorImpl("READABLE_TEXT","Read",ParmType.STRINGORNULL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(CMLib.flags().isReadable(I))
-						return I.readableText();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("REQUIRED_COMMON_SKILL_ID","Common Skill",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof ClanItem) ? 5 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final Vector<Object> V  = new Vector<Object>();
-					Ability A = null;
-					for(final Enumeration<Ability> e=CMClass.abilities();e.hasMoreElements();)
-					{
-						A=e.nextElement();
-						if((A.classificationCode() & Ability.ALL_ACODES) == Ability.ACODE_COMMON_SKILL)
-							V.addElement(A);
-					}
-					V.addElement("");
-					createChoices(V);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.getClass().getName().toString().indexOf("LawBook")>0)
-						return "";
-					if(I instanceof ClanItem)
-						return ((ClanItem)I).readableText();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("FOOD_DRINK","ETyp",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[]
-					{
-						"", "FOOD", "DRINK", "SOAP",
-						"GenPerfume", "GenPowder", "GenCigar",
-						"GenFoodResource", "GenLiquidResource", "GenResource"
-					});
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					final String str=(I.name()+" "+I.displayText()+" "+I.description()).toUpperCase();
-					if(str.startsWith("SOAP ") || str.endsWith(" SOAP") || (str.indexOf("SOAP")>0))
-						return "SOAP";
-					if(I instanceof Perfume)
-						return "GenPerfume";
-					if(I instanceof MagicDust)
-						return "GenPowder";
-					if((I instanceof Container)&&(I instanceof Light))
-						return "GenCigar";
-					if((I instanceof Food)&&(I instanceof RawMaterial))
-						return "GenFoodResource";
-					if(I instanceof Food)
-						return "FOOD";
-					if((I instanceof Drink)&&(I instanceof RawMaterial))
-						return "GenLiquidResource";
-					if(I instanceof Drink)
-						return "DRINK";
-					if(I instanceof RawMaterial)
-						return "GenResource";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("PAINTING_TYPE","PTyp",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[]
-					{
-						"PAINTING"
-					});
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "PAINTING";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "PAINTING";
-				}
-			},
-			new AbilityParmEditorImpl("POTION_POWDER","P-type",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "POTION", "POWDER" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Potion)
-						return "POTION";
-					if(I instanceof MagicDust)
-						return "POWDER";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("SMELL_LIST","Smells",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Perfume) ? 5 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Perfume)
-						return ((Perfume)I).getSmellList();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RESOURCE_OR_KEYWORD","Resc/Itm",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return true;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(httpReq.isUrlParameter(fieldName+"_WHICH"))
-					{
-						final String which=httpReq.getUrlParameter(fieldName+"_WHICH");
-						if(which.trim().length()>0)
-							return httpReq.getUrlParameter(fieldName+"_RESOURCE");
-						return httpReq.getUrlParameter(fieldName+"_WORD");
-					}
-					return oldVal;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					String value=webValue(httpReq,parms,oldVal,fieldName);
-					if(value.endsWith("$"))
-						value = value.substring(0,oldVal.length()-1);
-					value = value.trim();
-					final StringBuffer str = new StringBuffer("");
-					str.append("\n\r<INPUT TYPE=RADIO NAME="+fieldName+"_WHICH ");
-					final boolean rsc=(value.trim().length()==0)||(RawMaterial.CODES.FIND_IgnoreCase(value)>=0);
-					if(rsc)
-						str.append("CHECKED ");
-					str.append("VALUE=\"RESOURCE\">");
-					str.append("\n\r<SELECT NAME="+fieldName+"_RESOURCE>");
-					final String[] Ss=RawMaterial.CODES.NAMES().clone();
-					Arrays.sort(Ss);
-					for(final String S : Ss)
-					{
-						final String VALUE = S.equals("NOTHING")?"":S;
-						str.append("<OPTION VALUE=\""+VALUE+"\"");
-						if(rsc&&(value.equalsIgnoreCase(VALUE)))
-							str.append(" SELECTED");
-						str.append(">"+CMStrings.capitalizeAndLower(S));
-					}
-					str.append("</SELECT>");
-					str.append("<BR>");
-					str.append("\n\r<INPUT TYPE=RADIO NAME="+fieldName+"_WHICH ");
-					if(!rsc)
-						str.append("CHECKED ");
-					str.append("VALUE=\"\">");
-					str.append("\n\r<INPUT TYPE=TEXT NAME="+fieldName+"_WORD VALUE=\""+(rsc?"":value)+"\">");
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					return new String[] { oldVal };
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					++showNumber[0];
-					boolean proceed = true;
-					String str = oldVal;
-					while(proceed&&(!mob.session().isStopped()))
-					{
-						proceed = false;
-						str=CMLib.genEd().prompt(mob,oldVal,showNumber[0],showFlag,prompt(),true,CMParms.toListString(RawMaterial.CODES.NAMES())).trim();
-						if(str.equals(oldVal))
-							return oldVal;
-						final int r=RawMaterial.CODES.FIND_IgnoreCase(str);
-						if(r==0)
-							str="";
-						else
-						if(r>0)
-							str=RawMaterial.CODES.NAME(r);
-						if(str.equals(oldVal))
-							return oldVal;
-						if(str.length()==0)
-							return "";
-						final boolean isResource = CMParms.contains(RawMaterial.CODES.NAMES(),str);
-						if((!isResource)&&(mob.session()!=null)&&(!mob.session().isStopped()))
-							if(!mob.session().confirm(L("You`ve entered a non-resource item keyword '@x1', ok (Y/n)?",str),"Y"))
-								proceed = true;
-					}
-					return str;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RESOURCE_NAME_OR_HERB_NAME","Resrc/Herb",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					if(!oldVal.endsWith("$"))
-					{
-						return CMParms.contains(RawMaterial.CODES.NAMES(),oldVal);
-					}
-					return true;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					if(oldVal.endsWith("$"))
-						return new String[]{oldVal.substring(0,oldVal.length()-1)};
-					return new String[]{oldVal};
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, String oldVal, final String fieldName)
-				{
-					final AbilityParmEditor A = CMLib.ableParms().getEditors().get("RESOURCE_OR_KEYWORD");
-					if(oldVal.endsWith("$"))
-						oldVal = oldVal.substring(0,oldVal.length()-1);
-					final String value = A.webValue(httpReq,parms,oldVal,fieldName);
-					final int r=RawMaterial.CODES.FIND_IgnoreCase(value);
-					if(r>=0)
-						return RawMaterial.CODES.NAME(r);
-					return (value.trim().length()==0)?"":(value+"$");
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final AbilityParmEditor A = CMLib.ableParms().getEditors().get("RESOURCE_OR_KEYWORD");
-					return A.webField(httpReq,parms,oldVal,fieldName);
-				}
-
-				@Override
-				public String webTableField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal)
-				{
-					if(oldVal.endsWith("$"))
-						return oldVal.substring(0,oldVal.length()-1);
-					return oldVal;
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					++showNumber[0];
-					boolean proceed = true;
-					String str = oldVal;
-					final String orig = oldVal;
-					while(proceed&&(!mob.session().isStopped()))
-					{
-						proceed = false;
-						if(oldVal.trim().endsWith("$"))
-							oldVal=oldVal.trim().substring(0,oldVal.trim().length()-1);
-						str=CMLib.genEd().prompt(mob,oldVal,showNumber[0],showFlag,prompt(),true,CMParms.toListString(RawMaterial.CODES.NAMES())).trim();
-						if(str.equals(orig))
-							return orig;
-						final int r=RawMaterial.CODES.FIND_IgnoreCase(str);
-						if(r==0)
-							str="";
-						else
-						if(r>0)
-							str=RawMaterial.CODES.NAME(r);
-						if(str.equals(orig))
-							return orig;
-						if(str.length()==0)
-							return "";
-						final boolean isResource = CMParms.contains(RawMaterial.CODES.NAMES(),str);
-						if((!isResource)&&(mob.session()!=null)&&(!mob.session().isStopped()))
-						{
-							if(!mob.session().confirm(L("You`ve entered a non-resource item keyword '@x1', ok (Y/n)?",str),"Y"))
-								proceed = true;
-							else
-								str=str+"$";
-						}
-					}
-					return str;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("AMMO_TYPE","Ammo",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return ((o instanceof AmmunitionWeapon) || (o instanceof Ammunition)) ? 2 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "arrows";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Ammunition)
-						return ""+((Ammunition)I).ammunitionType();
-					if((I instanceof AmmunitionWeapon)&&(((AmmunitionWeapon)I).requiresAmmunition()))
-						return ""+((AmmunitionWeapon)I).ammunitionType();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("AMMO_CAPACITY","Ammo#",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return ((o instanceof AmmunitionWeapon) || (o instanceof Ammunition)) ? 2 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "1";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Ammunition)
-						return ""+((Ammunition)I).ammunitionRemaining();
-					if((I instanceof AmmunitionWeapon)&&(((AmmunitionWeapon)I).requiresAmmunition()))
-						return ""+((AmmunitionWeapon)I).rawAmmunitionCapacity();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("MIN_MAX_RANGE","Rng",ParmType.NUMBER_PAIR)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return ((o instanceof Weapon) && (!(o instanceof Ammunition))) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "5";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Weapon)
-						return ""+((Weapon)I).getRanges()[0]+","+((Weapon)I).getRanges()[1];
-					else
-					if(I instanceof Ammunition)
-						return ""+I.minRange()+","+I.maxRange();
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RESOURCE_OR_MATERIAL","Rsc/ Mat",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					final XVector<String> V=new XVector<String>(RawMaterial.CODES.NAMES());
-					Collections.sort(V);
-					final XVector<String> V2=new XVector<String>(RawMaterial.Material.names());
-					Collections.sort(V2);
-					V.addAll(V2);
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(CMStrings.containsWordIgnoreCase(I.Name(),"rice"))
-						return "RICE";
-					if(I.material() == RawMaterial.RESOURCE_PAPER)
-						return "WOOD";
-					return RawMaterial.CODES.NAME(I.material());
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "IRON";
-				}
-			},
-			new AbilityParmEditorImpl("REQ_RESOURCE_OR_MATERIAL","Rsc/ Mat",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof RawMaterial)
-						return 1;
-					return -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					final XVector<String> V=new XVector<String>(RawMaterial.CODES.NAMES());
-					Collections.sort(V);
-					final XVector<String> V2=new XVector<String>(RawMaterial.Material.names());
-					Collections.sort(V2);
-					V.addAll(V2);
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(CMStrings.containsWordIgnoreCase(I.Name(),"rice"))
-						return "RICE";
-					if(I.material() == RawMaterial.RESOURCE_PAPER)
-						return "WOOD";
-					return RawMaterial.CODES.NAME(I.material());
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "IRON";
-				}
-			},
-			new AbilityParmEditorImpl("OPTIONAL_RESOURCE_OR_MATERIAL","Rsc/ Mat",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					final XVector<String> V=new XVector<String>(RawMaterial.CODES.NAMES());
-					Collections.sort(V);
-					final XVector<String> V2=new XVector<String>(RawMaterial.Material.names());
-					Collections.sort(V2);
-					V.addAll(V2);
-					V.addElement("");
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("OPTIONAL_RESOURCE_OR_MATERIAL_AMT","Rsc Amt",ParmType.NUMBER)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					if(o instanceof Wand)
-						return 1;
-					return ((o instanceof Weapon) && (!(o instanceof Ammunition))) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					return CMath.isInteger(oldVal);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I==null)
-						return "";
-					final List<String> words=CMParms.parse(I.name());
-					for(int i=words.size()-1;i>=0;i--)
-					{
-						final String s=words.get(i);
-						final int y=s.indexOf('-');
-						if(y>=0)
-						{
-							words.add(s.substring(0, y));
-							words.add(s.substring(0, y+1));
-						}
-					}
-					for(final String word : words)
-					{
-						if(word.length()>0)
-						{
-							final int rsc=RawMaterial.CODES.FIND_IgnoreCase(word);
-							if((rsc > 0)&&(rsc != I.material()))
-							{
-								if(I.basePhyStats().level()>80)
-									return ""+4;
-
-								if(I.basePhyStats().level()>40)
-									return ""+2;
-
-								return ""+1;
-							}
-						}
-					}
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("OPTIONAL_BUILDING_RESOURCE_OR_MATERIAL","Rsc/ Mat",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					final XVector<String> V=new XVector<String>(RawMaterial.CODES.NAMES());
-					Collections.sort(V);
-					final XVector<String> V2=new XVector<String>(RawMaterial.Material.names());
-					Collections.sort(V2);
-					V.addAll(V2);
-					V.addElement("VALUE");
-					V.addElement("MONEY");
-					V.addElement("");
-					createChoices(V);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					final List<String> words=CMParms.parse(I.name());
-					for(int i=words.size()-1;i>=0;i--)
-					{
-						final String s=words.get(i);
-						final int y=s.indexOf('-');
-						if(y>=0)
-						{
-							words.add(s.substring(0, y));
-							words.add(s.substring(0, y+1));
-						}
-					}
-					for(final String word : words)
-					{
-						if(word.length()>0)
-						{
-							final int rsc=RawMaterial.CODES.FIND_IgnoreCase(word);
-							if((rsc > 0)&&(rsc != I.material()))
-								return RawMaterial.CODES.NAME(rsc);
-						}
-					}
-					return "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("HERB_NAME","Herb Final Name",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Herb Name";
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 10;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.material()==RawMaterial.RESOURCE_HERBS)
-						return CMStrings.lastWordIn(I.Name());
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("MUSHROOM_NAME","Mushroom Final Name",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Mushroom Name";
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 10;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.material()==RawMaterial.RESOURCE_MUSHROOMS)
-						return CMStrings.lastWordIn(I.Name());
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("FLOWER_NAME","Flower Final Name",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "Flower Name";
-				}
-
-				@Override
-				public int minColWidth()
-				{
-					return 10;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.material()==RawMaterial.RESOURCE_FLOWERS)
-						return CMStrings.lastWordIn(I.Name());
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RIDE_CAPACITY","Ridrs",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Rideable) ? 3 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "2";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof Rideable)
-						return ""+((Rideable)I).riderCapacity();
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("METAL_OR_WOOD","Metal",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "METAL", "WOOD" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "METAL";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					switch(I.material()&RawMaterial.MATERIAL_MASK)
-					{
-					case RawMaterial.MATERIAL_METAL:
-					case RawMaterial.MATERIAL_MITHRIL:
-						return "METAL";
-					case RawMaterial.MATERIAL_WOODEN:
-						return "WOOD";
-					}
-					return ""; // absolutely no way to determine
-				}
-			},
-			new AbilityParmEditorImpl("OPTIONAL_RACE_ID","Race",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(CMClass.races());
-					choices().add("","");
-					for(int x=0;x<choices().size();x++)
-						choices().get(x).first = choices().get(x).first.toUpperCase();
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return ""; // absolutely no way to determine
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					final Vector<String> parsedVals = CMParms.parse(oldVal.toUpperCase());
-					for(int v=0;v<parsedVals.size();v++)
-					{
-						if(CMClass.getRace(parsedVals.elementAt(v))==null)
-							return false;
-					}
-					return true;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					Vector<String> raceIDs=null;
-					if(httpReq.isUrlParameter(fieldName+"_RACE"))
-					{
-						String id="";
-						raceIDs=new Vector<String>();
-						for(int i=0;httpReq.isUrlParameter(fieldName+"_RACE"+id);id=""+(++i))
-							raceIDs.addElement(httpReq.getUrlParameter(fieldName+"_RACE"+id).toUpperCase().trim());
-					}
-					else
-						raceIDs = CMParms.parse(oldVal.toUpperCase().trim());
-					return CMParms.combine(raceIDs,0);
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final Vector<String> raceIDs=CMParms.parse(webValue(httpReq,parms,oldVal,fieldName).toUpperCase());
-					final StringBuffer str = new StringBuffer("");
-					str.append("\n\r<SELECT NAME="+fieldName+"_RACE MULTIPLE>");
-					str.append("<OPTION VALUE=\"\" "+((raceIDs.size()==0)?"SELECTED":"")+">");
-					for(final Enumeration<Race> e=CMClass.races();e.hasMoreElements();)
-					{
-						final Race R=e.nextElement();
-						str.append("<OPTION VALUE=\""+R.ID()+"\" "+((raceIDs.contains(R.ID().toUpperCase()))?"SELECTED":"")+">"+R.name());
-					}
-					str.append("</SELECT>");
-					return str.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final Vector<String> parsedVals = CMParms.parse(oldVal.toUpperCase());
-					if(parsedVals.size()==0)
-						return new String[]{""};
-					final Vector<String> races = new Vector<String>();
-					for(int p=0;p<parsedVals.size();p++)
-					{
-						final Race R=CMClass.getRace(parsedVals.elementAt(p));
-						races.addElement(R.name());
-					}
-					for(int p=0;p<parsedVals.size();p++)
-					{
-						final Race R=CMClass.getRace(parsedVals.elementAt(p));
-						races.addElement(R.name());
-					}
-					races.addElement("");
-					return CMParms.toStringArray(races);
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					if((showFlag>0)&&(showFlag!=showNumber[0]))
-						return oldVal;
-					String behave="NO";
-					String newVal = oldVal;
-					while((mob.session()!=null)&&(!mob.session().isStopped())&&(behave.length()>0))
-					{
-						mob.tell(showNumber+". "+prompt()+": '"+newVal+"'.");
-						if((showFlag!=showNumber[0])&&(showFlag>-999))
-							return newVal;
-						final Vector<String> parsedVals = CMParms.parse(newVal.toUpperCase());
-						behave=mob.session().prompt(L("Enter a race to add/remove (?)\n\r:"),"");
-						if(behave.length()>0)
-						{
-							if(behave.equalsIgnoreCase("?"))
-								mob.tell(CMLib.lister().build3ColTable(mob,CMClass.races()).toString());
-							else
-							{
-								final Race R=CMClass.getRace(behave);
-								if(R!=null)
-								{
-									if(parsedVals.contains(R.ID().toUpperCase()))
-									{
-										mob.tell(L("'@x1' removed.",behave));
-										parsedVals.remove(R.ID().toUpperCase().trim());
-										newVal = CMParms.combine(parsedVals,0);
-									}
-									else
-									{
-										mob.tell(L("@x1 added.",R.ID()));
-										parsedVals.addElement(R.ID().toUpperCase());
-										newVal = CMParms.combine(parsedVals,0);
-									}
-								}
-								else
-								{
-									mob.tell(L("'@x1' is not a recognized race.  Try '?'.",behave));
-								}
-							}
-						}
-						else
-						{
-							if(oldVal.equalsIgnoreCase(newVal))
-								mob.tell(L("(no change)"));
-						}
-					}
-					return newVal;
-				}
-			},
-			new AbilityParmEditorImpl("INSTRUMENT_TYPE","Instrmnt",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(MusicalInstrument.InstrumentType.valueNames());
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof MusicalInstrument) ? 5 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "DRUMS";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I instanceof MusicalInstrument)
-						return ((MusicalInstrument)I).getInstrumentTypeName();
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("STONE_FLAG","Stone",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "", "STONE" });
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof RawMaterial) ? 5 : -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I.material()==RawMaterial.RESOURCE_STONE)
-						return "STONE";
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("POSE_NAME","Pose Word",ParmType.ONEWORD)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "New Post";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("POSE_DESCRIPTION","Pose Description",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "<S-NAME> is standing here.";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(!(I instanceof DeadBody))
-						return "";
-					String pose=I.displayText();
-					pose=CMStrings.replaceAll(pose,I.name(),"<S-NAME>");
-					pose=CMStrings.replaceWord(pose,"himself"," <S-HIM-HERSELF>");
-					pose=CMStrings.replaceWord(pose,"herself"," <S-HIM-HERSELF>");
-					pose=CMStrings.replaceWord(pose,"his"," <S-HIS-HER>");
-					pose=CMStrings.replaceWord(pose,"her"," <S-HIS-HER>");
-					pose=CMStrings.replaceWord(pose,"him"," <S-HIM-HER>");
-					pose=CMStrings.replaceWord(pose,"her"," <S-HIM-HER>");
-					return pose;
-				}
-			},
-			new AbilityParmEditorImpl("WOOD_METAL_CLOTH","",ParmType.CHOICES)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(new String[] { "WOOD", "METAL", "CLOTH" });
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "WOOD";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					switch(I.material()&RawMaterial.MATERIAL_MASK)
-					{
-					case RawMaterial.MATERIAL_CLOTH:
-						return "CLOTH";
-					case RawMaterial.MATERIAL_METAL:
-						return "METAL";
-					case RawMaterial.MATERIAL_MITHRIL:
-						return "METAL";
-					case RawMaterial.MATERIAL_WOODEN:
-						return "WOOD";
-					default:
-						return "";
-					}
-				}
-			},
-			new AbilityParmEditorImpl("WEAPON_TYPE","W.Type",ParmType.CHOICES)
-			{
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Weapon) ? 2 : -1;
-				}
-
-				@Override
-				public void createChoices()
-				{
-					createChoices(Weapon.TYPE_DESCS);
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return (I instanceof Weapon) ? Weapon.TYPE_DESCS[((Weapon) I).weaponDamageType()] : "";
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "BASHING";
-				}
-			},
-			new AbilityParmEditorImpl("ATTACK_MODIFICATION","Att.",ParmType.NUMBER)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return (o instanceof Weapon) ? 2 : -1;
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "" + ((I instanceof Weapon) ? ((Weapon) I).basePhyStats().attackAdjustment() : 0);
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "0";
-				}
-			},
-			new AbilityParmEditorImpl("N_A","N/A",ParmType.STRING)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return -1;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					return "";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return oldVal.trim().length() == 0 || oldVal.equals("0") || oldVal.equals("NA") || oldVal.equals("-");
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					return "";
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String, String> parms, final String oldVal, final String fieldName)
-				{
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("RESOURCE_NAME_AMOUNT_MATERIAL_REQUIRED","Resrc/Amt",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-					createChoices(RawMaterial.CODES.NAMES());
-					choices().add("","");
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					int amt=(int)Math.round(CMath.mul(I.basePhyStats().weight()-1,(A!=null)?A.getItemWeightMultiplier(false):1.0));
-					if(amt<1)
-						amt=1;
-					return RawMaterial.CODES.NAME(I.material())+"/"+amt;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "";
-				}
-
-				@Override
-				public int appliesToClass(final Object o)
-				{
-					return 0;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(httpReq.isUrlParameter(fieldName+"_RESOURCE"))
-					{
-						final String rsc=httpReq.getUrlParameter(fieldName+"_RESOURCE");
-						final String amt=httpReq.getUrlParameter(fieldName+"_AMOUNT");
-						if((rsc.trim().length()==0)||(rsc.equalsIgnoreCase("NOTHING"))||(CMath.s_int(amt)<=0))
-							return "";
-						return rsc+"/"+amt;
-					}
-					return oldVal;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					final String value=webValue(httpReq,parms,oldVal,fieldName);
-					String rsc = "";
-					int amt = 0;
-					final int x=value.indexOf('/');
-					if(x>0)
-					{
-						rsc = value.substring(0,x);
-						amt = CMath.s_int(value.substring(x+1));
-					}
-					final StringBuffer str=new StringBuffer("");
-					str.append("\n\r<SELECT NAME="+fieldName+"_RESOURCE MULTIPLE>");
-					final String[] Ss=RawMaterial.CODES.NAMES().clone();
-					Arrays.sort(Ss);
-					for(final String S : Ss)
-					{
-						str.append("<OPTION VALUE=\""+S+"\" "
-								+((S.equalsIgnoreCase(rsc))?"SELECTED":"")+">"
-								+CMStrings.capitalizeAndLower(S));
-					}
-					str.append("</SELECT>");
-					str.append("&nbsp;&nbsp;Amount: ");
-					str.append("<INPUT TYPE=TEXT NAME="+fieldName+"_AMOUNT VALUE="+amt+">");
-					return str.toString();
-				}
-
-				@Override
-				public boolean confirmValue(String oldVal)
-				{
-					if(oldVal.trim().length()==0)
-						return true;
-					oldVal=oldVal.trim();
-					final int x=oldVal.indexOf('/');
-					if(x<0)
-						return false;
-					if(!CMStrings.contains(choices().toArrayFirst(new String[0]),oldVal.substring(0,x)))
-						return false;
-					if(!CMath.isInteger(oldVal.substring(x+1)))
-						return false;
-					return true;
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					final int x=oldVal.indexOf('/');
-					if(x<=0) return new String[]{""};
-					return new String[]{oldVal.substring(0,x),oldVal.substring(x+1)};
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					oldVal=oldVal.trim();
-					final int x=oldVal.indexOf('/');
-					String oldRsc = "";
-					int oldAmt = 0;
-					if(x>0)
-					{
-						oldRsc = oldVal.substring(0,x);
-						oldAmt = CMath.s_int(oldVal.substring(x));
-					}
-					oldRsc = CMLib.genEd().promptChoice(mob,oldRsc,++showNumber[0],showFlag,prompt(),choices());
-					if(oldRsc.length()>0)
-						return oldRsc+"/"+CMLib.genEd().prompt(mob,oldAmt,++showNumber[0],showFlag,prompt());
-					return "";
-				}
-			},
-			new AbilityParmEditorImpl("ITEM_CMARE","Items",ParmType.SPECIAL)
-			{
-				@Override
-				public void createChoices()
-				{
-				}
-
-				@Override
-				public String commandLineValue(final String oldVal)
-				{
-					if(oldVal.trim().startsWith("<"))
-					{
-						final List<XMLLibrary.XMLTag> xml = CMLib.xml().parseAllXML(oldVal);
-						if(xml.size()>0)
-						{
-							final String nameXML=CMLib.xml().getValFromPieces(xml.get(0).contents(), "ITEXT");
-							final List<XMLLibrary.XMLTag> nameTags=CMLib.xml().parseAllXML(CMLib.xml().restoreAngleBrackets(nameXML));
-							final String name=CMLib.xml().getValFromPieces(nameTags, "NAME");
-							final String classID=CMLib.xml().getValFromPieces(xml.get(0).contents(), "ICLAS");
-							return name+" ("+classID+")";
-						}
-					}
-					return oldVal;
-				}
-
-				@Override
-				public String defaultValue()
-				{
-					return "<ITEM></ITEM>";
-				}
-
-				@Override
-				public String convertFromItem(final ItemCraftor A, final Item I)
-				{
-					if(I==null)
-						return defaultValue();
-					return CMLib.coffeeMaker().getItemXML(I);
-				}
-
-				@Override
-				public String prompt()
-				{
-					return "Item";
-				}
-
-				@Override
-				public boolean confirmValue(final String oldVal)
-				{
-					return ((oldVal != null)
-							&&(oldVal.length()>0)
-							&&(oldVal.trim().startsWith("<")));
-				}
-
-				@Override
-				public String webTableField(final HTTPRequest httpReq, final java.util.Map<String, String> parms, final String oldVal)
-				{
-					final String val=oldVal;
-
-					if((val != null)
-					&&(val.length()>0)
-					&&(val.trim().startsWith("<")))
-					{
-						final List<XMLLibrary.XMLTag> xml = CMLib.xml().parseAllXML(oldVal);
-						if(xml.size()>0)
-						{
-							final String nameXML=CMLib.xml().getValFromPieces(xml.get(0).contents(), "ITEXT");
-							final List<XMLLibrary.XMLTag> nameTags=CMLib.xml().parseAllXML(CMLib.xml().restoreAngleBrackets(nameXML));
-							final String name=CMLib.xml().getValFromPieces(nameTags, "NAME");
-							final String classID=CMLib.xml().getValFromPieces(xml.get(0).contents(), "ICLAS");
-							return name+" ("+classID+")";
-						}
-					}
-					return oldVal;
-				}
-
-				@Override
-				public String webValue(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					if(fieldName.equalsIgnoreCase("NEWCLASSFIELD"))
-					{
-						return "";
-					}
-					else
-					if(fieldName.equalsIgnoreCase("CLASSFIELD"))
-					{
-						if(oldVal.trim().startsWith("<"))
-						{
-							final List<XMLLibrary.XMLTag> pieces=CMLib.xml().parseAllXML(oldVal);
-							if(pieces.size()>0)
-							{
-								final XMLLibrary.XMLTag tag = CMLib.xml().getPieceFromPieces(pieces, "ITEM");
-								if(tag != null)
-								{
-									String realClassID=CMLib.xml().getValFromPieces(tag.contents(), "ICLAS");
-									if(realClassID == null)
-										realClassID=CMLib.xml().getValFromPieces(tag.contents(), "CLASSID");
-									if((realClassID!=null)
-									&&(realClassID.length()>0))
-										return realClassID;
-								}
-							}
-						}
-						return oldVal;
-					}
-					else
-					if(fieldName.startsWith("DATA_"))
-					{
-						if(httpReq.isUrlParameter("ITEM"))
-						{
-							final String itemID = httpReq.getUrlParameter("ITEM");
-							final Item I=CMLib.webMacroFilter().getItemFromWebCache(itemID);
-							if(I!=null)
-								return CMLib.coffeeMaker().getItemXML(I);
-						}
-						String rowNum=fieldName.substring(5);
-						final int x=rowNum.indexOf('_');
-						if(x>0)
-							rowNum=rowNum.substring(0,x);
-						Item I=null;
-						if(oldVal.trim().startsWith("<"))
-						{
-							final List<Item> madeItem=new ArrayList<Item>(1);
-							final String error=CMLib.coffeeMaker().addItemsFromXML("<ITEMS>"+oldVal+"</ITEMS>", madeItem, null);
-							if(((error == null)||(error.length()==0))
-							&&(madeItem.size()>0))
-							{
-								I=madeItem.get(0);
-								CMLib.threads().unTickAll(I);
-							}
-						}
-						else
-							I=CMClass.getItem(oldVal);
-						if(I!=null)
-						{
-							CMLib.webMacroFilter().contributeItemsToWebCache(new XVector<Item>(I));
-							final String cachedID = CMLib.webMacroFilter().findItemWebCacheCode(I);
-							final StringBuilder data = new StringBuilder("");
-							data.append("<FONT COLOR=WHITE>"+I.Name()+" ("+I.ID()+")</FONT>&nbsp;&nbsp;");
-							data.append("<INPUT TYPE=HIDDEN NAME=\""+fieldName+"\" VALUE=\""+cachedID+"\">");
-							httpReq.addFakeUrlParameter("ONMODIFY", "SwitchToItemEditor('"+cachedID+"','"+rowNum+"')");
-							httpReq.addFakeUrlParameter("HIDESAVEOPTION", "true");
-							//data.append("<a href=\"javascript:SwitchToItemEditor('"+cachedID+"','"+rowNum+"');\">Edit Item</a>\n\r ");
-							I.destroy();
-							return data.toString();
-						}
-					}
-
-					Log.debugOut("AbilityEditor:ITEM_CMARE:webValue: "+fieldName+": "+oldVal);
-					return oldVal;
-				}
-
-				@Override
-				public String webField(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final String oldVal, final String fieldName)
-				{
-					String value=webValue(httpReq,parms,oldVal,fieldName);
-					if(value.endsWith("$"))
-						value = value.substring(0,oldVal.length()-1);
-					value = value.trim();
-					if(fieldName.equalsIgnoreCase("NEWCLASSFIELD"))
-					{
-						final StringBuilder html = new StringBuilder("");
-						final List<String> sortMe=new Vector<String>();
-						CMClass.addAllItemClassNames(sortMe,true,false,true,Area.THEME_ALLTHEMES);
-						Collections.sort(sortMe);
-						html.append("<SELECT NAME="+fieldName+" ID="+fieldName+">");
-						for (final Object element : sortMe)
-							html.append("<OPTION VALUE=\""+(String)element+"\">"+(String)element);
-						html.append("</SELECT>");
-						return html.toString();
-					}
-					else
-					if(fieldName.equalsIgnoreCase("CLASSFIELD"))
-					{
-						return "*dunno*";
-					}
-					Log.debugOut("AbilityEditor:ITEM_CMARE:webField: "+fieldName+": "+oldVal);
-					return value.toString();
-				}
-
-				@Override
-				public String[] fakeUserInput(final String oldVal)
-				{
-					return new String[] { oldVal };
-				}
-
-				@Override
-				public String commandLinePrompt(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
-				{
-					++showNumber[0];
-					String str = oldVal;
-					Item I = null;
-					if(oldVal.trim().startsWith("<"))
-					{
-						final List<Item> madeItem=new ArrayList<Item>(1);
-						final String error=CMLib.coffeeMaker().addItemsFromXML("<ITEMS>"+oldVal+"</ITEMS>", madeItem, null);
-						if(((error == null)||(error.length()==0))
-						&&(madeItem.size()>0))
-						{
-							I=madeItem.get(0);
-							CMLib.threads().unTickAll(I);
-						}
-					}
-					else
-						I=CMClass.getItem(oldVal);
-					while(!mob.session().isStopped())
-					{
-						final String showVal = (I==null)?"None?!":(I.Name()+" ("+I.ID()+")");
-						str=CMLib.genEd().prompt(mob,showVal,showNumber[0],showFlag,prompt(),true,"").trim();
-						if(str.equals(oldVal)||(str.equals(showVal))||(str.trim().length()==0))
-							return oldVal;
-						final Item newI = mob.location().findItem(str);
-						if(newI == null)
-							mob.tell(L("No item '"+str+"' found in "+mob.location().displayText(mob)));
-						else
-							return CMLib.coffeeMaker().getItemXML(newI);
-					}
-					if(I!=null)
-						I.destroy();
-					return str;
-				}
-			},
-		});
 		DEFAULT_EDITORS = new Hashtable<String,AbilityParmEditor>();
-		for(int v=0;v<V.size();v++)
+		final String filePath="com/planet_ink/coffee_mud/Libraries/editors";
+		final CMProps page = CMProps.instance();
+		final List<Object> editors=CMClass.loadClassList(filePath,page.getStr("LIBRARY"),"/editors",AbilityParmEditor.class,true);
+		for(int f=0;f<editors.size();f++)
 		{
-			final AbilityParmEditor A = V.elementAt(v);
-			DEFAULT_EDITORS.put(A.ID(),A);
+			final AbilityParmEditor editor= (AbilityParmEditor)editors.get(f);
+			if(!Modifier.isAbstract(editor.getClass().getModifiers()))
+				DEFAULT_EDITORS.put(editor.ID().toUpperCase().trim(),editor);
 		}
 		return DEFAULT_EDITORS;
 	}
 
 	protected class AbilityRecipeDataImpl implements AbilityRecipeData
 	{
-		private String recipeFilename;
-		private String recipeFormat;
-		private Vector<Object> columns;
-		private Vector<AbilityRecipeRow> dataRows;
-		private int numberOfDataColumns;
-		public String[] columnHeaders;
-		public int[] columnLengths;
-		public int classFieldIndex;
-		private String parseError = null;
-		private boolean wasVFS = false;
+		private String						recipeFilename;
+		private String						recipeFormat;
+		private Vector<Object>				columns;
+		private Vector<AbilityRecipeRow>	dataRows;
+		private int							numberOfDataColumns;
+		public String[]						columnHeaders;
+		public int[]						columnLengths;
+		public int							classFieldIndex;
+		private String						parseError	= null;
+		private boolean						wasVFS		= false;
 
 		public AbilityRecipeDataImpl(final String recipeFilename, final String recipeFormat)
 		{
@@ -6560,7 +1361,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		}
 
 		@Override
-		public boolean confirmValue(final String oldVal)
+		public boolean confirmValue(final String oldVal, Map<String, String> args)
 		{
 			final boolean spaceOK = fieldType != ParmType.ONEWORD;
 			boolean emptyOK = false;
@@ -6582,6 +1383,8 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				//$FALL-THROUGH$
 			case NUMBER:
 				return CMath.isInteger(oldVal);
+			case DECIMAL:
+				return CMath.isInteger(oldVal)||CMath.isDouble(oldVal);
 			case NUMBER_PAIR:
 			{
 				if(oldVal==null)
@@ -6596,6 +1399,9 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				return true;
 			case MULTICHOICES:
 				return CMath.isInteger(oldVal)||choices().containsFirst(oldVal);
+			case CONFIRM:
+			case CHECK:
+				return CMath.isBool(oldVal);
 			case SPECIAL:
 				break;
 			}
@@ -6623,6 +1429,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 					return new String[]{"NULL"};
 				//$FALL-THROUGH$
 			case NUMBER:
+			case DECIMAL:
 			case NUMBER_PAIR:
 				return new String[]{oldVal};
 			case CHOICES:
@@ -6666,6 +1473,9 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 					}
 				}
 				return new String[]{"NULL"};
+			case CONFIRM:
+			case CHECK:
+				return new String[]{CMath.s_bool(oldVal)?"true":"false"};
 			case SPECIAL:
 				break;
 			}
@@ -6689,7 +1499,7 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			{
 				++showNumber[0];
 				boolean proceed = true;
-				while(proceed&&(!mob.session().isStopped()))
+				while(proceed&&(mob.session()!=null)&&(!mob.session().isStopped()))
 				{
 					str = CMLib.genEd().prompt(mob,oldVal,showNumber[0],showFlag,prompt(),emptyOK).trim();
 					if((!spaceOK) && (str.indexOf(' ') >= 0))
@@ -6707,6 +1517,15 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 					str="";
 				else
 					str = Integer.toString(CMath.s_int(newStr));
+				break;
+			}
+			case DECIMAL:
+			{
+				final String newStr=CMLib.genEd().prompt(mob,oldVal,++showNumber[0],showFlag,prompt(),true);
+				if(newStr.trim().length()==0)
+					str="";
+				else
+					str = newStr.trim();
 				break;
 			}
 			case NUMBER_PAIR:
@@ -6736,6 +1555,16 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				if(CMath.isInteger(str))
 					str = Integer.toString(CMath.s_int(str));
 				break;
+			case CONFIRM:
+			case CHECK:
+			{
+				final String newStr=CMLib.genEd().prompt(mob,oldVal,++showNumber[0],showFlag,prompt(),true);
+				if(newStr.trim().length()==0)
+					str="";
+				else
+					str = CMath.s_bool(newStr)?"true":"false";
+				break;
+			}
 			case SPECIAL:
 				break;
 			}
@@ -6752,8 +1581,11 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			case STRINGORNULL:
 			case STRING:
 			case NUMBER:
+			case DECIMAL:
 			case NUMBERORNULL:
 			case NUMBER_PAIR:
+			case CONFIRM:
+			case CHECK:
 				return (webValue == null)?oldVal:webValue;
 			case MULTICHOICES:
 			{
@@ -6807,9 +1639,24 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 			case STRING:
 				return "\n\r<INPUT TYPE=TEXT NAME=" + fieldName + " SIZE=" + textSize + " VALUE=\"" + webValue + "\">";
 			case NUMBER:
+			case DECIMAL:
 			case NUMBERORNULL:
 			case NUMBER_PAIR:
 				return "\n\r<INPUT TYPE=TEXT NAME=" + fieldName + " SIZE=10 VALUE=\"" + webValue + "\">";
+			case CONFIRM:
+			{
+				final boolean b = CMath.s_bool(webValue);
+				final StringBuffer str=new StringBuffer("");
+				str.append("\n\r<SELECT NAME="+fieldName+">");
+				str.append("<OPTION VALUE=\"true\""+(b?" SELECTED":"")+">True</OPTION>");
+				str.append("<OPTION VALUE=\"false\""+(!b?" SELECTED":"")+">False</OPTION>");
+				return str.toString()+"</SELECT>";
+			}
+			case CHECK:
+			{
+				final boolean b = CMath.s_bool(webValue);
+				return "\n\r<INPUT TYPE=CHECKBOX NAME="+fieldName+" VALUE=\"true\""+(b?" CHECKED":"")+">";
+			}
 			case MULTICHOICES:
 			{
 				onChange = " MULTIPLE ";
@@ -6875,6 +1722,9 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 				if(o instanceof Ability)
 					choices.add(((Ability)o).ID(),((Ability)o).name());
 				else
+				if(o instanceof Behavior)
+					choices.add(((Behavior)o).ID(),((Behavior)o).name());
+				else
 				if(o instanceof Race)
 					choices.add(((Race)o).ID(),((Race)o).name());
 				else
@@ -6935,5 +1785,2701 @@ public class CMAbleParms extends StdLibrary implements AbilityParameters
 		{
 			return 0;
 		}
+	}
+
+	@Override
+	public String testParmsFormat(final String format, final String proposition)
+	{
+		final String text = (proposition == null) ? "" : proposition;
+		final MTFail fail = new MTFail();
+		try
+		{
+			if((format == null)||(format.trim().length()==0)||(format.trim().equals(CMParms.FORMAT_UNDEFINED)))
+				return null; // empty format doesn't care
+			final MTToken root = parseMTSequence(format, 0, format.length());
+			final MTParse parse = new MTParse(text, fail, null);
+			if(!parse.match(root, 0, null, ""))
+				return fail.describe(text);
+			if(parse.outIndex[0] < text.length())
+			{
+				int restIndex = parse.outIndex[0];
+				while((restIndex < text.length())&&(Character.isWhitespace(text.charAt(restIndex))))
+					restIndex++;
+				if(restIndex < text.length())
+				{
+					if(fail.getBestIndex() > restIndex)
+						return fail.describe(text);
+					return L("unexpected text '@x1' at position @x2",snippetValue(text.substring(restIndex)),""+(restIndex+1));
+				}
+			}
+			return null;
+		}
+		catch(final CMException e)
+		{
+			return L("malformed format: @x1",e.getMessage());
+		}
+	}
+
+	/**
+	 * Prompts the given user, using the mud's standard menu interface, to edit
+	 * the parameters of an ability or behavior using its format.  A line is one
+	 * rep of the parms, and a letter names one part of a line.
+	 *
+	 * @param mob the player doing the editing
+	 * @param title the name of what is being edited
+	 * @param format the format the parms must follow
+	 * @param parms the parms as they stand
+	 * @return the parms as the user left them
+	 * @throws IOException any i/o errors that occur
+	 */
+	@Override
+	public String parmsEditor(final MOB mob, final String title, final String format, final String parms) throws IOException
+	{
+		if((mob == null)||(mob.session() == null))
+			return parms;
+		String text = (parms == null) ? "" : parms;
+		if((format == null)||(format.trim().length() == 0))
+			return text;
+		final Session sess = mob.session();
+		final MTToken tree;
+		try
+		{
+			tree = this.parseMTSequence(format, 0, format.length());
+		}
+		catch(final CMException e)
+		{
+			mob.tell(L("This parms format is malformed: @x1", e.getMessage()));
+			return text;
+		}
+		while(!sess.isStopped())
+		{
+			final Map<String, String> values = new HashMap<String, String>();
+			new MTParse(text, new MTFail(), values).match(tree, 0, null, "");
+			final ParmEdit view = new ParmEdit(ParmOp.NONE, "", new java.util.LinkedHashMap<String, String>());
+			final Map<String, MTToken> nodes = new HashMap<String, MTToken>();
+			this.parmViewParts(tree, "", values, view.fields, null, nodes);
+			final List<String> parts = new ArrayList<String>();
+			// a part that is only a choice has no value of its own, but it is still a part
+			for(final String key : view.fields.keySet())
+				if((key.startsWith("PV"))||(key.startsWith("PS")))
+					parts.add(key.substring(2));
+			final String err = this.testParmsFormat(format, text);
+			mob.tell(L("@x1: '@x2' @x3", title, text, (err == null) ? L("(valid)") : ("(" + err + ")")));
+			for(int a = 0; a < parts.size(); a++)
+			{
+				final String part = parts.get(a);
+				final String choices = view.fields.get("PC" + part);
+				final String value;
+				if(choices != null)
+					value = choices.split("\n")[Math.max(0, CMath.s_int(view.fields.get("PA" + part)))];
+				else
+				if(view.fields.get("PV" + part) != null)
+					value = view.fields.get("PV" + part);
+				else
+				{
+					// a part with nothing to type says what it is on its own
+					final MTToken check = nodes.get(part);
+					final String named = (check == null) ? null : this.parmCheckValue(check);
+					value = (named == null) ? "" : named;
+				}
+				mob.tell(L("@x1) @x2: '@x3'", "" + (a + 1), view.fields.get("LB" + part), value));
+			}
+			mob.tell(L("Enter a part number, +<number> to add a line to that part, -<number> to remove one, ? for the format, or ENTER when done."));
+			if((parts.size() > 0)&&(text.trim().length() == 0))
+				mob.tell(L("Enter @x1 to fill in the first line, or +@x1 to add another line.", "1"));
+			final String answer = sess.prompt(L("Edit which? "), "").trim();
+			if(answer.length() == 0)
+				break;
+			if(answer.equals("?"))
+			{
+				mob.tell(L("The format is: @x1", format));
+				continue;
+			}
+			final boolean removing = answer.startsWith("-");
+			final boolean adding = answer.startsWith("+");
+			final String named = (removing || adding) ? answer.substring(1).trim() : answer;
+			int digits = 0;
+			while((digits < named.length())&&(Character.isDigit(named.charAt(digits))))
+				digits++;
+			final int partNumber = (digits == 0) ? 0 : CMath.s_int(named.substring(0, digits));
+			if((partNumber < 1)||(partNumber > parts.size()))
+			{
+				mob.tell(L("There is no part @x1.", (digits == 0) ? answer : named.substring(0, digits)));
+				continue;
+			}
+			final String part = parts.get(partNumber - 1);
+			if(adding)
+			{
+				final String base = view.fields.get("PB" + part);
+				final MTToken node = (base == null) ? null : nodes.get(base);
+				if((base == null)||(node == null))
+				{
+					mob.tell(L("Nothing on that line can be added to."));
+					continue;
+				}
+				final Map<String, String> added = new HashMap<String, String>();
+				added.put("PEDITORSTATE", "1");
+				added.put("PADDPATH", base);
+				boolean filled = false;
+				if(node.kind == MTKind.ALTERNATION)
+				{
+					// a line of an alternation is a clause, so the line starts with which one
+					final String choices = view.fields.get("PC" + base);
+					final String[] each = (choices == null) ? new String[0] : choices.split("\n");
+					if(each.length == 0)
+					{
+						mob.tell(L("Nothing on that line can be added to."));
+						continue;
+					}
+					for(int c = 0; c < each.length; c++)
+						mob.tell(L("@x1) @x2", "" + (c + 1), each[c]));
+					final String pick = sess.prompt(L("Which? "), "").trim();
+					if(pick.length() == 0)
+						continue;
+					final int chosen = CMath.s_int(pick) - 1;
+					if((chosen < 0)||(chosen >= each.length))
+					{
+						mob.tell(L("There is no choice @x1.", pick));
+						continue;
+					}
+					final int count = Math.max(1, this.parmValueReps(base, values));
+					final int rep = this.parmFreeRep(base, values);
+					if(rep >= count)
+						added.put("PADD", "1");
+					final String repPath = (rep > 0) ? (base + "~" + rep) : base;
+					final String branchPath = repPath + "_" + chosen;
+					final Map<String, String> seed = new HashMap<String, String>(values);
+					seed.put(repPath, "" + chosen);
+					final Map<String, String> fresh = new java.util.LinkedHashMap<String, String>();
+					this.parmViewParts(tree, "", seed, fresh, null, new HashMap<String, MTToken>());
+					for(final String key : fresh.keySet())
+					{
+						if((!key.startsWith("PV"))||(!key.substring(2).startsWith(branchPath + "_")))
+							continue;
+						final String under = key.substring(2);
+						final String label = fresh.get("LB" + under);
+						final String value = sess.prompt(L("@x1 [@x2]: ", label, ""), "").trim();
+						if(value.length() > 0)
+						{
+							added.put("PV" + under, value);
+							filled = true;
+						}
+					}
+					if((filled)||(this.parmHoldsCheck(node.children[chosen])))
+					{
+						added.put("PA" + repPath, "" + chosen);
+						filled = true;
+					}
+				}
+				else
+				{
+					// a line only exists once it says something, so ask for the new line first
+					final int count = Math.max(1, this.parmValueReps(base, values));
+					final int rep = this.parmFreeRep(base, values);
+					if(rep >= count)
+						added.put("PADD", "1");
+					for(final String key : view.fields.keySet())
+					{
+						if(!key.startsWith("PV"))
+							continue;
+						final String under = key.substring(2);
+						if((!under.equals(base))&&(!under.startsWith(base + "_"))&&(!under.startsWith(base + "~")))
+							continue;
+						final String newPath = (rep > 0) ? (base + "~" + rep + under.substring(base.length()))
+								: under;
+						final String label = view.fields.get("LB" + under);
+						final String value = sess.prompt(L("@x1 [@x2]: ", label, ""), "").trim();
+						if(value.length() > 0)
+						{
+							added.put("PV" + newPath, value);
+							filled = true;
+						}
+					}
+				}
+				if(!filled)
+					continue;
+				try
+				{
+					text = this.parmsEditorText(new ParmEdit(ParmOp.ADD, base, added), format, text);
+				}
+				catch(final CMException e)
+				{
+					mob.tell(e.getMessage());
+				}
+				continue;
+			}
+			if(removing)
+			{
+				// the part names one rep inside a line, so drop that whole line
+				final String base = (view.fields.get("PB" + part) == null) ? part : view.fields.get("PB" + part);
+				int rep = 0;
+				if(part.startsWith(base))
+				{
+					final int at = part.indexOf('~', base.length());
+					if(at >= 0)
+					{
+						int end = at + 1;
+						while((end < part.length())&&(Character.isDigit(part.charAt(end))))
+							end++;
+						if(end > (at + 1))
+							rep = CMath.s_int(part.substring(at + 1, end));
+					}
+				}
+				text = this.parmEditorChanged(ParmOp.REMOVE, base + "~" + rep, format, text);
+				continue;
+			}
+			final Map<String, String> fields = new HashMap<String, String>();
+			fields.put("PEDITORSTATE", "1");
+			final String choices = view.fields.get("PC" + part);
+			if(choices != null)
+			{
+				final String[] each = choices.split("\n");
+				for(int c = 0; c < each.length; c++)
+					mob.tell(L("@x1) @x2", "" + (c + 1), each[c]));
+				final int current = CMath.s_int(view.fields.get("PA" + part));
+				final String pick = sess.prompt(L("Which [@x1]? ", "" + (current + 1)), "").trim();
+				if(pick.length() == 0)
+					continue;
+				final int chosen = CMath.s_int(pick) - 1;
+				if((chosen < 0)||(chosen >= each.length))
+				{
+					mob.tell(L("There is no choice @x1.", pick));
+					continue;
+				}
+				if(chosen != CMath.s_int(view.fields.get("PA" + part)))
+				{
+					// a line that becomes another clause needs to be asked what the clause says
+					final Map<String, String> seed = new HashMap<String, String>(values);
+					seed.put(part, "" + chosen);
+					final Map<String, String> fresh = new java.util.LinkedHashMap<String, String>();
+					this.parmViewParts(tree, "", seed, fresh, null, new HashMap<String, MTToken>());
+					final String branchPath = part + "_" + chosen;
+					for(final String key : fresh.keySet())
+					{
+						if((!key.startsWith("PV"))||(!key.substring(2).startsWith(branchPath + "_")))
+							continue;
+						final String under = key.substring(2);
+						final String label = fresh.get("LB" + under);
+						final String value = sess.prompt(L("@x1 [@x2]: ", label, ""), "").trim();
+						if(value.length() > 0)
+							fields.put("PV" + under, value);
+					}
+				}
+				fields.put("PA" + part, "" + chosen);
+			}
+			else
+			{
+				if(view.fields.get("PV" + part) == null)
+				{
+					// nothing to type, so there is nothing to change but which line it is
+					mob.tell(L("Use -@x1 to take that line away.", "" + partNumber));
+					continue;
+				}
+				final String hint = (view.fields.get("PG" + part) == null) ? "" : L(" (or off)");
+				final String value = sess.prompt(L("@x1 [@x2]@x3: ", view.fields.get("LB" + part), view.fields.get("PV" + part), hint), "").trim();
+				if(value.length() == 0)
+					continue;
+				fields.put("PV" + part, value.equalsIgnoreCase("off") ? "" : value);
+			}
+			try
+			{
+				text = this.parmsEditorText(new ParmEdit(ParmOp.NONE, null, fields), format, text);
+			}
+			catch(final CMException e)
+			{
+				mob.tell(e.getMessage());
+			}
+		}
+		mob.tell(L("Parameters: '@x1'", text));
+		return text;
+	}
+
+	private String parmEditorChanged(final ParmOp op, final String path, final String format, final String parms)
+	{
+		final Map<String, String> fields = new HashMap<String, String>();
+		fields.put("PEDITORSTATE", "1");
+		if(op == ParmOp.ADD)
+		{
+			fields.put("PADD", "1");
+			fields.put("PADDPATH", path);
+		}
+		else
+		{
+			fields.put("PREMOVE", "1");
+			fields.put("PREMOVEPATH", path);
+		}
+		try
+		{
+			final String text = this.parmsEditorText(new ParmEdit(op, path, fields), format, parms);
+			// a part that is required and still empty must not turn valid parms into invalid
+			if((op != ParmOp.ADD)&&(this.testParmsFormat(format, text) != null)&&(this.testParmsFormat(format, parms) == null))
+				return parms;
+			return text;
+		}
+		catch(final CMException e)
+		{
+			return parms;
+		}
+	}
+
+	private void parmViewParts(final MTToken node, final String path, final Map<String, String> values,
+			final Map<String, String> parts, final String repBase, final Map<String, MTToken> nodes)
+	{
+		final String repeats = (node.repeats) ? path : repBase;
+		if((node.children == null)||(node.kind == MTKind.QUOTE_MARKER))
+		{
+			if(!this.isParmPlaceholder(node))
+				return;
+			nodes.put(path, node);
+			final String held = values.get(path);
+			parts.put("LB" + path, this.parmPartPrompt(node));
+			// a check the format names has nothing to type, since the name is the value
+			if(this.parmCheckValue(node) == null)
+				parts.put("PV" + path, (held == null) ? "" : held);
+			else
+				parts.put("PS" + path, "1");
+			if(repeats != null)
+				parts.put("PB" + path, repeats);
+			if(node.optional)
+				parts.put("PG" + path, "1");
+			return;
+		}
+		nodes.put(path, node);
+		if(node.kind == MTKind.ALTERNATION)
+		{
+			final StringBuilder str = new StringBuilder("");
+			for(int i = 0; i < node.children.length; i++)
+				str.append((i > 0) ? "\n" : "").append(this.parmBranchText(node.children[i]));
+			final int reps = (node.repeats) ? this.parmRepMax(path, values) : 1;
+			for(int r = 0; r < reps; r++)
+			{
+				// every rep of an alternation is a line, and the line says which clause it is
+				final String repPath = (r > 0) ? (path + "~" + r) : path;
+				final int chosen = Math.max(0, Math.min(node.children.length - 1,
+						this.parmChoiceAt(new ParmEdit(ParmOp.NONE, "", new HashMap<String, String>()), repPath,
+								values, node.children.length)));
+				parts.put("LB" + repPath, L("Which"));
+				parts.put("PC" + repPath, str.toString());
+				parts.put("PA" + repPath, "" + chosen);
+				parts.put("PS" + repPath, "1");
+				if(repeats != null)
+					parts.put("PB" + repPath, repeats);
+				this.parmViewParts(node.children[chosen], repPath + "_" + chosen, values, parts,
+						repeats, nodes);
+			}
+			return;
+		}
+		final int reps = (node.repeats) ? this.parmRepMax(path, values) : 1;
+		for(int r = 0; r < reps; r++)
+			for(int i = 0; i < node.children.length; i++)
+				this.parmViewParts(node.children[i], path + "_" + i + ((r > 0) ? ("~" + r) : ""),
+						values, parts, repeats, nodes);
+	}
+
+	@Override
+	public String parmsEditorHtml(final HTTPRequest httpReq, final ParmEdit edit, final String format, final String parms) throws CMException
+	{
+		MTToken tree;
+		if((format == null)||(format.trim().length() == 0)||(format.trim().equals(CMParms.FORMAT_UNDEFINED)))
+			tree = null;
+		else
+			tree = this.parseMTSequence(format, 0, format.length());
+		if(tree == null)
+		{
+			return "<INPUT TYPE=TEXT SIZE=60 NAME=PEDITORFREE VALUE=\"" 
+				+ CMStrings.insertHtmlEntities(parms) + "\" ONKEYUP=\"ParmsEditorChanged();\" ONCHANGE=\"ParmsEditorChanged();\">";
+		}
+		final StringBuilder str = new StringBuilder("");
+		final Map<String, String> seeded = new HashMap<String, String>();
+		final String text = (parms == null) ? "" : parms;
+		final MTParse parse = new MTParse(text, new MTFail(), seeded);
+		parse.match(tree, 0, null, "");
+		final Map<String, String> values;
+		if(this.parmRemovingPath(edit) != null)
+			values = this.parmRemovedReps(edit, seeded);
+		else
+		{
+			this.parmValuesWithFields(tree, "", edit, seeded);
+			values = seeded;
+		}
+		this.parmsEditors(tree, "", 0, edit, httpReq, values, str, false);
+		return str.toString();
+	}
+
+	@Override
+	public String parmsEditorText(final ParmEdit edit, final String format, final String parms) throws CMException
+	{
+		final String text = (parms == null) ? "" : parms;
+		if(edit.field("PEDITORSTATE") == null)
+			return text;
+		final String free = edit.field("PEDITORFREE");
+		MTToken tree;
+		if((format == null)||(format.trim().length() == 0)||(format.trim().equals(CMParms.FORMAT_UNDEFINED)))
+			tree = null;
+		else
+			tree = this.parseMTSequence(format, 0, format.length());
+		if(tree == null)
+			return (free == null) ? text : free.trim();
+		final StringBuilder str = new StringBuilder("");
+		final Map<String, String> seeded = new HashMap<String, String>();
+		final MTParse parse = new MTParse(text, new MTFail(), seeded);
+		parse.match(tree, 0, null, "");
+		final Map<String, String> folded;
+		if(this.parmRemovingPath(edit) != null)
+			folded = this.parmRemovedReps(edit, seeded);
+		else
+		{
+			folded = new HashMap<String, String>(seeded);
+			this.parmValuesWithFields(tree, "", edit, folded);
+		}
+		final String adding = ((edit.op == ParmOp.ADD) ? "1" : edit.field("PADD"));
+		final boolean grew = (adding != null)&&(adding.length() > 0);
+		if((!grew)&&(edit.field("PREMOVE") == null)&&(folded.equals(seeded)))
+			return text;
+		final Map<String, String> values = folded;
+		this.parmsText(tree, "", edit, values, str);
+		return str.toString();
+	}
+
+	private void parmValuesWithFields(final MTToken node, final String path, final ParmEdit edit, final Map<String, String> values)
+	{
+		if(node.children == null)
+		{
+			if(!this.isParmPlaceholder(node))
+				return;
+			final String field = edit.field("PV" + path);
+			if(field != null)
+			{
+				// a field left empty is how a page says the value was taken away
+				if(field.length() == 0)
+				{
+					for(final String key : new ArrayList<String>(values.keySet()))
+						if(key.equals(path)||key.startsWith(path + "_")||key.startsWith(path + "~"))
+							values.remove(key);
+				}
+				else
+					values.put(path, field);
+			}
+			return;
+		}
+		final MTToken[] children = node.children;
+		if(node.kind == MTKind.ALTERNATION)
+		{
+			final int occurrences = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+			for(int c = 0; c < occurrences; c++)
+			{
+				final String choicePath = path + ((c > 0) ? "~" + c : "");
+				final String field = edit.field("PA" + choicePath);
+				if(field != null)
+					values.put(choicePath, field);
+				final int chosen = Math.max(0, Math.min(children.length - 1, CMath.s_int(values.get(choicePath))));
+				this.parmValuesWithFields(children[chosen], choicePath + "_" + chosen, edit, values);
+			}
+			return;
+		}
+		final String on = edit.field("PG" + path);
+		if(on != null)
+			values.put(path, on);
+		final int count = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+		for(int c = 0; c < count; c++)
+		{
+			for(int i = 0; i < children.length; i++)
+				this.parmValuesWithFields(children[i], path + "_" + i + ((c > 0) ? "~" + c : ""), edit, values);
+		}
+	}
+
+	private String parmRemovingPath(final ParmEdit edit)
+	{
+		if(edit.op != ParmOp.REMOVE)
+			return null;
+		final String removingPath = edit.opPath;
+		if((removingPath == null)||(removingPath.length() == 0))
+			return null;
+		// a rep's path ends in its own number, so a path without one names no rep
+		final int tilde = removingPath.lastIndexOf('~');
+		if((tilde < 0)||(tilde == (removingPath.length() - 1)))
+			return null;
+		for(int i = tilde + 1; i < removingPath.length(); i++)
+		{
+			if(!Character.isDigit(removingPath.charAt(i)))
+				return null;
+		}
+		return removingPath;
+	}
+	
+	private Map<String, String> parmRemovedReps(final ParmEdit edit, final Map<String, String> values)
+	{
+		final String removingPath = this.parmRemovingPath(edit);
+		if((removingPath == null)||(values == null))
+			return values;
+		final int tildeAt = removingPath.lastIndexOf('~');
+		final int gone = CMath.s_int(removingPath.substring(tildeAt + 1));
+		final String base = (tildeAt < 0) ? null : removingPath.substring(0, tildeAt);
+		if((gone < 0)||(base == null))
+			return values;
+		final Map<String, String> moved = new HashMap<String, String>();
+		for(final String key : values.keySet())
+		{
+			if((!key.equals(base))
+			&&(!key.startsWith(base + "_"))
+			&&(!key.startsWith(base + "~")))
+			{
+				moved.put(key, values.get(key));
+				continue;
+			}
+			final String tail = key.substring(base.length());
+			final int tilde = tail.indexOf('~');
+			if(tilde < 0)
+			{
+				// a first rep carries no number of its own, so only a later one can be gone
+				if(gone > 0)
+					moved.put(key, values.get(key));
+				continue;
+			}
+			int digits = tilde + 1;
+			while((digits < tail.length())&&(Character.isDigit(tail.charAt(digits))))
+				digits++;
+			if(digits == (tilde + 1))
+			{
+				// the count the matcher recorded for this part includes the rep being dropped
+				if((tilde == 0)
+				&&(tail.substring(tilde + 1).equals("REPS"))
+				&&(CMath.s_int(values.get(key)) > 1))
+					moved.put(key, "" + (CMath.s_int(values.get(key)) - 1));
+				else
+					moved.put(key, values.get(key));
+				continue;
+			}
+			final int rep = CMath.s_int(tail.substring(tilde + 1, digits));
+			if(rep == gone)
+				continue;
+			final int now = (rep > gone) ? (rep - 1) : rep;
+			// the first rep of a line never carries the spacing that separated it
+			if((now == 0)&&((key.endsWith("~GAP"))||(key.endsWith("~WS"))))
+				continue;
+			moved.put(base + tail.substring(0, tilde) + ((now > 0) ? "~" + now : "") + tail.substring(digits), values.get(key));
+		}
+		return moved;
+	}
+
+	private boolean isParmPlaceholder(final MTToken node)
+	{
+		if(!(node.children == null))
+			return false;
+		final String name = node.literal.toUpperCase(Locale.ROOT).trim();
+		if(name.length() == 0)
+			return false;
+		if(node.parameterArgs != null)
+			return true;
+		if(CMath.s_valueOf(ParmType.class,name) != null)
+			return true;
+		return getEditors().containsKey(name);
+	}
+
+	private int parmValueReps(final String path, final Map<String, String> values)
+	{
+		if(values != null)
+		{
+			// the matcher counted this part's reps while it read the parms
+			final String counted = values.get(path + "~REPS");
+			if((counted != null)&&(CMath.isInteger(counted)))
+				return Math.max(1, CMath.s_int(counted));
+		}
+		int reps = 1;
+		if(values == null)
+			return reps;
+		for(final String key : values.keySet())
+		{
+			if(!key.startsWith(path))
+				continue;
+			if((key.length() <= path.length())||(key.charAt(path.length()) != '~'))
+				continue;
+			final int tilde = path.length();
+			final int end = key.indexOf('_', tilde + 1);
+			final String num = (end < 0) ? key.substring(tilde + 1) : key.substring(tilde + 1, end);
+			if((end < 0)||(key.endsWith("~GAP"))||(key.indexOf("~WS") >= 0))
+				continue;
+			final String held = values.get(key);
+			if((CMath.isInteger(num))&&(held != null)&&(held.trim().length() > 0))
+				reps = Math.max(reps, CMath.s_int(num) + 1);
+		}
+		return reps;
+	}
+
+	private int parmRepMax(final String path, final Map<String, String> values)
+	{
+		int reps = 1;
+		for(final String key : values.keySet())
+		{
+			if(values.get(key).trim().length() == 0)
+				continue;
+			if((!key.startsWith(path + "_"))&&(!key.startsWith(path + "~")))
+				continue;
+			for(int at = key.indexOf('~'); at >= 0; at = key.indexOf('~', at + 1))
+			{
+				int stop = at + 1;
+				while((stop < key.length())&&(Character.isDigit(key.charAt(stop))))
+					stop++;
+				if(stop > (at + 1))
+					reps = Math.max(reps, CMath.s_int(key.substring(at + 1, stop)) + 1);
+			}
+		}
+		return reps;
+	}
+
+	private int parmFreeRep(final String path, final Map<String, String> values)
+	{
+		final int reps = Math.max(1, this.parmValueReps(path, values));
+		for(int r = 0; r < reps; r++)
+		{
+			final String repPath = (r > 0) ? (path + "~" + r) : path;
+			boolean filled = false;
+			final String repValue = values.get(repPath);
+			if((repValue != null)&&(repValue.trim().length() > 0))
+				continue;
+			for(final String key : values.keySet())
+			{
+				if((key.endsWith("~REPS"))||(!key.startsWith(repPath + "_")))
+					continue;
+				final String held = values.get(key);
+				if((held != null)&&(held.trim().length() > 0))
+				{
+					filled = true;
+					break;
+				}
+			}
+			if(!filled)
+				return r;
+		}
+		return reps;
+	}
+
+	private int parmRepCount(final ParmEdit edit, final String path, final Map<String, String> values)
+	{
+		final int held = Math.max(1, this.parmValueReps(path, values));
+		int reps = held;
+		final String adding = edit.field("PADD");
+		final boolean addingHere = (adding != null)&&(adding.length() > 0);
+		final String drawn = (this.parmRemovingPath(edit) == null) ? edit.field("PREPS") : null;
+		if((drawn != null)&&(drawn.trim().length() > 0))
+		{
+			for(final String rep : CMParms.parseCommas(drawn, true))
+			{
+				if(rep.startsWith(path + "~"))
+				{
+					final String num = rep.substring(path.length() + 1);
+					if(CMath.isInteger(num))
+						reps = Math.max(reps, CMath.s_int(num) + 1);
+				}
+			}
+		}
+		if(addingHere)
+		{
+			final String addingPath = edit.field("PADDPATH");
+			if(((addingPath == null) ? (path.length() == 0) : addingPath.equalsIgnoreCase(path)))
+				reps++;
+		}
+		return Math.max(1, reps);
+	}
+
+	private int parmChoice(final String repPath, final Map<String, String> values, final int branches)
+	{
+		if(branches <= 0)
+			return 0;
+		int chosen = 0;
+		final String stored = values.get(repPath);
+		if((stored != null)
+		&&(stored.length() > 0)
+		&&CMath.isInteger(stored))
+			chosen = CMath.s_int(stored);
+		if((chosen >= 0)&&(chosen < branches))
+			return chosen;
+		chosen = 0;
+		for(int b = 0; b < branches; b++)
+		{
+			final String prefix = repPath + "_" + b;
+			for(final String key : values.keySet())
+			{
+				if(!key.startsWith(prefix))
+					continue;
+				if(key.endsWith("~GAP"))
+					continue;
+				final String held = values.get(key);
+				if((held == null)||(held.trim().length() == 0))
+					continue;
+				return b;
+			}
+		}
+		return chosen;
+	}
+
+	private int parmChoiceAt(final ParmEdit edit, final String repPath, final Map<String, String> values, final int branches)
+	{
+		final String picked = (this.parmRemovingPath(edit) == null) ? edit.field("PA" + repPath) : null;
+		if((picked != null)&&CMath.isInteger(picked.trim()))
+		{
+			final int choice = CMath.s_int(picked.trim());
+			if((choice >= 0)&&(choice < branches))
+				return choice;
+		}
+		return this.parmChoice(repPath, values, branches);
+	}
+
+	private boolean parmPartWritten(final String path, final Map<String, String> values)
+	{
+		if(values == null)
+			return false;
+		for(final String key : values.keySet())
+		{
+			if((key.equals(path))
+			||(key.startsWith(path + "_"))
+			||(key.startsWith(path + "~")))
+				return true;
+		}
+		return false;
+	}
+
+	private boolean parmGroupOn(final String path, final Map<String, String> values)
+	{
+		if((values == null)||(values.size() == 0))
+			return true;
+		for(final String key : values.keySet())
+		{
+			if((key.equals(path))
+			||(key.startsWith(path + "_"))
+			||(key.startsWith(path + "~")))
+				return true;
+		}
+		return false;
+	}
+
+	private boolean parmIsQuoteMarker(final MTToken node)
+	{
+		if(node.kind == MTKind.QUOTE_MARKER)
+			return true;
+		if(node.children == null)
+			return node.literal.equals("\"");
+		final MTToken[] children = node.children;
+		return (children.length == 1)&&(children[0].children == null)&&(children[0].literal.equals("\""));
+	}
+
+	private boolean parmNeedsQuotes(final String value)
+	{
+		if(value == null)
+			return false;
+		for(int i = 0; i < value.length(); i++)
+		{
+			if(Character.isWhitespace(value.charAt(i)))
+				return true;
+		}
+		return false;
+	}
+
+	private String parmCheckValue(final MTToken node)
+	{
+		if((!this.isParmPlaceholder(node))||(node.parameterArgs == null))
+			return null;
+		final ParmType type = (ParmType)CMath.s_valueOf(ParmType.class, node.literal.toUpperCase(Locale.ROOT));
+		if(type != ParmType.CHECK)
+			return null;
+		return this.parmArg(node, "name");
+	}
+
+	private boolean parmQuoted(final MTToken node)
+	{
+		if(node.stop == MTStop.QUOTE)
+			return true;
+		if((node.stop == MTStop.CHAR) && (node.stopChar() == '"'))
+			return true;
+		if(node.stop == MTStop.TOKENS)
+		{
+			for(final String term : node.stopTokens())
+			{
+				if((term != null)&&(term.equals("\"")))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	private String parmArg(final MTToken node, final String argName)
+	{
+		if(node.parameterArgs == null)
+			return null;
+		final String found = node.parameterArgs.get(argName.toUpperCase(Locale.ROOT));
+		if(found != null)
+			return found;
+		for(final String key : node.parameterArgs.keySet())
+		{
+			if(key.equalsIgnoreCase(argName))
+				return node.parameterArgs.get(key);
+		}
+		return null;
+	}
+
+	private String parmBranchText(final MTToken branch)
+	{
+		if((branch.children == null)&&(branch.parameterArgs != null))
+		{
+			final String prompt = this.parmArg(branch, "prompt");
+			if((prompt != null)&&(prompt.trim().length() > 0))
+				return prompt.trim();
+		}
+		final StringBuilder str = new StringBuilder();
+		this.parmLabelText(branch, str);
+		if(str.length() == 0)
+		{
+			if(branch.children == null)
+				return branch.literal;
+			return "?";
+		}
+		return str.toString();
+	}
+
+	private void parmLabelText(final MTToken node, final StringBuilder str)
+	{
+		if(node.children == null)
+		{
+			final String text = node.literal;
+			if((text.length() == 1)&&("\"()[]".indexOf(text.charAt(0)) >= 0))
+				return;
+			// a placeholder is named by what it asks for, when it says so
+			if((node.parameterArgs != null)&&(this.isParmPlaceholder(node)))
+			{
+				final String prompt = this.parmArg(node, "prompt");
+				if((prompt != null)&&(prompt.trim().length() > 0))
+				{
+					str.append(prompt.trim());
+					return;
+				}
+			}
+			str.append(text);
+			return;
+		}
+		final MTToken[] children = node.children;
+		for(int i = 0; i < children.length; i++)
+		{
+			if((i > 0)&&(node.kind == MTKind.ALTERNATION))
+				str.append("/");
+			final StringBuilder sub = new StringBuilder();
+			this.parmLabelText(children[i], sub);
+			// a clause that says the same thing twice only needs to say it once
+			final String piece = sub.toString().trim();
+			if((piece.length() > 0)&&(str.toString().endsWith(piece)))
+				continue;
+			str.append(sub);
+		}
+	}
+
+	private boolean parmHasField(final MTToken node)
+	{
+		if(node.children == null)
+			return this.isParmPlaceholder(node);
+		for(final MTToken child : node.children)
+		{
+			if(this.parmHasField(child))
+				return true;
+		}
+		return false;
+	}
+
+	private String parmPartPrompt(final MTToken node)
+	{
+		if(node.children == null)
+		{
+			if(!this.isParmPlaceholder(node))
+			{
+				// a part that is only punctuation is named by the punctuation itself
+				return node.literal.trim();
+			}
+			final String prompt = this.parmArg(node, "prompt");
+			return (prompt == null) ? "" : prompt.trim();
+		}
+		if(node.children != null)
+		{
+			final MTToken[] children = node.children;
+			if(children.length != 1)
+				return "";
+			return this.parmPartPrompt(children[0]);
+		}
+		return "";
+	}
+
+	private void parmPrompt(final MTToken node, final StringBuilder str)
+	{
+		if(node.parameterArgs == null)
+			return;
+		final String prompt = this.parmArg(node, "prompt");
+		if((prompt == null)||(prompt.trim().length() == 0))
+			return;
+		str.append("<FONT COLOR=#C0C0C0>").append(CMStrings.insertHtmlEntities(prompt.trim())).append("&nbsp;</FONT>");
+	}
+
+	private String parmEditorField(final MTToken node, final String path, final ParmEdit edit, final HTTPRequest httpReq, final Map<String, String> values)
+	{
+		// a check the format names has nothing to type, since the name is the value
+		if(this.parmCheckValue(node) != null)
+			return "";
+		final String name = node.literal.toUpperCase(Locale.ROOT).trim();
+		final String fieldName = "PV" + path;
+		String value = values.get(path);
+		// a true/false value is a box to tick, and the box says which it is
+		if((httpReq != null)&&(edit.field("PC" + path) != null)&&(this.parmRemovingPath(edit) == null))
+			value = (edit.field("PV" + path) != null) ? "true" : "false";
+		if(value == null)
+			value = "";
+		// a true/false value is a box to tick, not something to type
+		final ParmType parmType = (ParmType)CMath.s_valueOf(ParmType.class, name);
+		if((parmType == ParmType.CONFIRM)||(parmType == ParmType.CHECK))
+		{
+			final StringBuilder str = new StringBuilder();
+			str.append("<INPUT TYPE=CHECKBOX NAME=").append(CMStrings.insertHtmlEntities(fieldName)).append(" VALUE=TRUE");
+			if(CMath.s_bool(value))
+				str.append(" CHECKED");
+			str.append(" ONCLICK=\"ParmsEditorChanged();\">");
+			str.append("<INPUT TYPE=HIDDEN NAME=PC").append(CMStrings.insertHtmlEntities(path)).append(" VALUE=1>");
+			return str.toString();
+		}
+		final AbilityParmEditor editor = getEditors().get(name);
+		if(editor != null && httpReq != null)
+		{
+			final String entry = editor.webField(httpReq, httpReq.getUrlParametersCopy(), value, fieldName);
+			if((entry != null)&&(entry.trim().length() > 0)
+				&&((entry.indexOf("<OPTION") >= 0)||(entry.indexOf("<SELECT") < 0)))
+				return entry;
+		}
+		final String choices = this.parmArg(node, "choices");
+		if((choices != null)&&(choices.length() > 0)&&(choices.indexOf(',') > 0))
+		{
+			final StringBuilder str = new StringBuilder();
+			str.append("<SELECT NAME=").append(CMStrings.insertHtmlEntities(fieldName)).append(" ONCHANGE=\"ParmsEditorChanged();\">");
+			str.append("<OPTION VALUE=\"\"></OPTION>");
+			for(final String choice : CMParms.parseCommas(choices, true))
+			{
+				final String unquoted = choice.trim();
+				str.append("<OPTION VALUE=\"").append(CMStrings.insertHtmlEntities(unquoted)).append("\"");
+				if(unquoted.equalsIgnoreCase(value))
+					str.append(" SELECTED");
+				final String shown = ((unquoted == null)||(unquoted.length() <= 60)) ? unquoted : unquoted.substring(0, 60).trim();
+				str.append(">").append(CMStrings.insertHtmlEntities(shown)).append("</OPTION>");
+			}
+			str.append("</SELECT>");
+			return str.toString();
+		}
+		return "<INPUT TYPE=TEXT SIZE=20 NAME=" + CMStrings.insertHtmlEntities(fieldName) 
+			+ " VALUE=\"" + CMStrings.insertHtmlEntities(value)
+			+ "\" ONKEYUP=\"ParmsEditorChanged();\" ONCHANGE=\"ParmsEditorChanged();\">";
+	}
+
+
+	private void parmsEditors(final MTToken node, final String path, final int depth, final ParmEdit edit, final HTTPRequest httpReq, final Map<String, String> values, final StringBuilder str, final boolean chosenBranch)
+	{
+		if(this.parmIsQuoteMarker(node))
+			return;
+		final String groupOn = edit.field("PG" + path);
+		final boolean present = ((!node.optional)||(path.length() == 0)||(chosenBranch)
+				||((groupOn != null)&&(groupOn.length() > 0))||(this.parmGroupOn(path, values)));
+		final boolean boxed = (node.optional)&&(path.length() > 0)&&(!chosenBranch);
+		if(boxed)
+		{
+			final String label = this.parmPartPrompt(node);
+			if(label.length() > 0)
+				str.append("<FONT COLOR=#C0C0C0>").append(CMStrings.insertHtmlEntities(label)).append("&nbsp;</FONT>");
+			str.append("<INPUT TYPE=CHECKBOX NAME=PG").append(CMStrings.insertHtmlEntities(path)).append(" VALUE=1");
+			if(present)
+				str.append(" CHECKED");
+			str.append(" ONCLICK=\"ParmsEditorRebuild();\">");
+			if(!present)
+				return;
+		}
+		if(node.children == null)
+		{
+			if(!this.isParmPlaceholder(node))
+			{
+				final String text = node.literal;
+				if((text.length() == 1)&&("\"".indexOf(text.charAt(0)) >= 0))
+					return;
+				str.append(CMStrings.insertHtmlEntities(text));
+				return;
+			}
+			// the box next to this field already carries its name
+			if(!boxed)
+				this.parmPrompt(node, str);
+			str.append(this.parmEditorField(node, path, edit, httpReq, values));
+			return;
+		}
+		final MTToken[] children = node.children;
+		if(node.kind == MTKind.ALTERNATION)
+		{
+			final int reps = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+			for(int c = 0; c < reps; c++)
+			{
+				final String repPath = (c > 0) ? (path + "~" + c) : path;
+				str.append("<INPUT TYPE=HIDDEN NAME=PX").append(CMStrings.insertHtmlEntities(repPath)).append(" VALUE=1>");
+				str.append("<BR>");
+				for(int i = 0; i < depth; i++)
+					str.append("&nbsp;&nbsp;");
+				if(children.length == 1)
+					this.parmsEditors(children[0], repPath + "_0", depth, edit, httpReq, values, str, false);
+				else
+				{
+					final int chosen = this.parmChoiceAt(edit, repPath, values, children.length);
+					str.append("<SELECT NAME=PA").append(CMStrings.insertHtmlEntities(repPath)).append(" ONCHANGE=\"ParmsEditorRebuild();\">");
+					for(int b = 0; b < children.length; b++)
+					{
+						str.append("<OPTION VALUE=").append(b);
+						if(b == chosen)
+							str.append(" SELECTED");
+						final String shown = this.parmBranchText(children[b]);
+						final String shownFinal = (shown == null)||(shown.length() <= 60) ? shown : shown.substring(0, 60).trim();
+						str.append(">").append(CMStrings.insertHtmlEntities(shownFinal)).append("</OPTION>");
+					}
+					str.append("</SELECT>");
+					if(this.parmHasField(children[chosen]))
+					{
+						str.append("&nbsp;");
+						this.parmsEditors(children[chosen], repPath + "_" + chosen, depth, edit, httpReq, values, str, true);
+					}
+				}
+				if((node.repeats)&&(reps > 1))
+				{
+					str.append("&nbsp;<A HREF=\"javascript:ParmsEditorRemoveRep('").append(CMStrings.insertHtmlEntities(path + "~" + c))
+						.append("')\" TITLE=\"remove this rep\">-</A>");
+				}
+			}
+			if(node.repeats)
+			{
+				str.append("<BR><A HREF=\"javascript:ParmsEditorAddOne('").append(CMStrings.insertHtmlEntities(path))
+					.append("')\" TITLE=\"add another\">+</A><BR>");
+			}
+			return;
+		}
+		final int count = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+		for(int c = 0; c < count; c++)
+		{
+			final String repPath = (c > 0) ? (path + "~" + c) : path;
+			if(c > 0)
+			{
+				str.append("<INPUT TYPE=HIDDEN NAME=PX").append(CMStrings.insertHtmlEntities(repPath)).append(" VALUE=1>");
+				str.append("<BR>");
+				for(int i = 0; i < depth; i++)
+					str.append("&nbsp;&nbsp;");
+			}
+			for(int i = 0; i < children.length; i++)
+				this.parmsEditors(children[i], path + "_" + i + ((c > 0) ? "~" + c : ""), node.repeats ? (depth + 1) : depth, edit, httpReq, values, str, false);
+			if((node.repeats)&&(count > 1))
+			{
+				str.append("&nbsp;<A HREF=\"javascript:ParmsEditorRemoveRep('").append(CMStrings.insertHtmlEntities(path + "~" + c))
+					.append("')\" TITLE=\"remove this rep\">-</A>");
+			}
+		}
+		if(node.repeats)
+		{
+			str.append("<BR><A HREF=\"javascript:ParmsEditorAddOne('").append(CMStrings.insertHtmlEntities(path))
+				.append("')\" TITLE=\"add another\">+</A><BR>");
+		}
+	}
+
+	private boolean parmHoldsCheck(final MTToken node)
+	{
+		if(node == null)
+			return false;
+		if(this.parmCheckValue(node) != null)
+			return true;
+		if(node.children != null)
+		{
+			for(final MTToken child : node.children)
+			{
+				if(this.parmHoldsCheck(child))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean parmBranchFilled(final String branchPath, final Map<String, String> values)
+	{
+		for(final String key : values.keySet())
+		{
+			if(key.startsWith(branchPath))
+			{
+				final String held = values.get(key);
+				if((held != null)&&(held.length() > 0))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean parmNeedsGap(final StringBuilder parms, final String piece)
+	{
+		if((parms.length() == 0)||(piece.length() == 0))
+			return false;
+		final char before = parms.charAt(parms.length() - 1);
+		final char first = piece.charAt(0);
+		if(!Character.isLetterOrDigit(before))
+			return false;
+		if(Character.isLetterOrDigit(first))
+			return true;
+		if((first == '+')||(first == '-')||(first == '"'))
+			return true;
+		return false;
+	}
+
+	private void parmsText(final MTToken node, final String path, final ParmEdit edit, final Map<String, String> values, final StringBuilder parms)
+	{
+		if(this.parmIsQuoteMarker(node))
+			return;
+		if(node.children == null)
+		{
+			final String piece;
+			if(this.isParmPlaceholder(node))
+			{
+				final String checkValue = this.parmCheckValue(node);
+				final String held;
+				if(checkValue != null)
+					held = checkValue;
+				else
+				if((edit != null)
+				&&(edit.field("PC" + path) != null)
+				&&(this.parmRemovingPath(edit) == null))
+					held = (edit.field("PV" + path) != null) ? "true" : "false";
+				else
+					held = (values.get(path) == null) ? "" : values.get(path);
+				if((this.parmQuoted(node))&&(this.parmNeedsQuotes(held)))
+					piece = "\"" + held + "\"";
+				else
+					piece = held;
+			}
+			else
+			{
+				final String held = values.get(path);
+				piece = (held == null) ? node.literal : held;
+			}
+			final String gap = values.get(path + "~GAP");
+			if((gap != null)&&(gap.length() > 0)&&(parms.length() > 0)&&(piece.length() > 0))
+				parms.append(gap);
+			else
+			if(parmNeedsGap(parms, piece))
+				parms.append(' ');
+			parms.append(piece);
+			final String trailing = values.get(path + "~WS");
+			if(trailing != null)
+				parms.append(trailing);
+			return;
+		}
+		final MTToken[] children = node.children;
+		if(node.kind == MTKind.ALTERNATION)
+		{
+			final int reps = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+			for(int c = 0; c < reps; c++)
+			{
+				final String repPath = (c > 0) ? (path + "~" + c) : path;
+				final int chosen = this.parmChoiceAt(edit, repPath, values, children.length);
+				final String branchPath = repPath + "_" + chosen;
+				// a rep the user added but has not written into yet is not written
+				if((!this.parmBranchFilled(branchPath, values))&&(!this.parmHoldsCheck(children[chosen])))
+					continue;
+				this.parmsText(children[chosen], branchPath, edit, values, parms);
+			}
+			return;
+		}
+		if((node.optional)&&(path.length() > 0)&&(!this.parmPartWritten(path, values)))
+			return;
+		final int count = node.repeats ? this.parmRepCount(edit, path, values) : 1;
+		for(int c = 0; c < count; c++)
+		{
+			for(int i = 0; i < children.length; i++)
+				this.parmsText(children[i], path + "_" + i + ((c > 0) ? "~" + c : ""), edit, values, parms);
+		}
+	}
+
+	/**
+	 * Remembers the furthest point at which a proposition failed to match its
+	 * format, and what was expected there.
+	 */
+	class MTFail
+	{
+		private static final int	MAX_EXPECTATIONS	= 4;
+
+		private int					bestIndex			= -1;
+		private final List<String>	whats				= new ArrayList<String>();
+
+		public void record(final int index, final String what)
+		{
+			if(index < bestIndex)
+				return;
+			if(index > bestIndex)
+			{
+				bestIndex = index;
+				whats.clear();
+			}
+			if((whats.size() < MAX_EXPECTATIONS)&&(!whats.contains(what)))
+				whats.add(what);
+		}
+
+		public int getBestIndex()
+		{
+			return bestIndex;
+		}
+
+		public String describe(final String proposition)
+		{
+			if(bestIndex < 0)
+				return L("invalid parameters at position 1");
+			if(bestIndex >= proposition.length())
+			{
+				if(whats.size() == 0)
+					return L("invalid parameters at end of input");
+				return L("expected @x1 at end of input",describeExpectations());
+			}
+			if(whats.size() == 0)
+				return L("invalid parameters at position @x1",""+(bestIndex + 1));
+			return L("expected @x1 at position @x2",describeExpectations(),""+(bestIndex + 1));
+		}
+
+		private String describeExpectations()
+		{
+			if(whats.size() == 1)
+				return whats.get(0);
+			final StringBuilder str = new StringBuilder();
+			for(int i = 0; i < whats.size(); i++)
+			{
+				if(i > 0)
+					str.append(((i == whats.size()-1) ? L(" or ") : ", "));
+				str.append(whats.get(i));
+			}
+			return L("one of @x1",str.toString());
+		}
+	}
+
+	private static String snippetValue(final String value)
+	{
+		final String trimmed = (value == null) ? "" : value.trim();
+		final StringBuilder str = new StringBuilder();
+		int i = 0;
+		while((i < trimmed.length()) && (str.length() < 20))
+		{
+			final char c = trimmed.charAt(i);
+			str.append(Character.isWhitespace(c) ? ' ' : c);
+			i++;
+		}
+		if(i < trimmed.length())
+			str.append("...");
+		return str.toString();
+	}
+
+	/**
+	 * One pass of the parms matcher. Everything that stays the same for a whole
+	 * match lives here, so a call only carries the token, the position, the
+	 * terminators and the field name it is matching.
+	 */
+	class MTParse
+	{
+		final String proposition;
+		final MTFail fail;
+		final Map<String,String> sink;
+		final int[] outIndex = new int[1];
+		final boolean[] quoteMode = new boolean[1];
+
+		MTParse(final String proposition, final MTFail fail, final Map<String,String> sink)
+		{
+			this.proposition = proposition;
+			this.fail = fail;
+			this.sink = sink;
+		}
+
+		/**
+		 * Matches a token, recording what it found into this pass's sink.
+		 *
+		 * @param token the format token being matched
+		 * @param index where in the parms to start
+		 * @param terminators the characters that end a value here, or null for none
+		 * @param path the name of this token's fields in the sink
+		 * @return true if the token matched
+		 */
+		boolean match(final MTToken token, final int index, final Set<Character> terminators, final String path)
+		{
+			return this.match(token, index, terminators, path, this.sink);
+		}
+
+		/**
+		 * Matches a token, recording what it found into the given map, which is often
+		 * a local one so an attempt that fails leaves no trace.
+		 *
+		 * @param token the format token being matched
+		 * @param index where in the parms to start
+		 * @param terminators the characters that end a value here, or null for none
+		 * @param path the name of this token's fields in the sink
+		 * @param into where the matched values are recorded, or null to only match
+		 * @return true if the token matched
+		 */
+		boolean match(final MTToken token, final int index, final Set<Character> terminators, final String path, final Map<String,String> into)
+		{
+			final int saveIndex = index;
+			final boolean saveQuoteMode = this.quoteMode[0];
+			final Map<String, String> partial = (into == null) ? null : new HashMap<String, String>();
+			final boolean matched = this.matchInternal(token, index, terminators, path, (partial == null) ? into : partial);
+			if(partial != null && into != null)
+				into.putAll(partial);
+			if(matched)
+				return true;
+			if(token.optional)
+			{
+				this.outIndex[0] = saveIndex;
+				this.quoteMode[0] = saveQuoteMode;
+				return true;
+			}
+			return false;
+		}
+
+		/**
+		 * The part of a match that {@link #match} can still undo when the token is
+		 * optional.
+		 *
+		 * @param token the format token being matched
+		 * @param index where in the parms to start
+		 * @param terminators the characters that end a value here, or null for none
+		 * @param path the name of this token's fields in the sink
+		 * @param into where the matched values are recorded, or null to only match
+		 * @return true if the token matched
+		 */
+		private boolean matchInternal(final MTToken token, final int index, final Set<Character> terminators, final String path, final Map<String,String> into)
+		{
+			final Map<String,String> mine = (into == null) ? null : new HashMap<String,String>();
+			this.outIndex[0] = index;
+
+			if(token.children == null)
+			{
+				if((!this.matchLiteral(token, index, terminators))&&(!token.optional))
+					return false;
+				if((mine != null)&&(this.outIndex[0] > index))
+					this.record(token, mine, path, index, this.outIndex[0]);
+				if(token.repeats)
+				{
+					int rep = 0;
+					while(true)
+					{
+						final int saveIndex = this.outIndex[0];
+						if(!this.matchLiteral(token, this.outIndex[0], terminators))
+						{
+							this.outIndex[0] = saveIndex;
+							break;
+						}
+						if((mine != null)&&(this.outIndex[0] > saveIndex))
+							this.record(token, mine, path + "~" + (++rep), saveIndex, this.outIndex[0]);
+					}
+					if((mine != null)&&(rep > 0))
+						mine.put(path + "~REPS", Integer.toString(rep + 1));
+				}
+				if((into != null)&&(mine != null))
+					into.putAll(mine);
+				return true;
+			}
+			else
+			if(token.children != null)
+			{
+				final MTToken[] children = token.children;
+				if(token.kind == MTKind.ALTERNATION)
+				{
+					boolean emptyMatch = false;
+					int altIndex = 0;
+					int rep = 0;
+					for(final MTToken alt : children)
+					{
+						final String repPath = path + ((rep > 0) ? "~" + rep : "");
+						final int thisAlt = altIndex++;
+						final int saveIndex = index;
+						final boolean saveQuoteMode = this.quoteMode[0];
+						if(this.match(alt, saveIndex, terminators, repPath + "_" + thisAlt, mine))
+						{
+							if(this.outIndex[0] > index)
+							{
+								if(mine != null)
+									mine.put(repPath, Integer.toString(thisAlt));
+								if(token.repeats)
+								{
+									while(true)
+									{
+										final int saveRepeatIndex = this.outIndex[0];
+										final boolean saveRepeatQuoteMode = this.quoteMode[0];
+										boolean matched = false;
+										int innerIndex = 0;
+										for(final MTToken alt2 : children)
+										{
+											final int thisAlt2 = innerIndex++;
+											if(this.match(alt2, saveRepeatIndex, terminators,
+													path + "~" + (rep + 1) + "_" + thisAlt2, mine))
+											{
+												if(this.outIndex[0] > saveRepeatIndex)
+												{
+													matched = true;
+													if(mine != null)
+														mine.put(path + "~" + (rep + 1), Integer.toString(thisAlt2));
+													break;
+												}
+											}
+											this.outIndex[0] = saveRepeatIndex;
+											this.quoteMode[0] = saveRepeatQuoteMode;
+										}
+										if(!matched)
+										{
+											this.quoteMode[0] = saveRepeatQuoteMode;
+											this.outIndex[0] = saveRepeatIndex;
+											break;
+										}
+										rep++;
+									}
+									if(mine != null)
+										mine.put(path + "~REPS", Integer.toString(rep + 1));
+								}
+								if((into != null)&&(mine != null))
+									into.putAll(mine);
+								return true;
+							}
+							if(!token.mustConsume)
+								emptyMatch = true;
+						}
+						this.quoteMode[0] = saveQuoteMode;
+						this.outIndex[0] = saveIndex;
+					}
+					return emptyMatch;
+				}
+				else
+				{
+					int currentIndex = index;
+					final boolean saveQuoteMode = this.quoteMode[0];
+					for(int c = 0; c < children.length; c++)
+					{
+						final MTToken child = children[c];
+						final Set<Character> childTerminators = terminatorsAfter(children, c, token.repeats, terminators);
+						if(!this.match(child, currentIndex, childTerminators, path + "_" + c, mine))
+						{
+							if(token.optional)
+							{
+								this.outIndex[0] = index;
+								this.quoteMode[0] = saveQuoteMode;
+								if((into != null)&&(mine != null))
+									into.putAll(mine);
+								return true;
+							}
+							if((into != null)&&(mine != null))
+								into.putAll(mine);
+							return false;
+						}
+						currentIndex = this.outIndex[0];
+					}
+
+					if(token.repeats)
+					{
+						int rep = 0;
+						while(true)
+						{
+							final int saveIndex = this.outIndex[0];
+							final boolean saveRepeatQuoteMode = this.quoteMode[0];
+							boolean matched = true;
+							int tempIndex = saveIndex;
+							for(int c = 0; c < children.length; c++)
+							{
+								final Set<Character> repTers = terminatorsAfter(children, c, token.repeats, terminators);
+								if(!this.match(children[c], tempIndex, repTers, path + "_" + c + "~" + (rep + 1), mine))
+								{
+									matched = false;
+									break;
+								}
+								tempIndex = this.outIndex[0];
+							}
+							if((!matched)||(this.outIndex[0] == saveIndex))
+							{
+								this.quoteMode[0] = saveRepeatQuoteMode;
+								this.outIndex[0] = saveIndex;
+								break;
+							}
+							rep++;
+						}
+						if((mine != null)&&(rep > 0))
+							mine.put(path + "~REPS", Integer.toString(rep + 1));
+					}
+					if((into != null)&&(mine != null))
+						into.putAll(mine);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Matches one literal, placeholder or quote marker at the given position.
+		 *
+		 * @param token the format token being matched
+		 * @param index where in the parms to start
+		 * @param terminators the characters that end a value here, or null for none
+		 * @return true if the token matched
+		 */
+		boolean matchLiteral(final MTToken token, int index, final Set<Character> terminators)
+		{
+			while(index < this.proposition.length() && Character.isWhitespace(this.proposition.charAt(index)))
+				index++;
+			if(index >= this.proposition.length())
+			{
+				this.outIndex[0] = index;
+				if(token.stop == MTStop.REST)
+					return true;
+				this.fail.record(index, token.describeExpectation());
+				return false;
+			}
+			final String literal = token.text();
+			final String lowerProposition = this.proposition.toLowerCase();
+			if(token.kind == MTKind.QUOTE_MARKER)
+			{
+				if(this.proposition.charAt(index) == '\"')
+				{
+					this.quoteMode[0] = !this.quoteMode[0];
+					this.outIndex[0] = index + 1;
+				}
+				return true;
+			}
+			else
+			if((token.stop == MTStop.QUOTE) && this.quoteMode[0])
+			{
+				final int end = this.proposition.length();
+				int i = index;
+				while(i < end)
+				{
+					final char c = this.proposition.charAt(i);
+					if(c == '\\')
+					{
+						if(i + 1 >= end)
+						{
+							this.fail.record(i, "'\"'");
+							return false;
+						}
+						i += 2;
+					}
+					else
+					if(c == '\"')
+						break;
+					else
+						i++;
+				}
+				if(i >= end)
+				{
+					this.fail.record(i, "'\"'");
+					return false;
+				}
+				if(!confirmParmValue(literal, CMStrings.deEscape(this.proposition.substring(index, i)), token.parameterArgs))
+				{
+					this.fail.record(index, token.describeRejected(CMStrings.deEscape(this.proposition.substring(index, i))));
+					return false;
+				}
+				this.quoteMode[0] = false;
+				this.outIndex[0] = i + 1;
+				return true;
+			}
+			if((token.stop == MTStop.CHAR) || ((token.stop == MTStop.QUOTE) && (token.stopAt != null)))
+			{
+				// Greedy up to the delimiter character, without consuming it.
+				final int end = this.proposition.length();
+				int i = index;
+				int depth = 0;
+				while(i < end)
+				{
+					final char c = this.proposition.charAt(i);
+					if((token.stopChar() == ')') && (c == '('))
+						depth++;
+					else
+					if((token.stopChar() == ')') && (c == ')') && (depth > 0))
+						depth--;
+					else
+					if(c == token.stopChar())
+						break;
+					i++;
+				}
+				if(!confirmParmValue(literal, this.proposition.substring(index, i).trim(), token.parameterArgs))
+				{
+					this.fail.record(index, token.describeRejected(this.proposition.substring(index, i)));
+					return false;
+				}
+				this.outIndex[0] = i;
+				return true;
+			}
+			if(token.stop == MTStop.TOKENS)
+			{
+				// Greedy up to any of the delimiter strings, without consuming them.
+				final int end = this.proposition.length();
+				int i = index;
+				while(i < end)
+				{
+					boolean delimiterFound = false;
+					for(final String delimiter : token.stopTokens())
+					{
+						if((delimiter.length() > 0)
+						&&(this.proposition.regionMatches(true, i, delimiter, 0, delimiter.length())))
+						{
+							delimiterFound = true;
+							break;
+						}
+					}
+					if(delimiterFound)
+						break;
+					i++;
+				}
+				if(!confirmParmValue(literal, this.proposition.substring(index, i).trim(), token.parameterArgs))
+				{
+					this.fail.record(index, token.describeRejected(this.proposition.substring(index, i)));
+					return false;
+				}
+				this.outIndex[0] = i;
+				return true;
+			}
+			if(token.stop == MTStop.LITERAL)
+			{
+				final int end = this.proposition.length();
+				int i = index + 1;
+				while(i < end)
+				{
+					if(lowerProposition.startsWith(token.stopLiteral().toLowerCase(), i))
+					{
+						if(!confirmParmValue(literal, this.proposition.substring(index, i).trim(), token.parameterArgs))
+						{
+							this.fail.record(index, token.describeRejected(this.proposition.substring(index, i)));
+							return false;
+						}
+						this.outIndex[0] = i;
+						return true;
+					}
+					i++;
+				}
+				this.fail.record(index, "'" + token.stopLiteral() + "'");
+				return false;
+			}
+			else
+			if(token.stop == MTStop.END) // greedy placeholder at end of format, matches to end
+			{
+				if(!confirmParmValue(literal, this.proposition.substring(index).trim(), token.parameterArgs))
+				{
+					this.fail.record(index, token.describeRejected(this.proposition.substring(index)));
+					return false;
+				}
+				this.outIndex[0] = this.proposition.length();
+				return true;
+			}
+			if(token.stop == MTStop.REST) // [X].. rest-or-empty placeholder
+			{
+				final String val = this.proposition.substring(index).trim();
+				if(val.length()==0)
+				{
+					this.outIndex[0] = index;
+					return true;
+				}
+				if(!confirmParmValue(literal, val, token.parameterArgs))
+				{
+					this.fail.record(index, token.describeRejected(val));
+					return false;
+				}
+				this.outIndex[0] = this.proposition.length();
+				return true;
+			}
+			if(token.parameterArgs != null) // is a placeholder
+			{
+				final int start = index;
+				if(this.proposition.charAt(index) == '\"')
+				{
+					// a quoted value counts as one value, the way CMParms.parse sees it
+					int i = index + 1;
+					while((i < this.proposition.length())
+					&&(this.proposition.charAt(i) != '\"')
+					&&(this.proposition.charAt(i) != '\\'))
+						i++;
+					if(i < this.proposition.length())
+						i++;
+					index = i;
+				}
+				else
+				{
+					while((index < this.proposition.length())
+					&&(!Character.isWhitespace(this.proposition.charAt(index)))
+					&&((terminators == null)
+						|| (!terminators.contains(Character.valueOf(Character.toLowerCase(this.proposition.charAt(index)))))))
+							index++;
+				}
+				if(index == start)
+				{
+					this.fail.record(index, token.describeExpectation());
+					return false; // a placeholder must capture at least one character
+				}
+				if(!confirmParmValue(literal, this.proposition.substring(start,index), token.parameterArgs))
+				{
+					this.fail.record(start, token.describeRejected(this.proposition.substring(start,index)));
+					return false;
+				}
+				this.outIndex[0] = index;
+				return true;
+			}
+			else
+			{
+				// Match literal string, ignoring case
+				if(lowerProposition.startsWith(literal.toLowerCase(), index))
+				{
+					this.outIndex[0] = index + literal.length();
+					return true;
+				}
+				this.fail.record(index, "'" + literal + "'");
+				return false;
+			}
+		}
+
+		/**
+		 * Records what a token consumed, including the whitespace around it, so the
+		 * value and its gaps can be put back exactly as they were.
+		 *
+		 * @param token the format token that was matched
+		 * @param into where the values are recorded
+		 * @param path the name of this token's fields in the sink
+		 * @param start where the token began in the parms
+		 * @param end where the token ended in the parms
+		 */
+		private void record(final MTToken token, final Map<String,String> into, final String path, final int start, final int end)
+		{
+			int rawEnd = end;
+			// a quote-terminated value has its closing quote counted as part of the token
+			if((token.stop == MTStop.QUOTE)
+			&&(rawEnd > start)
+			&&(this.proposition.charAt(rawEnd - 1) == '"'))
+				rawEnd--;
+			final String raw = this.proposition.substring(start, rawEnd);
+			final String held = raw.trim();
+			into.put(path, held);
+			final int lead = (held.length() == 0) ? 0 : raw.indexOf(held);
+			if(lead > 0)
+				into.put(path + "~GAP", raw.substring(0, lead));
+			if(held.length() > 0)
+			{
+				final String trail = raw.substring(lead + held.length());
+				if(trail.length() > 0)
+					into.put(path + "~WS", trail);
+			}
+		}
+	}
+	private boolean confirmParmValue(final String parmName, final String value, final Map<String,String> parameterArgs)
+	{
+		final String confirmVal;
+		if((value.length() > 1)
+		&& (value.charAt(0) == '"')
+		&& (value.charAt(value.length() - 1) == '"'))
+			confirmVal = value.substring(1, value.length() - 1);
+		else
+			confirmVal = value;
+		final String key = parmName.toUpperCase().trim();
+		final Map<String, AbilityParmEditor> editors = getEditors();
+		if(editors.containsKey(key))
+			return editors.get(key).confirmValue(confirmVal, parameterArgs);
+		else
+		{
+			final ParmType parmType = (ParmType)CMath.s_valueOf(ParmType.class,key);
+			if(parmType != null)
+			{
+				switch(parmType)
+				{
+				case STRINGORNULL:
+					return true;
+				case ONEWORD:
+					return (confirmVal.trim().length() > 0) && (confirmVal.indexOf(' ') < 0);
+				case STRING:
+					return confirmVal.trim().length() > 0;
+				case NUMBERORNULL:
+					if(confirmVal.length() == 0)
+						return true;
+					//$FALL-THROUGH$
+				case NUMBER:
+					return CMath.isInteger(confirmVal);
+				case DECIMAL:
+					return CMath.isInteger(confirmVal)||CMath.isDouble(confirmVal);
+				case NUMBER_PAIR:
+				{
+					final int x = confirmVal.indexOf(',');
+					return CMath.isInteger(confirmVal)
+						||((x > 0)
+							&&(CMath.isInteger(confirmVal.substring(0,x).trim()))
+							&&(CMath.isInteger(confirmVal.substring(x+1).trim())));
+				}
+				case CHOICES:
+				case MULTICHOICES:
+				{
+					if((parmType == ParmType.MULTICHOICES)&&(CMath.isInteger(confirmVal)))
+						return true;
+					final String choicesValue = (parameterArgs == null)?null:parameterArgs.get("CHOICES");
+					if(choicesValue == null)
+						return false;
+					for(final String choice : CMParms.parseCommas(choicesValue,true))
+					{
+						if(choice.equalsIgnoreCase(confirmVal.trim()))
+							return true;
+					}
+					return false;
+				}
+				case SPECIAL:
+					return false;
+				case CONFIRM:
+					return CMath.isBool(confirmVal);
+				case CHECK:
+				{
+					if(confirmVal.trim().length()==0)
+						return true;
+					final String checkName = (parameterArgs == null)?null:parameterArgs.get("NAME");
+					return (checkName != null) && checkName.equalsIgnoreCase(confirmVal.trim());
+				}
+				}
+			}
+			else
+			{
+				Log.debugOut("CMAbleParms", "Invalid/unknown miscText parm editor or type '"+parmName+"' for value '"+confirmVal+"'");
+			}
+		}
+		return true;
+	}
+
+	private static boolean isNullable(final MTToken token)
+	{
+		if(token == null)
+			return true;
+		if(token.children == null)
+		{
+			if(token.kind == MTKind.QUOTE_MARKER || token.optional)
+				return true; // (") matches empty with no quote; an optional literal may match empty
+			return false; // literals and placeholders otherwise require >=1 char
+		}
+		final MTToken[] children = token.children;
+		if(token.optional)
+			return true; // groups are optional
+		if(token.kind == MTKind.ALTERNATION)
+		{
+			if(token.mustConsume)
+				return false;
+			for(final MTToken child : children)
+			{
+				if(isNullable(child))
+					return true;
+			}
+			return false;
+		}
+		for(final MTToken child : children)
+			if(!isNullable(child))
+				return false;
+		return true;
+	}
+
+	private static void collectFirstChars(final MTToken token, final Set<Character> out)
+	{
+		if(token == null)
+			return;
+		if(token.children == null)
+		{
+			if(token.parameterArgs == null)
+			{
+				final String lit = token.text();
+				if((lit != null) && (lit.length() > 0))
+				{
+					final char ch = Character.toLowerCase(lit.charAt(0));
+					if(!Character.isLetterOrDigit(ch) && (ch != '_'))
+						out.add(Character.valueOf(ch));
+				}
+			}
+		}
+		else
+		if(token.children != null)
+		{
+			final MTToken[] children = token.children;
+			if(token.kind == MTKind.ALTERNATION)
+			{
+				for(final MTToken child : children)
+					collectFirstChars(child, out);
+			}
+			else
+			if(children.length > 0)
+				collectFirstChars(children[0], out);
+		}
+	}
+
+	private static Set<Character> terminatorsAfter(final MTToken[] children, final int c, final boolean repeats, final Set<Character> inherited)
+	{
+		final Set<Character> first = new HashSet<Character>();
+		for(int i = c + 1; i < children.length; i++)
+		{
+			collectFirstChars(children[i], first);
+			if(!isNullable(children[i]))
+				return first; // a required sibling is a hard stop
+		}
+		if(repeats)
+		{
+			for(int i = 0; i < children.length; i++)
+			{
+				collectFirstChars(children[i], first);
+				if(!isNullable(children[i]))
+				{
+					if(inherited != null)
+						first.addAll(inherited); // values inside a repeated group can also end at terminators in the enclosing context
+					return first;
+				}
+			}
+		}
+		if(inherited != null)
+			first.addAll(inherited); // every following sibling is nullable
+		return first;
+	}
+
+
+	private boolean endsWithOpenGreedy(final MTToken token)
+	{
+		if(token == null)
+			return false;
+		if(token.children == null)
+			return token.stop == MTStop.END;
+		if(token.children != null)
+		{
+			final MTToken[] children = token.children;
+			if(children.length == 0)
+				return false;
+			if(token.kind == MTKind.ALTERNATION)
+			{
+				for(final MTToken child : children)
+				{
+					if(endsWithOpenGreedy(child))
+						return true;
+				}
+				return false;
+			}
+			return endsWithOpenGreedy(children[children.length - 1]);
+		}
+		return false;
+	}
+
+	private boolean hasTopLevelSlash(final String s)
+	{
+		int depth = 0;
+		for(int i = 0; i < s.length(); i++)
+		{
+			final char c = s.charAt(i);
+			if(c == '\\')
+			{
+				i++;
+				continue;
+			}
+			if(c == '(')
+				depth++;
+			else
+			if(c == ')')
+				depth--;
+			else
+			if((c == '/') && (depth == 0))
+				return true;
+		}
+		return false;
+	}
+
+	private static final String ESCAPED_SLASH = "\\/";
+
+	enum MTKind
+	{
+		LITERAL,		// text the parms must contain
+		PLACEHOLDER,	// a declared parameter the parms must supply
+		QUOTE_MARKER,	// the optional ("), which surrounds a quoted value
+		SEQUENCE,		// children that must all appear, in order
+		ALTERNATION		// children of which one must appear
+	}
+
+	enum MTStop
+	{
+		NONE,			// not greedy: the value ends where its own type says
+		END,			// takes the rest of the parms
+		CHAR,			// up to a delimiter character, which it does not take
+		TOKENS,			// up to any of several delimiter strings, which it does not take
+		LITERAL,		// up to a following literal, which it does not take
+		QUOTE,			// up to the quote that ends the quoted value
+		REST			// an [X].. placeholder: what is left, or nothing
+	}
+
+	class MTToken
+	{
+		public MTKind				kind;
+		public String				literal			= null;		// LITERAL, PLACEHOLDER and QUOTE_MARKER text
+		public MTToken[]			children		= null;		// SEQUENCE and ALTERNATION contents
+		public boolean				optional		= false;
+		public boolean				repeats			= false;
+		public boolean				mustConsume		= false;	// ALTERNATION: some branch has to take at least one character
+		public MTStop				stop			= MTStop.NONE;
+		public Object				stopAt			= null;		// Character, List<String> or String, per stop
+		public Map<String, String>	parameterArgs	= null;		// declared prompt=/choices= arguments; null when this is not a placeholder
+
+		public MTToken(final String text, final boolean optional)
+		{
+			this.kind = MTKind.LITERAL;
+			this.literal = text;
+			this.optional = optional;
+		}
+
+		public MTToken(final MTKind kind, final String text, final boolean optional)
+		{
+			this.kind = kind;
+			this.literal = text;
+			this.optional = optional;
+		}
+
+		public MTToken(final MTToken[] children, final boolean optional)
+		{
+			this.kind = MTKind.SEQUENCE;
+			this.children = children;
+			this.optional = optional;
+		}
+
+		public MTToken(final MTToken other)
+		{
+			this.kind = other.kind;
+			this.literal = other.literal;
+			this.children = other.children;
+			this.optional = other.optional;
+			this.repeats = other.repeats;
+			this.mustConsume = other.mustConsume;
+			this.stop = other.stop;
+			this.stopAt = other.stopAt;
+			this.parameterArgs = other.parameterArgs;
+		}
+
+		public boolean isPlaceholder()
+		{
+			return this.kind == MTKind.PLACEHOLDER;
+		}
+
+		/**
+		 * The text of a literal, giving an escaped slash back as a slash.
+		 *
+		 * @return the text this token stands for
+		 */
+		public String text()
+		{
+			return ESCAPED_SLASH.equals(this.literal) ? "/" : this.literal;
+		}
+
+		public char stopChar()
+		{
+			if(this.stop == MTStop.QUOTE)
+				return '"';
+			return (this.stopAt instanceof Character) ? ((Character)this.stopAt).charValue() : '\0';
+		}
+
+		public String stopLiteral()
+		{
+			return (this.stopAt instanceof String) ? (String)this.stopAt : null;
+		}
+
+		@SuppressWarnings("unchecked")
+		public List<String> stopTokens()
+		{
+			return (this.stopAt instanceof List) ? (List<String>)this.stopAt : null;
+		}
+
+		public String describePlaceholder()
+		{
+			final String name = this.literal.toUpperCase(Locale.ROOT).trim();
+			final ParmType parmType = (ParmType)CMath.s_valueOf(ParmType.class, name);
+			if(parmType != null)
+			{
+				switch(parmType)
+				{
+				case NUMBER:
+				case DECIMAL:
+					return L("a number");
+				case NUMBER_PAIR:
+					return L("two comma-separated numbers");
+				case ONEWORD:
+					return L("a single word");
+				case CHOICES:
+					return L("a valid choice");
+				case MULTICHOICES:
+					return L("a choice or a count");
+				case CONFIRM:
+				case CHECK:
+					return L("a true/false value");
+				default:
+					return L("a value");
+				}
+			}
+			if(getEditors().containsKey(name))
+				return L("a valid @x1 value",name);
+			return L("a value for @x1",name);
+		}
+
+		public String describeExpectation()
+		{
+			if(this.kind == MTKind.PLACEHOLDER)
+				return this.describePlaceholder();
+			return L("'@x1'",this.text());
+		}
+
+		public String describeRejected(final String value)
+		{
+			final String noun = this.describePlaceholder();
+			final String snippet = snippetValue(value);
+			if(snippet.length() == 0)
+				return noun;
+			return L("@x1, got '@x2'",noun,snippet);
+		}
+	}
+
+	private MTToken parseMTAlternationBlock(final String format, final int start, final int end) throws CMException
+	{
+		final List<MTToken> alternatives = new ArrayList<MTToken>();
+		int depth = 0;
+		int branchStart = start;
+		for(int i = start; i < end; i++)
+		{
+			final char c = format.charAt(i);
+			if(c == '\\')
+			{
+				i++;
+				continue;
+			}
+			if(c == '(')
+				depth++;
+			else
+			if(c == ')')
+				depth--;
+			else
+			if((c == '/') && (depth == 0))
+			{
+				if(i == branchStart)
+					throw new CMException(L("Empty alternative in [...] at @x1",""+i));
+				alternatives.add(parseMTSequence(format, branchStart, i));
+				branchStart = i + 1;
+			}
+		}
+		if(branchStart >= end)
+			throw new CMException(L("Empty alternative in [...] at @x1",""+end));
+		alternatives.add(parseMTSequence(format, branchStart, end));
+		final MTToken altToken = new MTToken(alternatives.toArray(new MTToken[0]), false);
+		altToken.kind = MTKind.ALTERNATION;
+		altToken.mustConsume = true;
+		return altToken;
+	}
+
+	private static boolean isDelimiterChar(final char c)
+	{
+		switch(c)
+		{
+		case '/':
+		case '(':
+		case '[':
+		case ')':
+		case '\\':
+		case '.':
+			return false;
+		default:
+			return !Character.isWhitespace(c);
+		}
+	}
+
+	/**
+	 * Parses a misc text format.  The format supports literals, [PLACEHOLDER]
+	 * (optionally with (args)), (optional) groups, '/' alternatives, '...'
+	 * repetition, and '\' escapes.  An escaped syntax character never acts as
+	 * syntax, even when it forms a token alone: a \/ between placeholders is
+	 * a literal slash, not an alternative separator.  A placeholder whose name ends with "..."
+	 * (for example [NAME...]) is greedy.  A placeholder whose name ends with
+	 * '..' plus a delimiter character (for example [NAME..;]), or '..' plus an
+	 * escaped character (for example [NAME..\/]), is greedy up to
+	 * that delimiter without consuming it.  A placeholder whose name ends with
+	 * '..' plus a parenthesized, '/'-separated set of delimiters (for example
+	 * [NAME..(</=/>/!)], or [NAME..(;|MASK=)] for multi-character delimiters)
+	 * is greedy up to any of those delimiters, without consuming them.  A placeholder followed by '.. '
+	 * (dot-dot-space, for example ([NAME].. )) is greedy to end-of-string,
+	 * or empty when nothing remains, and may appear inside groups.  The special (") marker denotes an
+	 * optional quotation mark.  (")[NAME...](") accepts a quoted-or-bare
+	 * value.  A '..' followed by a single delimiter character
+	 * (for example '..,' or '..;') repeats the preceding token with that literal
+	 * delimiter between repetitions, equivalent to writing [X](,[X])... by hand.
+	 * A bracketed block containing an unescaped '/' outside of any
+	 * parentheses, for example [A/B] or [mana+10/hits+10], is a required
+	 * alternation: exactly one of its '/'-separated branches must match, and
+	 * the block may not match empty.
+	 *
+	 * A bracketed block that names neither a registered placeholder nor a
+	 * ParmType (for example [;] or [;/-]) is a literal: [;] matches a
+	 * semicolon and nothing else, and [;/-] matches a semicolon or a dash.
+	 * Such a block may not carry arguments or a greedy marker, and an
+	 * unknown placeholder name with arguments is an error, not a catch-all.
+	 */
+	private MTToken parseMTSequence(final String format, final int start, final int end) throws CMException
+	{
+		final List<MTToken> tokens = new ArrayList<>();
+		int index = start;
+
+		while(index < end)
+		{
+			while((index < end)
+			&& Character.isWhitespace(format.charAt(index)))
+				index++;
+			if(index >= end)
+				break;
+
+			char c = format.charAt(index);
+			if(c == ')')
+				break;
+			if(c == '/')
+			{
+				tokens.add(new MTToken("/", false));
+				index++;
+			}
+			else
+			if(c == '(')
+			{
+				if((index + 2 < end)
+				&&(format.charAt(index + 1) == '\"')
+				&&(format.charAt(index + 2) == ')'))
+				{
+					final MTToken quoteToken = new MTToken("\"", false);
+					quoteToken.kind = MTKind.QUOTE_MARKER;
+					quoteToken.optional = true;
+					tokens.add(quoteToken);
+					index += 3;
+					continue;
+				}
+				int depth = 1;
+				int closeIndex = index + 1;
+				while(closeIndex < end && depth > 0)
+				{
+					if(format.charAt(closeIndex) == '\\')
+					{
+						closeIndex += 2;
+						continue;
+					}
+					if(format.charAt(closeIndex) == '(')
+						depth++;
+					else
+					if(format.charAt(closeIndex) == ')')
+						depth--;
+					closeIndex++;
+				}
+				if(depth != 0)
+					throw new CMException(L("Unclosed ( at @x1",""+index));
+
+				final MTToken inner = parseMTSequence(format, index + 1, closeIndex - 1);
+				inner.optional = true;
+				tokens.add(inner);
+				index = closeIndex;
+				if(endsWithOpenGreedy(inner))
+				{
+					int la = closeIndex;
+					while((la < end) && Character.isWhitespace(format.charAt(la)))
+						la++;
+					if(la < end)
+						throw new CMException(L("Greedy placeholder at end of group requires end-of-string at @x1",""+index));
+				}
+			}
+			else
+			if(c == '[')
+			{
+				int closeIndex = index + 1;
+				int bracketDepth = 0;
+				while(closeIndex < end)
+				{
+					final char bc = format.charAt(closeIndex);
+					if(bc == '\\')
+					{
+						closeIndex += 2;
+						continue;
+					}
+					if(bc == '[')
+						bracketDepth++;
+					else
+					if(bc == ']')
+					{
+						if(bracketDepth == 0)
+							break;
+						bracketDepth--;
+					}
+					closeIndex++;
+				}
+				if(closeIndex >= end)
+					throw new CMException(L("Unclosed [ at @x1",""+index));
+				String placeholder = format.substring(index + 1, closeIndex);
+				if(hasTopLevelSlash(placeholder))
+				{
+					tokens.add(parseMTAlternationBlock(format, index + 1, closeIndex));
+					index = closeIndex + 1;
+					continue;
+				}
+				List<String> greedyToTokens = null;
+				final int setSuffix = placeholder.lastIndexOf("..(");
+				if((setSuffix >= 0) && placeholder.endsWith(")"))
+				{
+					final String setStr = placeholder.substring(setSuffix + 3, placeholder.length() - 1);
+					placeholder = placeholder.substring(0, setSuffix).trim();
+					greedyToTokens = new ArrayList<String>();
+					for(final String setTok : CMParms.parseAny(setStr, '/', false, false))
+					{
+						if(setTok.length() > 0)
+							greedyToTokens.add(setTok);
+					}
+				}
+				final boolean greedy = (greedyToTokens == null) && placeholder.endsWith("...");
+				char greedyTo = '\0';
+				boolean greedyRest = false;
+				boolean greedyQuote = false;
+				String placeholderToken = placeholder;
+				if(greedy)
+					placeholderToken = placeholderToken.substring(0, placeholderToken.length() - 3).trim();
+				else
+				if((placeholder.length() > 3)
+				&&(placeholder.charAt(placeholder.length() - 2) == '\\')
+				&&(placeholder.charAt(placeholder.length() - 3) == '.')
+				&&(placeholder.charAt(placeholder.length() - 4) == '.'))
+				{
+					// an escaped character is always a valid greedy-to delimiter
+					greedyTo = placeholder.charAt(placeholder.length() - 1);
+					placeholderToken = placeholder.substring(0, placeholder.length() - 4).trim();
+				}
+				else
+				if((placeholder.length() > 2)
+				&&(placeholder.charAt(placeholder.length() - 2) == '.')
+				&&(placeholder.charAt(placeholder.length() - 3) == '.'))
+				{
+					if(isDelimiterChar(placeholder.charAt(placeholder.length() - 1)))
+					{
+						greedyTo = placeholder.charAt(placeholder.length() - 1);
+						placeholderToken = placeholder.substring(0, placeholder.length() - 3).trim();
+					}
+					else
+					if(placeholder.charAt(placeholder.length() - 1)==' ')
+					{
+						if((tokens.size()>0) 
+						&&"\"".equals(tokens.get(tokens.size()-1).literal)
+						&&tokens.get(tokens.size()-1).optional)
+						{
+							greedyQuote = true;
+							greedyTo='\"';
+						}
+						else
+							greedyRest = true;
+						placeholderToken = placeholder.substring(0, placeholder.length() - 3).trim();
+					}
+				}
+				if(placeholderToken.length() == 0)
+					throw new CMException(L("Empty placeholder name at @x1",""+index));
+				String[] placeholderArgs = new String[0];
+				final Map<String,String> parameterArgs = new HashMap<String,String>();
+				final int x = placeholderToken.indexOf('(');
+				final int firstCloseParen = placeholderToken.indexOf(')');
+				if((x >= 0)||(firstCloseParen >= 0))
+				{
+					if((x <= 0)||(firstCloseParen >= 0 && firstCloseParen < x))
+						throw new CMException(L("Malformed placeholder arguments at @x1",""+index));
+					int depth = 0;
+					int closeParen = -1;
+					for(int i=x;i<placeholderToken.length();i++)
+					{
+						if(placeholderToken.charAt(i) == '\\')
+						{
+							i++;
+							continue;
+						}
+						if(placeholderToken.charAt(i) == '(')
+							depth++;
+						else
+						if(placeholderToken.charAt(i) == ')')
+						{
+							depth--;
+							if(depth == 0)
+							{
+								closeParen = i;
+								break;
+							}
+						}
+					}
+					if((depth != 0)||(closeParen != placeholderToken.length()-1))
+						throw new CMException(L("Malformed placeholder arguments at @x1",""+index));
+					final String argGroup = placeholderToken.substring(x+1,closeParen);
+					placeholderArgs = CMParms.parseAny(argGroup, '/', false, true).toArray(new String[0]);
+					for(final String arg : placeholderArgs)
+					{
+						final int equals = arg.indexOf('=');
+						if(equals <= 0)
+							throw new CMException(L("Malformed placeholder argument at @x1",""+index));
+						final String argName = arg.substring(0,equals).trim();
+						final String argValue = arg.substring(equals+1).trim();
+						if((argName.length() == 0)||(argValue.length() == 0))
+							throw new CMException(L("Malformed placeholder argument at @x1",""+index));
+						final String argKey = argName.toUpperCase(Locale.ROOT);
+						if(parameterArgs.containsKey(argKey))
+							throw new CMException(L("Duplicate placeholder argument @x1 at @x2",argName,""+index));
+						parameterArgs.put(argKey,argValue);
+					}
+					placeholderToken = placeholderToken.substring(0,x).trim();
+				}
+				final String bareName = placeholderToken.toUpperCase(Locale.ROOT).trim();
+				if((!getEditors().containsKey(bareName))
+				&&(CMath.s_valueOf(ParmType.class,bareName)==null))
+				{
+					if((placeholderArgs.length > 0)
+					||greedy
+					||(greedyTo != '\0')
+					||greedyRest
+					||(greedyToTokens != null))
+						throw new CMException(L("Unknown placeholder '@x1' at @x2",placeholderToken,""+index));
+					tokens.add(parseMTAlternationBlock(format, index + 1, closeIndex));
+					index = closeIndex + 1;
+					continue;
+				}
+				final MTToken token = new MTToken(placeholderToken, false);
+				tokens.add(token);
+				token.kind = MTKind.PLACEHOLDER;
+				token.parameterArgs=parameterArgs;
+				if(greedyTo != '\0')
+				{
+					token.stop = MTStop.CHAR;
+					token.stopAt = Character.valueOf(greedyTo);
+				}
+				else
+				if(greedyToTokens != null)
+				{
+					token.stop = MTStop.TOKENS;
+					token.stopAt = greedyToTokens;
+				}
+				if(greedyRest)
+					token.stop = MTStop.REST;
+				if(greedyQuote)
+				{
+					token.stop = MTStop.QUOTE;
+					token.stopAt = Character.valueOf('"');
+				}
+				index = closeIndex + 1;
+				if(greedy)
+				{
+					if(index >= end)
+						token.stop = MTStop.END;
+					else
+					if(Character.isWhitespace(format.charAt(index)))
+					{}
+					else
+					if((index + 2 < end)
+					&&(format.charAt(index) == '(')
+					&&(format.charAt(index + 1) == '\"')
+					&&(format.charAt(index + 2) == ')'))
+					{
+						token.stop = MTStop.QUOTE;
+						index += 3;
+					}
+					else
+					{
+						final char nc = format.charAt(index);
+						if((nc == '[') 
+						|| (nc == '(') 
+						|| (nc == '/') 
+						|| (nc == ']') 
+						|| (nc == '.'))
+							throw new CMException(L("Greedy placeholder requires an immediately following literal or end-of-string at @x1",""+index));
+						final StringBuilder lb = new StringBuilder();
+						int la = index;
+						while(la < end)
+						{
+							final char lc = format.charAt(la);
+							if(Character.isWhitespace(lc)
+							|| (lc == '/') 
+							|| (lc == '(') 
+							|| (lc == '[') 
+							|| (lc == '.') 
+							|| (lc == ')'))
+								break;
+							if(lc == '\\')
+							{
+								if(la + 1 >= end)
+									throw new CMException(L("Trailing backslash at @x1",""+la));
+								lb.append(format.charAt(la + 1));
+								la += 2;
+							}
+							else
+							{
+								lb.append(lc);
+								la++;
+							}
+						}
+						if(lb.length() == 0)
+							throw new CMException(L("Greedy placeholder requires an immediately following literal or end-of-string at @x1",""+index));
+						token.stop = MTStop.END;
+						token.stop = MTStop.LITERAL;
+						token.stopAt = lb.toString();
+					}
+				}
+			}
+			else
+			if(c == '.')
+			{
+				if((index + 2 < end) && (format.charAt(index + 1) == '.'))
+				{
+					if(tokens.isEmpty() || "/".equals(tokens.get(tokens.size() - 1).literal))
+						throw new CMException(L("Nothing to repeat at @x1",""+index));
+					final char d = format.charAt(index + 2);
+					if(d == '.')
+					{
+						tokens.get(tokens.size() - 1).repeats = true;
+						index += 3;
+					}
+					else
+					if(d == ' ')
+					{
+						final MTToken x = tokens.get(tokens.size() - 1);
+						if(x.parameterArgs == null)
+							throw new CMException(L("'.. ' requires a preceding placeholder at @x1",""+index));
+						if(x.stop == MTStop.QUOTE)
+						{
+							x.stop = MTStop.CHAR;
+							x.stopAt = Character.valueOf('\"');
+						}
+						else
+							x.stop = MTStop.REST;
+						index += 3;
+					}
+					else
+					if(isDelimiterChar(d))
+					{
+						final MTToken x = tokens.get(tokens.size() - 1);
+						final MTToken xReq = new MTToken(x);
+						xReq.optional = false;
+						xReq.repeats = false;
+						final MTToken delim = new MTToken(String.valueOf(d), false);
+						final MTToken group = new MTToken(new MTToken[]{delim, xReq}, false);
+						group.optional = true;
+						group.repeats = true;
+						tokens.add(group);
+						index += 3;
+					}
+					else
+						throw new CMException(L("Invalid delimiter after '..' at @x1",""+index));
+				}
+				else
+				{
+					tokens.add(new MTToken(".", false));
+					index++;
+				}
+			}
+			else
+			{
+				// Collect consecutive literal characters
+				final StringBuilder literal = new StringBuilder();
+				boolean hadEscape = false;
+				while(index < end)
+				{
+					c = format.charAt(index);
+					if(c == '\\')
+					{
+						if(index + 1 >= end)
+							throw new CMException(L("Trailing backslash at @x1",""+index));
+						literal.append(format.charAt(index + 1));
+						hadEscape = true;
+						index += 2;
+					}
+					else
+					if(Character.isWhitespace(c) 
+					|| c == '/' 
+					|| c == '(' 
+					|| c == '[' 
+					|| c == '.' 
+					|| c == ')')
+						break;
+					else
+					{
+						literal.append(c);
+						index++;
+					}
+				}
+				if(literal.length() > 0)
+				{
+					final MTToken litToken = new MTToken(literal.toString(), false);
+					if(hadEscape && "/".equals(literal.toString()))
+						litToken.literal = ESCAPED_SLASH;
+					tokens.add(litToken);
+				}
+			}
+		}
+		return collapseMTAlternatives(tokens);
+	}
+
+	private MTToken collapseMTAlternatives(final List<MTToken> tokens) throws CMException
+	{
+		if(tokens.isEmpty())
+			throw new CMException(L("Empty sequence"));
+
+		if((tokens.size() > 1) 
+		&&("/".equals(tokens.get(1).literal)))
+			return collapseFullAlternation(tokens);
+
+		final List<MTToken> result = new ArrayList<>();
+		int i = 0;
+
+		while(i < tokens.size())
+		{
+			if((i+2<tokens.size())
+			&&("/".equals(tokens.get(i+1).literal)))
+			{
+				// Found a slash - collect all alternatives
+				final List<MTToken> alternatives = new ArrayList<>();
+				alternatives.add(tokens.get(i));
+				i += 2; // skip the slash
+				alternatives.add(tokens.get(i));
+				while((i + 2 < tokens.size())
+				&&("/".equals(tokens.get(i+1).literal)))
+				{
+					i += 2;
+					alternatives.add(tokens.get(i));
+				}
+
+				final MTToken altToken = new MTToken(alternatives.toArray(new MTToken[0]), false);
+				altToken.kind = MTKind.ALTERNATION;
+				result.add(altToken);
+			}
+			else
+				result.add(tokens.get(i));
+			i++;
+		}
+
+		if (result.size() == 1)
+			return result.get(0);
+
+		final MTToken seq = new MTToken(result.toArray(new MTToken[0]), false);
+		seq.kind = MTKind.SEQUENCE;
+		return seq;
+	}
+
+	private MTToken collapseFullAlternation(final List<MTToken> tokens) throws CMException
+	{
+		final List<MTToken> alternatives = new ArrayList<>();
+		final List<MTToken> current = new ArrayList<>();
+		for(final MTToken t : tokens)
+		{
+			if("/".equals(t.literal))
+			{
+				if(current.isEmpty())
+					throw new CMException(L("Empty alternative in alternation"));
+				alternatives.add(asSequence(current));
+				current.clear();
+			}
+			else
+				current.add(t);
+		}
+		if(current.isEmpty())
+			throw new CMException(L("Empty alternative in alternation"));
+		alternatives.add(asSequence(current));
+
+		final MTToken altToken = new MTToken(alternatives.toArray(new MTToken[0]), false);
+		altToken.kind = MTKind.ALTERNATION;
+		return altToken;
+	}
+
+	private MTToken asSequence(final List<MTToken> tokens)
+	{
+		if(tokens.size() == 1)
+			return tokens.get(0);
+		final MTToken seq = new MTToken(tokens.toArray(new MTToken[0]), false);
+		seq.kind = MTKind.SEQUENCE;
+		return seq;
 	}
 }

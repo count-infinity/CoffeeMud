@@ -25,7 +25,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,7 +50,7 @@ public class JournalFunction extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final java.util.Map<String,String> parms=parseParms(parm);
@@ -60,7 +60,7 @@ public class JournalFunction extends StdWebMacro
 
 		final Clan setClan=CMLib.clans().getClan(httpReq.getUrlParameter("CLAN"));
 		final JournalsLibrary.ForumJournal forum=CMLib.journals().getForumJournal(journalName,setClan);
-		final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		if(CMLib.journals().isArchonJournalName(journalName))
 		{
 			if((M==null)||(!CMSecurity.isASysOp(M)))
@@ -295,6 +295,7 @@ public class JournalFunction extends StdWebMacro
 					parms.put(replyemail,replyemail);
 				if(parms.size()==1)
 				{
+					// means there was no action found
 					JournalEntry entry = JournalInfo.getNextEntry(msgs, msgKey);
 					while((entry!=null) && (!CMLib.journals().canReadMessage(entry,srch,M,parms.containsKey("NOPRIV"))))
 						entry = JournalInfo.getNextEntry(msgs, entry.key());
@@ -310,8 +311,7 @@ public class JournalFunction extends StdWebMacro
 			else
 				keepProcessing=false;
 			JournalEntry entry = JournalInfo.getEntry(msgs, msgKey);
-			if((entry==null)
-			&&(parms.containsKey("DELETEREPLY")||parms.containsKey("DELETE")))
+			if(entry==null)
 				entry=CMLib.database().DBReadJournalEntry(journalName, msgKey);
 			if(entry == null)
 				return "Function not performed -- illegal journal message specified.<BR>";

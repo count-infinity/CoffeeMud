@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -126,7 +126,7 @@ public class Prayer_ProtectedMount extends Prayer
 		if((target instanceof Rideable)
 		&&(((Rideable)target).riderCapacity()>0)
 		&&(target.isMonster())
-		&&(CMLib.flags().isAnimalIntelligence(target)))
+		&&(CMLib.flags().isAnAnimal(target)))
 		{
 			final PairList<String, Race> choices = CMLib.utensils().getFavoredMounts(mob);
 			if((choices.containsSecond(target.baseCharStats().getMyRace()))

@@ -11,6 +11,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -18,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,7 +40,6 @@ public class Say extends StdCommand
 	}
 
 	private final String[] access=I(new String[]{"SAY",
-												 "ASK",
 												 "`",
 												 "SA",
 												 "SAYTO"});
@@ -73,9 +73,10 @@ public class Say extends StdCommand
 		if((mob.session()!=null)
 		&&(mob.session().getClientTelnetMode(Session.TELNET_GMCP)))
 		{
-			mob.session().sendGMCPEvent("comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
-					MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
-							CMStrings.removeColors(msg.sourceMessage()), false)).trim()
+			mob.session().sendInlineCommand(InProto.GMCP,
+					"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+					MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, mob, mob, target, null,
+							CMStrings.removeColors(msg.sourceMessage()), false)).trim())
 					+"\",\"player\":\""+player+"\"}");
 		}
 		final Room R=mob.location();
@@ -93,54 +94,40 @@ public class Say extends StdCommand
 					if((M == target)
 					&&(msg.targetMessage()!=null))
 					{
-						M.session().sendGMCPEvent("comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
-								MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
-										CMStrings.removeColors(msg.targetMessage()), false)).trim()
+						M.session().sendInlineCommand(InProto.GMCP,
+								"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+								MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
+										CMStrings.removeColors(msg.targetMessage()), false)).trim())
 								+"\",\"player\":\""+player+"\"}");
 					}
 					else
 					if(msg.othersMessage()!=null)
 					{
-						M.session().sendGMCPEvent("comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
-								MiniJSON.toJSONString(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
-										CMStrings.removeColors(msg.othersMessage()), false)).trim()
+						M.session().sendInlineCommand(InProto.GMCP,
+								"comm.channel", "{\"chan\":\""+sayName+"\",\"msg\":\""+
+								MiniJSON.toJSONString(CMStrings.unWWrap(CMLib.coffeeFilter().fullOutFilter(null, M, mob, target, null,
+										CMStrings.removeColors(msg.othersMessage()), false)).trim())
 								+"\",\"player\":\""+player+"\"}");
 					}
 				}
 			}
 		}
 	}
-
-	@Override
-	public boolean execute(final MOB mob, final List<String> commands, final int metaFlags)
-		throws java.io.IOException
+	
+	public boolean exec(final MOB mob, final boolean toFlag, final boolean multiRoom, final List<String> commands,
+						final String verb, final String averb, final String tverb, final int metaFlags)
 	{
 		final Vector<String> origCmds=new XVector<String>(commands);
-		String theWord="Say";
-		boolean toFlag=false;
-		final String theCommand=commands.get(0).toUpperCase();
-		if(theCommand.equals("ASK"))
-			theWord="Ask";
-		else
-		if(theCommand.equals("YELL"))
-			theWord="Yell";
-		else
-		if(theCommand.equals("SAYTO")
-		||theCommand.equals("SAYT"))
-		{
-			theWord="Say";
-			toFlag=true;
-		}
 
 		final Room R=mob.location();
 		if((commands.size()==1)||(R==null))
 		{
-			CMLib.commands().postCommandFail(mob,origCmds,L("@x1 what?",theWord));
+			CMLib.commands().postCommandFail(mob,origCmds,L("@x1 what?",verb));
 			return false;
 		}
 
 		List<Room> yellRooms=new ArrayList<Room>();
-		if(theCommand.equals("YELL"))
+		if(multiRoom)
 		{
 			for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
 			{
@@ -152,7 +139,7 @@ public class Say extends StdCommand
 		}
 
 		String whom="";
-		String theWordSuffix="";
+		String dirSuffix="";
 		Environmental target=null;
 		Physical langTarget=null;
 		if(commands.size()>2)
@@ -238,40 +225,36 @@ public class Say extends StdCommand
 						langTarget=(Physical)target;
 				}
 				else
+				if(multiRoom)
 				{
-					if(theCommand.equals("YELL"))
+					final int dir=CMLib.directions().getGoodCompassDirectionCode(whom);
+					if(dir >=0)
 					{
-						final int dir=CMLib.directions().getGoodCompassDirectionCode(whom);
-						if(dir >=0)
+						commands.remove(1);
+						yellRooms=new ArrayList<Room>();
+						final Room R2=R.getRoomInDir(dir);
+						final Exit E2=R.getExitInDir(dir);
+						if(R2!=null)
 						{
-							commands.remove(1);
-							yellRooms=new ArrayList<Room>();
-							if(theCommand.equals("YELL"))
+							dirSuffix=" "+CMLib.directions().getDirectionName(dir);
+							yellRooms.add(R2);
+							if((E2!=null)
+							&&(E2.isOpen()))
 							{
-								final Room R2=R.getRoomInDir(dir);
-								final Exit E2=R.getExitInDir(dir);
-								if(R2!=null)
+								for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
 								{
-									theWordSuffix=" "+CMLib.directions().getDirectionName(dir);
-									yellRooms.add(R2);
-									if((E2!=null)
-									&&(E2.isOpen()))
-									{
-										for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
-										{
-											final Room R3=R2.getRoomInDir(d);
-											final Exit E3=R2.getExitInDir(d);
-											if((R3!=null)
-											&&(E3!=null)
-											&&(E3.isOpen()))
-												yellRooms.add(R3);
-										}
-									}
+									final Room R3=R2.getRoomInDir(d);
+									final Exit E3=R2.getExitInDir(d);
+									if((R3!=null)
+									&&(E3!=null)
+									&&(E3.isOpen()))
+										yellRooms.add(R3);
 								}
 							}
 						}
 					}
 				}
+
 				if(toFlag
 				&&((target==null)||(!CMLib.flags().canBeSeenBy(target,mob))))
 				{
@@ -339,7 +322,7 @@ public class Say extends StdCommand
 			combinedCommands=CMParms.combineQuoted(commands,1);
 		if(combinedCommands.equals(""))
 		{
-			CMLib.commands().postCommandFail(mob,origCmds,L("@x1  what?",theWord));
+			CMLib.commands().postCommandFail(mob,origCmds,L("@x1  what?",verb));
 			return false;
 		}
 		combinedCommands=CMProps.applyINIFilter(combinedCommands,CMProps.Str.SAYFILTER);
@@ -348,16 +331,13 @@ public class Say extends StdCommand
 		|| CMath.bset(metaFlags, MUDCmdProcessor.METAFLAG_ORDER))
 			combinedCommands=CMLib.coffeeFilter().secondaryUserInputFilter(combinedCommands);
 		CMMsg msg=null;
-		if((!theCommand.equals("ASK"))&&(target!=null))
-			theWord=L(theWord+"(s) to");
-		else
-			theWord=L(theWord+"(s)");
+		final String finalVerb = (target!=null)?tverb:averb;
 		if(target==null)
-			msg=CMClass.getMsg(mob,null,null,CMMsg.MSG_SPEAK,"^T^<SAY \""+CMStrings.removeColors(mob.name())+"\"^><S-NAME> "+theWord.toLowerCase()+theWordSuffix+" '"+combinedCommands+"'^</SAY^>^?");
+			msg=CMClass.getMsg(mob,null,null,CMMsg.MSG_SPEAK,"^T^<SAY \""+CMStrings.removeColors(mob.name())+"\"^><S-NAME> "+finalVerb+dirSuffix+" '"+combinedCommands+"'^</SAY^>^?");
 		else
 		{
-			final String fromSelf="^T^<SAY \""+CMStrings.removeColors(target.name())+"\"^><S-NAME> "+theWord.toLowerCase()+theWordSuffix+" <T-NAMESELF> '"+combinedCommands+"'^</SAY^>^?";
-			final String toTarget="^T^<SAY \""+CMStrings.removeColors(mob.name())+"\"^><S-NAME> "+theWord.toLowerCase()+theWordSuffix+" <T-NAMESELF> '"+combinedCommands+"'^</SAY^>^?";
+			final String fromSelf="^T^<SAY \""+CMStrings.removeColors(target.name())+"\"^><S-NAME> "+finalVerb+dirSuffix+" <T-NAMESELF> '"+combinedCommands+"'^</SAY^>^?";
+			final String toTarget="^T^<SAY \""+CMStrings.removeColors(mob.name())+"\"^><S-NAME> "+finalVerb+dirSuffix+" <T-NAMESELF> '"+combinedCommands+"'^</SAY^>^?";
 			msg=CMClass.getMsg(mob,target,null,CMMsg.MSG_SPEAK,fromSelf,toTarget,fromSelf);
 		}
 
@@ -374,7 +354,7 @@ public class Say extends StdCommand
 		if(R.okMessage(mob,msg))
 		{
 			R.send(mob,msg);
-			if(theCommand.equals("YELL"))
+			if(multiRoom)
 			{
 				int dirCode=-1;
 				Room R3=R;
@@ -396,7 +376,7 @@ public class Say extends StdCommand
 							opDirCode=Directions.getOpDirectionCode(dirCode);
 					}
 					final String inDirName=(dirCode<0)?"":(CMLib.directions().getInDirectionName(opDirCode, dirType));
-					msg=CMClass.getMsg(mob,null,null,CMMsg.MSG_SPEAK,L("^TYou hear someone yell ")+"'"+combinedCommands+"' "+inDirName+"^?");
+					msg=CMClass.getMsg(mob,null,null,CMMsg.MSG_SPEAK,L("^TYou hear someone @x1 ",verb.toLowerCase())+"'"+combinedCommands+"' "+inDirName+".^?");
 					if((R2.okMessage(mob,msg))
 					&&((tool==null)||(tool.okMessage(mob,msg))))
 					{
@@ -415,6 +395,22 @@ public class Say extends StdCommand
 				langSwap[1].setBeingSpoken(langSwap[1].ID(), true);
 		}
 		return false;
+
+	}
+
+	@Override
+	public boolean execute(final MOB mob, final List<String> commands, final int metaFlags)
+		throws java.io.IOException
+	{
+		String verb=L("Say");
+		String averb=L("say(s)");
+		String tverb=L("say(s) to");
+		boolean toFlag=false;
+		final String theCommand=commands.get(0).toUpperCase();
+		if(theCommand.equals("SAYTO")
+		||theCommand.equals("SAYT"))
+			toFlag=true;
+		return this.exec(mob, toFlag, false, commands, verb, averb, tverb, metaFlags);
 	}
 
 	@Override

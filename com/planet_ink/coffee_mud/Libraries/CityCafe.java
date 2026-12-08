@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -45,6 +45,7 @@ public class CityCafe extends StdLibrary implements CityMap
 
 	protected List<PostOffice>			postOfficeList			= new SVector<PostOffice>();
 	protected List<Auctioneer>			auctionHouseList		= new SVector<Auctioneer>();
+	protected List<CraftBroker>			craftBrokerList			= new SVector<CraftBroker>();
 	protected List<Banker>				bankList				= new SVector<Banker>();
 	protected List<Librarian>			libraryList				= new SVector<Librarian>();
 	protected Map<String, Set<Places>>	holyPlaces				= new SHashtable<String, Set<Places>>();
@@ -140,6 +141,56 @@ public class CityCafe extends StdLibrary implements CityMap
 		for (final Auctioneer C : auctionHouseList)
 		{
 			if((C.auctionHouse().equalsIgnoreCase(chain))
+			&&(CMLib.map().getStartArea(C)==A))
+				return C;
+		}
+
+		return null;
+	}
+
+	@Override
+	public Enumeration<CraftBroker> craftBrokers()
+	{
+		return new IteratorEnumeration<CraftBroker>(craftBrokerList.iterator());
+	}
+
+	public int numCraftBrokers()
+	{
+		return craftBrokerList.size();
+	}
+
+	@Override
+	public void addCraftBroker(final CraftBroker newOne)
+	{
+		if (!craftBrokerList.contains(newOne))
+		{
+			craftBrokerList.add(newOne);
+		}
+	}
+
+	@Override
+	public void delCraftBroker(final CraftBroker oneToDel)
+	{
+		craftBrokerList.remove(oneToDel);
+	}
+
+	@Override
+	public CraftBroker getCraftBroker(final String chain, final String areaNameOrBranch)
+	{
+		for (final CraftBroker C : craftBrokerList)
+		{
+			if((C.brokerChain().equalsIgnoreCase(chain))
+			&&(C.brokerChain().equalsIgnoreCase(areaNameOrBranch)))
+				return C;
+		}
+
+		final Area A=CMLib.map().findArea(areaNameOrBranch);
+		if(A==null)
+			return null;
+
+		for (final CraftBroker C : craftBrokerList)
+		{
+			if((C.brokerChain().equalsIgnoreCase(chain))
 			&&(CMLib.map().getStartArea(C)==A))
 				return C;
 		}

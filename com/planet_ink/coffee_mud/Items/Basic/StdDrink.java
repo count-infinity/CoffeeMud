@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,6 +46,8 @@ public class StdDrink extends StdContainer implements Drink,Item
 	protected boolean	disappearsAfterDrinking	= false;
 	protected int		liquidType				= RawMaterial.RESOURCE_FRESHWATER;
 	protected long		decayTime				= 0;
+
+	protected volatile String overrideType		= null;
 
 	public StdDrink()
 	{
@@ -106,16 +108,54 @@ public class StdDrink extends StdContainer implements Drink,Item
 	}
 
 	@Override
+	public String liquidTypeName()
+	{
+		if (this.overrideType != null)
+			return this.overrideType;
+		return RawMaterial.CODES.NAME(liquidType()).toLowerCase();
+	}
+
+	@Override
+	public void setLiquidTypeName(final String name)
+	{
+		this.overrideType = name;
+	}
+
+	@Override
 	public int liquidType()
 	{
 		if ((material() & RawMaterial.MATERIAL_MASK) == RawMaterial.MATERIAL_LIQUID)
 			return material();
+		/*
+		if(liquidRemaining()<1)
+		{
+			final List<Item> V=getContents();
+			for(int v=0;v<V.size();v++)
+			{
+				if((V.get(v) instanceof Drink)
+				&&((V.get(v).material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_LIQUID))
+					return V.get(v).material();
+			}
+		}
+		*/
 		return liquidType;
 	}
 
 	@Override
 	public void setLiquidType(final int newLiquidType)
 	{
+		/*
+		if(liquidRemaining()<1)
+		{
+			final List<Item> V=getContents();
+			for(int v=0;v<V.size();v++)
+			{
+				if((V.get(v) instanceof Drink)
+				&&((V.get(v).material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_LIQUID))
+					((Drink)V.get(v)).setLiquidType(newLiquidType);
+			}
+		}
+		*/
 		liquidType = newLiquidType;
 	}
 
@@ -191,10 +231,11 @@ public class StdDrink extends StdContainer implements Drink,Item
 						mob.tell(L("@x1 is empty.",name()));
 						return false;
 					}
-					if((liquidType()==RawMaterial.RESOURCE_SALTWATER)
-					||(liquidType()==RawMaterial.RESOURCE_LAMPOIL))
+					final int liquidType = liquidType();
+					if((liquidType==RawMaterial.RESOURCE_SALTWATER)
+					||(liquidType==RawMaterial.RESOURCE_LAMPOIL))
 					{
-						mob.tell(L("You don't want to be drinking @x1.",RawMaterial.CODES.NAME(liquidType()).toLowerCase()));
+						mob.tell(L("You don't want to be drinking @x1.",liquidTypeName()));
 						return false;
 					}
 					return true;
@@ -245,9 +286,14 @@ public class StdDrink extends StdContainer implements Drink,Item
 						mob.tell(L("@x1 is empty.",thePuddle.name()));
 						return false;
 					}
-					if((liquidRemaining()>0)&&(liquidType()!=thePuddle.liquidType()))
+					final int liquidType = liquidType();
+					final int puddleLiquidType = thePuddle.liquidType();
+					if((liquidType!=puddleLiquidType)&&(containsLiquid()))
 					{
-						mob.tell(L("There is still some @x1 left in @x2.  You must empty it before you can fill it with @x3.",RawMaterial.CODES.NAME(liquidType()).toLowerCase(),name(),RawMaterial.CODES.NAME(thePuddle.liquidType()).toLowerCase()));
+						mob.tell(L("There is still some @x1 left in @x2.  You must empty it before you can fill it with @x3.",
+								RawMaterial.CODES.NAME(liquidType).toLowerCase(),
+								name(),
+								RawMaterial.CODES.NAME(puddleLiquidType).toLowerCase()));
 						return false;
 
 					}
@@ -319,10 +365,10 @@ public class StdDrink extends StdContainer implements Drink,Item
 								addHereI.setLiquidRemaining(0);
 								((RawMaterial)addHereI).setContainer(this);
 								if(((RawMaterial)thePuddle).owner() instanceof MOB)
-									((MOB)(((RawMaterial)thePuddle).owner())).addItem((RawMaterial)addHereI);
+									(((RawMaterial)thePuddle).owner()).addItem((RawMaterial)addHereI);
 								else
 								if(((RawMaterial)thePuddle).owner() instanceof Room)
-									((Room)(((RawMaterial)thePuddle).owner())).addItem((RawMaterial)addHereI,ItemPossessor.Expire.Player_Drop);
+									(((RawMaterial)thePuddle).owner()).addItem((RawMaterial)addHereI,ItemPossessor.Expire.Player_Drop);
 							}
 							addHereI.setLiquidRemaining(addHereI.liquidRemaining() + amountToTake);
 							addHereI.setLiquidHeld(addHereI.liquidHeld() + amountToTake);
@@ -339,7 +385,7 @@ public class StdDrink extends StdContainer implements Drink,Item
 					if((thePuddle.liquidRemaining()<=0)
 					&&(thePuddle instanceof Item)
 					&&((thePuddle.disappearsAfterDrinking())||(thePuddle instanceof RawMaterial)))
-						((Item)thePuddle).destroy();
+						thePuddle.destroy();
 					if((amountOfLiquidRemaining<=0)
 					&&((disappearsAfterDrinking)||(this instanceof RawMaterial)))
 						destroy();

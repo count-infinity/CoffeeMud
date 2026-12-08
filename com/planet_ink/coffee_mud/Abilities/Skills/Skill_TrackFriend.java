@@ -21,7 +21,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,8 +50,9 @@ public class Skill_TrackFriend extends StdAbility
 	{
 		return localizedName;
 	}
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Friend Tracking)");
 
-	protected String	displayText	= L("(Friend Tracking)");
+	protected String displayText=DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public String displayText()
@@ -112,6 +113,17 @@ public class Skill_TrackFriend extends StdAbility
 	protected List<Room>	theTrail		= null;
 	protected Reference<MOB>mobr			= null;
 	public int				nextDirection	= -2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Skill_TrackFriend)
+		{
+			Skill_TrackFriend A=(Skill_TrackFriend)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)

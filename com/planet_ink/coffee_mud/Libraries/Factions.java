@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMLib.Library;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -23,7 +24,7 @@ import java.util.*;
 
 /**
  * Portions Copyright (c) 2003 Jeremy Vyska
- * Portions Copyright (c) 2004-2024 Bo Zimmerman
+ * Portions Copyright 2005-2026 Bo Zimmerman
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -259,15 +260,16 @@ public class Factions extends StdLibrary implements FactionManager
 	}
 
 	@Override
-	public Faction getFaction(final String factionID)
+	public Faction getFaction(String factionID)
 	{
 		if(factionID==null)
 			return null;
-		Faction F=factionMap.get(factionID.toUpperCase());
-		if((F==null)
-		&&(!factionID.toLowerCase().endsWith(".ini")))
+		factionID = factionID.toUpperCase();
+		Faction F=factionMap.get(factionID);
+		if(F==null)
 		{
-			F=getFaction(factionID+".ini");
+			if(!factionID.endsWith(".INI"))
+				F=getFaction(factionID+".INI");
 		}
 		if(F!=null)
 		{
@@ -275,8 +277,8 @@ public class Factions extends StdLibrary implements FactionManager
 				return null;
 			if(!F.amDestroyed())
 				return F;
-			factionMap.remove(F.factionID().toUpperCase());
-			Resources.removeResource(F.factionID());
+			factionMap.remove(factionID);
+			Resources.removeResource(factionID);
 			return null;
 		}
 		if(CMSecurity.isFactionDisabled(factionID))
@@ -289,7 +291,7 @@ public class Factions extends StdLibrary implements FactionManager
 		{
 			final Faction newF=buildFactionFromXML(buf, factionID);
 			if(newF != null)
-				factionMap.put(factionID.toUpperCase(), newF);
+				factionMap.put(factionID, newF);
 			return newF;
 		}
 		return null;
@@ -1155,7 +1157,7 @@ public class Factions extends StdLibrary implements FactionManager
 
 			// auto defaults
 			boolean error=true;
-			meF.setAutoDefaults(CMParms.parseSemicolons(CMLib.genEd().prompt(mob,CMParms.toSemicolonListString(meF.autoDefaults()),++showNumber,showFlag,L("Optional automatic assigned values with zapper masks (semicolon delimited).\n\r    ")),true));
+			meF.setAutoDefaults(CMParms.parseSemicolons(CMLib.genEd().prompt(mob,CMParms.toSemicolonPairListString(meF.autoDefaults(),true),++showNumber,showFlag,L("Optional automatic assigned values with zapper masks (semicolon delimited).\n\r    ")),true));
 
 			// non-auto defaults
 			error=true;
@@ -1165,7 +1167,7 @@ public class Factions extends StdLibrary implements FactionManager
 			while(error&&(mob.session()!=null)&&(!mob.session().isStopped()))
 			{
 				error=false;
-				final String newDefaults=CMLib.genEd().prompt(mob,CMParms.toSemicolonListString(meF.defaults()),showNumber,showFlag,L("Other default values with zapper masks (semicolon delimited).\n\r    "));
+				final String newDefaults=CMLib.genEd().prompt(mob,CMParms.toSemicolonPairListString(meF.defaults(),true),showNumber,showFlag,L("Other default values with zapper masks (semicolon delimited).\n\r    "));
 				if((showFlag!=showNumber)&&(showFlag>-999))
 					break;
 				final List<String> V=CMParms.parseSemicolons(newDefaults,true);
@@ -1178,7 +1180,7 @@ public class Factions extends StdLibrary implements FactionManager
 			}
 
 			// choices and choice intro
-			meF.setChoices(CMParms.parseSemicolons(CMLib.genEd().prompt(mob,CMParms.toSemicolonListString(meF.choices()),++showNumber,showFlag,L("Optional new player value choices (semicolon-delimited).\n\r    ")),true));
+			meF.setChoices(CMParms.parseSemicolons(CMLib.genEd().prompt(mob,CMParms.toSemicolonPairListString(meF.choices(),true),++showNumber,showFlag,L("Optional new player value choices (semicolon-delimited).\n\r    ")),true));
 			if(meF.choices().hasMoreElements())
 				meF.setChoiceIntro(CMLib.genEd().prompt(mob,meF.choiceIntro(),++showNumber,showFlag,L("Optional choices introduction text. Filename")));
 
@@ -2017,6 +2019,21 @@ public class Factions extends StdLibrary implements FactionManager
 		return buf;
 	}
 
+	protected PlayerLibrary[] getOtherPlayerLibAllHosts()
+	{
+		final List<PlayerLibrary> list=new ArrayList<PlayerLibrary>();
+		final FactionManager fman=this;
+		for(final Enumeration<CMLibrary> pl=CMLib.libraries(CMLib.Library.PLAYERS); pl.hasMoreElements(); )
+		{
+			final PlayerLibrary pLib2 = (PlayerLibrary)pl.nextElement();
+			if((pLib2 != null)
+			&&(!list.contains(pLib2))
+			&&(fman == CMLib.library(CMLib.getLibraryThreadID(Library.PLAYERS, pLib2), Library.FACTIONS)))
+				list.add(pLib2);
+		}
+		return list.toArray(new PlayerLibrary[0]);
+	}
+
 	@Override
 	public String resaveFaction(final Faction F)
 	{
@@ -2036,9 +2053,27 @@ public class Factions extends StdLibrary implements FactionManager
 				if((!F.factionID().toLowerCase().endsWith(".ini"))
 				&&(factionFilename.toLowerCase().endsWith(".ini")))
 				{
+					final String oldFactionID = F.factionID();
 					CMLib.factions().removeFaction(F.factionID());
 					F.setFactionID(F.factionID()+".INI");
 					CMLib.factions().addFaction(F);
+					for(final PlayerLibrary plib : getOtherPlayerLibAllHosts())
+					{
+						for(final Enumeration<MOB> m = plib.players();m.hasMoreElements();)
+						{
+							final MOB M = m.nextElement();
+							if(M != null)
+							{
+								final Faction.FData data = M.fetchFactionData(oldFactionID);
+								if(data != null)
+								{
+									final int fact = M.fetchFaction(oldFactionID);
+									M.removeFaction(oldFactionID);
+									M.addFaction(F.factionID(), fact);
+								}
+							}
+						}
+					}
 				}
 			}
 		}

@@ -24,7 +24,7 @@ import com.planet_ink.coffee_mud.core.exceptions.*;
 import java.io.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -149,6 +149,26 @@ public class ProcessSMTPrequest implements Runnable
 			CMStrings.convertHtmlToText(finalData);
 	}
 
+	/**
+	 * Returns the String version of the socket ip address,
+	 * or the word 'unknown'.
+	 *
+	 * @param sock the socket to get the address from
+	 * @return the word 'unknown' or the socket address
+	 */
+	public static final String getSocketAddress(final Socket sock)
+	{
+		String address="unknown";
+		try
+		{
+			address=sock.getInetAddress().getHostAddress().trim();
+		}
+		catch(final Exception e)
+		{
+		}
+		return address;
+	}
+
 	@Override
 	public void run()
 	{
@@ -268,7 +288,8 @@ public class ProcessSMTPrequest implements Runnable
 						else
 						{
 							replyData=("250 Message accepted for delivery."+cr).getBytes();
-							CMSecurity.clearConnectState(sock);
+							final String address=getSocketAddress(sock);
+							CMSecurity.clearConnectState(address);
 							msgsSent++;
 							boolean startBuffering=false;
 							StringBuilder finalData=new StringBuilder("");

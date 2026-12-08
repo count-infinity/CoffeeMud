@@ -12,7 +12,7 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,7 +78,8 @@ public interface GenericBuilder extends CMLibrary
 		DAMAGE,
 		ATTACK,
 		READABLETEXT,
-		IMG
+		IMG,
+		TAGS
 		;
 		private static String[] CODES=null;
 
@@ -125,7 +126,8 @@ public interface GenericBuilder extends CMLibrary
 		EXPS,
 		IMG,
 		FACTIONS,
-		VARMONEY
+		VARMONEY,
+		TAGS
 		;
 		private static String[] CODES=null;
 
@@ -168,7 +170,20 @@ public interface GenericBuilder extends CMLibrary
 		CLANROLE,
 		OBJATTRIB,
 		BUDGETRESETDATE,
-		INVENTORYRESETDATE
+		INVENTORYRESETDATE,
+		IDLETICKS,
+		PEACETICKS,
+		BIRTHDATE,
+		AGEMINS,
+		AGENAME,
+		AGEYEARS,
+		AGECAT,
+		GENDERNAME,
+		MAXHUNGER,
+		MAXTHIRST,
+		SHOPGOODSLIST,
+		ALIGNMENTDESC,
+		SPEED
 	}
 
 	/**
@@ -203,7 +218,8 @@ public interface GenericBuilder extends CMLibrary
 		CURRENCY,
 		CURRENCY_NAME,
 		DENOMINATION_NAME,
-		OWNER
+		OWNER,
+		UNSAVABLE
 	}
 
 	/**
@@ -337,7 +353,7 @@ public interface GenericBuilder extends CMLibrary
 	 * @param externalFiles the optional list to put a map of file paths to their contents
 	 * @return "" if all went well, or an error message
 	 */
-	public String fillAreaAndCustomVectorFromXML(String buf,  List<XMLTag> area, List<CMObject> custom, Map<String,String> externalFiles);
+	public String fillAreaAndCustomObjectsFromXML(String buf,  List<XMLTag> area, List<CMObject> custom, Map<String,String> externalFiles);
 
 	/**
 	 * An xml helper function that merely parses the given xml document containing an AREAS tag
@@ -345,7 +361,7 @@ public interface GenericBuilder extends CMLibrary
 	 * also parse out any custom objects and external files contained therein into the custom
 	 * and externalFiles object given.
 	 *
-	 * @see GenericBuilder#fillAreaAndCustomVectorFromXML(String, List, List, Map)
+	 * @see GenericBuilder#fillAreaAndCustomObjectsFromXML(String, List, List, Map)
 	 *
 	 * @param buf the xml document containing AREAS tag
 	 * @param areas the list to put AREA tag contents into
@@ -360,13 +376,16 @@ public interface GenericBuilder extends CMLibrary
 	 * external files and scripts, this method will recreate the appropriate objects to
 	 * populate into the custom list, and separate file paths from their string contents
 	 * into the externalFiles map.
+	 * 
+	 * @see GenericBuilder#getExtraCustomXML(Set, Set)
+	 * @see GenericBuilder#fillAreaAndCustomObjectsFromXML(String, List, List, Map)
 	 *
 	 * @param xml the xml document containing the CUSTOM tag
 	 * @param custom required list to put genraces and classes into
 	 * @param externalFiles null, or optional map to put filepaths, file contents into
 	 * @return "" or an error message
 	 */
-	public String fillCustomVectorFromXML(String xml, List<CMObject> custom, Map<String,String> externalFiles);
+	public String fillCustomObjectsFromXML(String xml, List<CMObject> custom, Map<String,String> externalFiles);
 
 	/**
 	 * Given a string xml document, and an environmental to unpack the xml properties
@@ -636,9 +655,10 @@ public interface GenericBuilder extends CMLibrary
 	 * @param xml the pre-parsed xml document containing room tags
 	 * @param andContent true to also build mobs/items, or false to ignore them
 	 * @param andSave true to save the room to the db, or false to not.
+	 * @param avoidForceLoad true to avoid caching uncached rooms during room loads
 	 * @return an error message, or ""
 	 */
-	public String unpackRoomFromXML(final Area forceArea, final List<XMLTag> xml, final boolean andContent, final boolean andSave);
+	public String unpackRoomFromXML(final Area forceArea, final List<XMLTag> xml, final boolean andContent, final boolean andSave, boolean avoidForceLoad);
 
 	/**
 	 * Given an xml document containing an AROOM tag, this method will extract the room,
@@ -658,7 +678,7 @@ public interface GenericBuilder extends CMLibrary
 	 * also split out any files, or local generic races and classes for optional inclusion.
 	 *
 	 * @see GenericBuilder#unpackRoomFromXML(String, boolean)
-	 * @see GenericBuilder#unpackRoomFromXML(Area, List, boolean, boolean)
+	 * @see GenericBuilder#unpackRoomFromXML(Area, List, boolean, boolean, boolean)
 	 *
 	 * @param room the room to generate an xml document for
 	 * @param custom optional set to put generic races/classes into
@@ -667,6 +687,23 @@ public interface GenericBuilder extends CMLibrary
 	 * @return the xml document for the room
 	 */
 	public String getRoomXML(Room room,  Set<CMObject> custom, Set<String> files, boolean andContent);
+
+	/**
+	 * Generates an xml document of the given room, and optionally all of its contents.  It will
+	 * also split out any files, or local generic races and classes for optional inclusion.
+	 *
+	 * @see GenericBuilder#unpackRoomFromXML(String, boolean)
+	 * @see GenericBuilder#unpackRoomFromXML(Area, List, boolean, boolean, boolean)
+	 *
+	 * @param room the room to generate an xml document for
+	 * @param custom optional set to put generic races/classes into
+	 * @param files optional set to put the paths to scripts used in the room
+	 * @param andContent true to include mobs/items, false otherwise
+	 * @param andIsInDB true to get content from db, false to use given room
+	 * @param skipDoors true to leave room links out, false otherwise
+	 * @return the xml document for the room
+	 */
+	public String getRoomXML(final Room room, final Set<CMObject> custom, final Set<String> files, final boolean andContent, final boolean andIsInDB, final boolean skipDoors);
 
 	/**
 	 * Unpack an XML document containing an AREA tag into an actual area object,
@@ -770,6 +807,15 @@ public interface GenericBuilder extends CMLibrary
 	public String getPlayerXML(MOB mob, Set<CMObject> custom, Set<String> files);
 
 	/**
+	 * Generates PLAYER xml document for transfer to a
+	 * foreign mud, with the password removed.
+	 * @param mob the player to generate the transfer xml for
+	 * @return the base-64 compressed xml string, or "" on error
+	 */
+	public String getPlayerTransferXML(final MOB mob);
+	
+	
+	/**
 	 * Given a player account, this will return an XML document of the account objects, as
 	 * well as all characters contained in the account.  Dependency custom objects and
 	 * script file paths can optionally be captured during this process.
@@ -783,6 +829,56 @@ public interface GenericBuilder extends CMLibrary
 	 */
 	public String getAccountXML(PlayerAccount account, Set<CMObject> custom, Set<String> files);
 
+	/**
+	 * Given pre-generated custom objects and files, this will return xml suitable for
+	 * transmission.
+	 * 
+	 * @see GenericBuilder#fillCustomObjectsFromXML(String, List, Map)
+	 * @see GenericBuilder#importCustomFiles(Session, MOB, Map, Set, boolean)
+	 * @see GenericBuilder#importCustomObjects(Session, List, Set, boolean)
+	 * 
+	 * @param custom set in which to find custom classes, races
+	 * @param files set in which to find script paths
+	 * @return the xml document for the above
+	 */
+	public String getExtraCustomXML(final Set<CMObject> custom, final Set<String> files);
+
+	/**
+	 * Permanently imports a set of exported custom files, with support for user
+	 * prompting on duplicates.
+	 * 
+	 * @see GenericBuilder#getExtraCustomXML(Set, Set)
+	 * @see GenericBuilder#fillCustomObjectsFromXML(String, List, Map)
+	 * @see GenericBuilder#importCustomObjects(Session, List, Set, boolean)
+	 * 
+	 * @param promptS null for no prompting, or mob session for prompting
+	 * @param fileOwnerM null or owner of files created
+	 * @param files the set of files and their data
+	 * @param customBother set of files from the files list to SKIP
+	 * @param noDelete true to never overwrite, false to allow overwriting
+	 * @throws IOException any errors
+	 */
+	public void importCustomFiles(final Session promptS, final MOB fileOwnerM, final Map<String,String> files, final Set<String> customBother, final boolean noDelete)
+			throws IOException;
+	
+	
+	/**
+	 * Permanently imports a set of exported custom objects, with support for user
+	 * prompting on duplicates.  This includes classes, races, manufacturers, etc.
+	 * 
+	 * @see GenericBuilder#getExtraCustomXML(Set, Set)
+	 * @see GenericBuilder#fillCustomObjectsFromXML(String, List, Map)
+	 * @see GenericBuilder#importCustomFiles(Session, MOB, Map, Set, boolean)
+	 * 
+	 * @param promptS null for no prompting, or mob session for prompting
+	 * @param custom the set of classes, races, etc
+	 * @param customBother set of files from the files list to SKIP
+	 * @param noDelete true to never overwrite, false to allow overwriting
+	 * @throws IOException any errors
+	 */
+	public void importCustomObjects(final Session promptS, final List<CMObject> custom, final Set<String> customBother, final boolean noDelete)
+		throws IOException;
+		
 	/**
 	 * Creates player account objects and player character MOB objects from the
 	 * given XML document.  If a Session is sent, then any confirmations or
@@ -970,17 +1066,17 @@ public interface GenericBuilder extends CMLibrary
 	 * type objects are supported.  This method supports deltas to numeric
 	 * values as well, by sending a value with + or - as a prefix.
 	 *
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String)
-	 * @see GenericBuilder#getAnyGenStat(Physical, String)
-	 * @see GenericBuilder#isAnyGenStat(Physical, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String)
+	 * @see GenericBuilder#getAnyGenStat(Modifiable, String)
+	 * @see GenericBuilder#isAnyGenStat(Modifiable, String)
 	 *
-	 * @param P the type of object to change
+	 * @param M the type of object to change
 	 * @param stat the stat code to change
 	 * @param value the new value for the stat
 	 * @param supportPlusMinusPrefix true to support += prefix
 	 *
 	 */
-	public void setAnyGenStat(Physical P, String stat, String value, boolean supportPlusMinusPrefix);
+	public void setAnyGenStat(Modifiable M, String stat, String value, boolean supportPlusMinusPrefix);
 
 	/**
 	 * Sets the value of the given stat on the given object,
@@ -988,15 +1084,15 @@ public interface GenericBuilder extends CMLibrary
 	 * but also any fakeitem or fakemob stat codes as well.  All Physical
 	 * type objects are supported.
 	 *
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String, boolean)
-	 * @see GenericBuilder#getAnyGenStat(Physical, String)
-	 * @see GenericBuilder#isAnyGenStat(Physical, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String, boolean)
+	 * @see GenericBuilder#getAnyGenStat(Modifiable, String)
+	 * @see GenericBuilder#isAnyGenStat(Modifiable, String)
 	 *
-	 * @param P the type of object to change
+	 * @param M the type of object to change
 	 * @param stat the stat code to change
 	 * @param value the new value for the stat
 	 */
-	public void setAnyGenStat(Physical P, String stat, String value);
+	public void setAnyGenStat(Modifiable M, String stat, String value);
 
 	/**
 	 * Returns the value of the given stat on the given object,
@@ -1004,15 +1100,15 @@ public interface GenericBuilder extends CMLibrary
 	 * but also any fakeitem or fakemob stat codes as well.  All Physical
 	 * type objects are supported.
 	 *
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String)
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String, boolean)
-	 * @see GenericBuilder#isAnyGenStat(Physical, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String, boolean)
+	 * @see GenericBuilder#isAnyGenStat(Modifiable, String)
 	 *
-	 * @param P the type of object to read
+	 * @param M the type of object to read
 	 * @param stat the stat code to read
 	 * @return the value of the stat, or ""
 	 */
-	public String getAnyGenStat(Physical P, String stat);
+	public String getAnyGenStat(Modifiable M, String stat);
 
 	/**
 	 * Returns whether the given string represents any of the
@@ -1021,15 +1117,15 @@ public interface GenericBuilder extends CMLibrary
 	 * but also any fakeitem or fakemob stat codes as well.  All Physical
 	 * type objects are supported.
 	 *
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String)
-	 * @see GenericBuilder#setAnyGenStat(Physical, String, String, boolean)
-	 * @see GenericBuilder#getAnyGenStat(Physical, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String)
+	 * @see GenericBuilder#setAnyGenStat(Modifiable, String, String, boolean)
+	 * @see GenericBuilder#getAnyGenStat(Modifiable, String)
 	 *
-	 * @param P the type of object to check
+	 * @param M the type of object to check
 	 * @param stat the stat code to check
 	 * @return true if the stat code can apply, false otherwise
 	 */
-	public boolean isAnyGenStat(Physical P, String stat);
+	public boolean isAnyGenStat(Modifiable M, String stat);
 
 	/**
 	 * Returns the list of basic generic state codes applicable
@@ -1180,6 +1276,7 @@ public interface GenericBuilder extends CMLibrary
 	 * combinations, but, well, it seemed like a good idea at the time.
 	 * @see Affectable#effects()
 	 * @see GenericBuilder#getCodedSpellsOrBehaviors(String)
+	 * @see GenericBuilder#packCodedSpellsOrBehaviors(List)
 	 *
 	 * @param I the Affectable one to look at the effects of
 	 * @return the coded string of those effects
@@ -1187,13 +1284,40 @@ public interface GenericBuilder extends CMLibrary
 	public String getCodedSpellsOrBehaviors(PhysicalAgent I);
 
 	/**
+	 * Parses a single Ability from a coded string, or a list of them from a delimited
+	 * string.  Escape characters are supported.
+	 *
+	 * The syntax is ABILITYID(parms)[settings]
+	 * Settings are like KEY=VALUE KEY=VALUE, etc.  Both Parms and Settings are optional,
+	 * can have escaped characters, and may be in either order.
+	 *
+	 * @param spells the coded string with an ability
+	 * @param delimiter null, or a delimiter character
+	 * @return the list of abilities, which may be empty
+	 */
+	public List<Ability> getCodedEffects(final String spells, final Character delimiter);
+
+	/**
 	 * Parses the coded effects available from an ability parameter column and generates
 	 * the Ability objects with any parameters of their own.
 	 * @see Affectable#effects()
 	 * @see GenericBuilder#getCodedSpellsOrBehaviors(PhysicalAgent)
+	 * @see GenericBuilder#packCodedSpellsOrBehaviors(List)
 	 *
 	 * @param spells the coded ability parameter affectable effects string
 	 * @return the list of ability which are the effects
 	 */
 	public List<CMObject> getCodedSpellsOrBehaviors(String spells);
+
+	/**
+	 * Takes a list of Abilities or Behaviors and returns the official coded list
+	 * @see Affectable#effects()
+	 * @see GenericBuilder#getCodedSpellsOrBehaviors(PhysicalAgent)
+	 * @see GenericBuilder#getCodedSpellsOrBehaviors(String)
+	 *
+	 * @param spells the list of abilities or behaviors
+	 * @return the coded string
+	 * @throws CMException any errors during encoding.
+	 */
+	public String packCodedSpellsOrBehaviors(final List<? extends CMObject> spells) throws CMException;
 }

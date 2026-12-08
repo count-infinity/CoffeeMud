@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -96,12 +96,12 @@ public class Spell_Augury extends Spell
 		}
 		else
 		{
-			commonTelL(mob,"Divine the fate of which direction?");
+			commonFaiL(mob,commands,"Divine the fate of which direction?");
 			return false;
 		}
 		if((exit==null)||(room==null))
 		{
-			commonTelL(mob,"You couldn't go that way if you wanted to!");
+			commonFaiL(mob,commands,"You couldn't go that way if you wanted to!");
 			return false;
 		}
 

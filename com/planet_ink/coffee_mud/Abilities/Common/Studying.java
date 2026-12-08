@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -139,6 +139,13 @@ public class Studying extends CommonSkill implements AbilityContainer
 	protected volatile boolean	distributed			= false;
 	protected boolean			successfullyTaught	= false;
 	protected List<Ability>		skillList			= new LinkedList<Ability>();
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([ABILITY_ID(prompt=Ability/colh=Ability)],"
+				+ "[NUMBER(prompt=Proficiency/colh=Proficiency)])..;";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -530,7 +537,7 @@ public class Studying extends CommonSkill implements AbilityContainer
 						}
 					}
 				}
-				str.append("\n\rYou may learn ");
+				str.append(L("\n\rYou may learn "));
 				for(int i=0;i<Ability.ACODE.DESCS.size();i++)
 				{
 					perLevelLimits limitObj = null;
@@ -661,12 +668,12 @@ public class Studying extends CommonSkill implements AbilityContainer
 		{
 			if(!(target instanceof SpellHolder))
 			{
-				commonTelL(mob,"You aren't going to learn much from @x1.",target.Name());
+				commonFaiL(mob,commands,"You aren't going to learn much from @x1.",target.Name());
 				return false;
 			}
 			if(target.ID().indexOf("issertation")<0)
 			{
-				commonTelL(mob,"You don't know how to learn from @x1.",target.Name());
+				commonFaiL(mob,commands,"You don't know how to learn from @x1.",target.Name());
 				return false;
 			}
 			final SpellHolder aC=(SpellHolder)target;
@@ -675,7 +682,7 @@ public class Studying extends CommonSkill implements AbilityContainer
 				possA=(Ability)CMLib.english().fetchEnvironmental(aC.getSpells(),skillName,false);
 			if(possA==null)
 			{
-				commonTelL(mob,"@x1 doesn't seem to be about '@x2'.",target.Name(),skillName);
+				commonFaiL(mob,commands,"@x1 doesn't seem to be about '@x2'.",target.Name(),skillName);
 				return false;
 			}
 			A=possA;
@@ -710,7 +717,7 @@ public class Studying extends CommonSkill implements AbilityContainer
 		else
 		{
 			if(target != null)
-				commonTelL(mob,"You can't learn anything from '@x1'.",target.Name());
+				commonFaiL(mob,commands,"You can't learn anything from '@x1'.",target.Name());
 			return false;
 		}
 		if(mob.fetchAbility(A.ID())!=null)

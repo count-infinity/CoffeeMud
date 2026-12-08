@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -69,6 +69,12 @@ public class Spell_ImprovedPolymorph extends Spell
 	}
 
 	@Override
+	public long flags()
+	{
+		return super.flags() | Ability.FLAG_POLYMORPHING;
+	}
+
+	@Override
 	public int abstractQuality()
 	{
 		return Ability.QUALITY_OK_OTHERS;
@@ -76,6 +82,13 @@ public class Spell_ImprovedPolymorph extends Spell
 
 	protected Race		newRace	= null;
 	protected boolean	noxp	= false;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((RACE=[RACE_ID(prompt=Race/colh=Race)])"
+				+ "/(NOXP=[CONFIRM(prompt=No XP gain/colh=NoXP)]))...)";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -171,13 +184,24 @@ public class Spell_ImprovedPolymorph extends Spell
 	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
-		if(commands.size()==0)
+		String race;
+		Race RA=null;
+		if(!auto)
 		{
-			mob.tell(L("You need to specify what to turn your target into!"));
-			return false;
+			if(commands.size()==0)
+			{
+				mob.tell(L("You need to specify what to turn your target into!"));
+				return false;
+			}
+			race=commands.get(commands.size()-1);
+			commands.remove(commands.size()-1);
 		}
-		final String race=commands.get(commands.size()-1);
-		commands.remove(commands.size()-1);
+		else
+		if((commands.size()>0)
+		&&((RA=CMClass.findRace(CMParms.combine(commands,0)))!=null))
+			race = RA.ID();
+		else
+			race="doesntexist";
 		final MOB target=this.getTarget(mob,commands,givenTarget);
 		if(target==null)
 			return false;
@@ -186,19 +210,19 @@ public class Spell_ImprovedPolymorph extends Spell
 			mob.tell(L("You cannot hold enough energy to cast this on yourself."));
 			return false;
 		}
-		Race R=CMClass.getRace(race);
-		if((R==null)&&(!auto))
+		RA=race.equalsIgnoreCase("any")?CMClass.randomRace():CMClass.getRace(race);
+		if((RA==null)&&(!auto))
 		{
 			if(mob.isMonster())
 			{
-				R=CMClass.randomRace();
+				RA=CMClass.randomRace();
 				for(int i=0;i<10;i++)
 				{
-					if((R!=null)
-					&&(CMProps.isTheme(R.availabilityCode()))
-					&&(R!=mob.charStats().getMyRace()))
+					if((RA!=null)
+					&&(CMProps.isTheme(RA.availabilityCode()))
+					&&(RA!=mob.charStats().getMyRace()))
 						break;
-					R=CMClass.randomRace();
+					RA=CMClass.randomRace();
 				}
 			}
 			else
@@ -208,28 +232,28 @@ public class Spell_ImprovedPolymorph extends Spell
 			}
 		}
 		else
-		if(R==null)
+		if(RA==null)
 		{
-			R=CMClass.randomRace();
+			RA=CMClass.randomRace();
 			for(int i=0;i<10;i++)
 			{
-				if((R!=null)
-				&&(CMProps.isTheme(R.availabilityCode()))
-				&&(R!=mob.charStats().getMyRace()))
+				if((RA!=null)
+				&&(CMProps.isTheme(RA.availabilityCode()))
+				&&(RA!=mob.charStats().getMyRace()))
 					break;
-				R=CMClass.randomRace();
+				RA=CMClass.randomRace();
 			}
 		}
 
 		if(target.baseCharStats().getMyRace() != target.charStats().getMyRace())
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already polymorphed."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already polymorphed."), commands);
 			return false;
 		}
 
-		if((R!=null)&&(!CMath.bset(R.availabilityCode(),Area.THEME_FANTASY)))
+		if((RA!=null)&&(!CMath.bset(RA.availabilityCode(),Area.THEME_FANTASY)))
 		{
-			mob.tell(L("You can't turn @x1 into a '@x2'!",target.name(mob),R.name()));
+			mob.tell(L("You can't turn @x1 into a '@x2'!",target.name(mob),RA.name()));
 			return false;
 		}
 
@@ -243,7 +267,7 @@ public class Spell_ImprovedPolymorph extends Spell
 			targetStatTotal+=target.baseCharStats().getStat(s);
 			fakeMOB.baseCharStats().setStat(s,target.baseCharStats().getStat(s));
 		}
-		fakeMOB.baseCharStats().setMyRace(R);
+		fakeMOB.baseCharStats().setMyRace(RA);
 		fakeMOB.recoverCharStats();
 		fakeMOB.recoverPhyStats();
 		fakeMOB.recoverMaxState();
@@ -282,21 +306,33 @@ public class Spell_ImprovedPolymorph extends Spell
 		boolean success=proficiencyCheck(mob,levelDiff-statDiff,auto);
 		if(success&&(!auto)&&(!mob.mayIFight(target))&&(mob!=target)&&(!mob.getGroupMembers(new HashSet<MOB>()).contains(target)))
 		{
-			mob.tell(L("@x1 is a player, so you must be group members, or your playerkill flags must be on for this to work.",target.name(mob)));
+			if(!target.isMonster())
+				mob.tell(L("@x1 will not hold still for you.",target.name(mob)));
+			else
+			if(target.amFollowing()!=null)
+				mob.tell(L("@x1 already answers to another.",target.name(mob)));
+			else
+				mob.tell(L("@x1 will not be changed.",target.name(mob)));
 			success=false;
 		}
 
 		if((success)&&((auto)||((levelDiff-statDiff)>-100)))
 		{
 			invoker=mob;
-			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),auto?"":L("^S<S-NAME> form(s) an improved spell around <T-NAMESELF>.^?"));
-			if(mob.location().okMessage(mob,msg))
+			final Room targetR = CMLib.map().roomLocation(target);
+			if(targetR==null)
+				return false;
+			final int malicious=(!target.getGroupMembers(new HashSet<MOB>()).contains(mob))?CMMsg.MASK_MALICIOUS:0;
+			final CMMsg msg=CMClass.getMsg(mob,target,this,malicious|verbalCastCode(mob,target,auto),auto?"":L("^S<S-NAME> form(s) an improved spell around <T-NAMESELF>.^?"));
+			final CMMsg msg2=CMClass.getMsg(mob,target,this,malicious|CMMsg.MSK_CAST_VERBAL|CMMsg.TYP_POLYMORPH|(auto?CMMsg.MASK_ALWAYS:0),null);
+			if((targetR.okMessage(mob,msg))&&((targetR.okMessage(mob,msg2))))
 			{
-				mob.location().send(mob,msg);
-				if(msg.value()<=0)
+				targetR.send(mob,msg);
+				targetR.send(mob,msg2);
+				if((msg.value()<=0)&&(msg2.value()<=0))
 				{
-					newRace=R;
-					mob.location().show(target,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> become(s) a @x1!",newRace.name()));
+					newRace=RA;
+					targetR.show(target,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> become(s) a @x1!",newRace.name()));
 					final Spell_ImprovedPolymorph morph = (Spell_ImprovedPolymorph) beneficialAffect(mob,target,asLevel,0);
 					if(morph != null)
 					{

@@ -4,7 +4,7 @@ import com.planet_ink.coffee_mud.core.interfaces.ItemPossessor.Expire;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.AbilityMapping;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerCode;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.core.threads.ServiceEngine;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMLib.Library;
@@ -33,7 +33,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 /*
  * Portions Copyright (c) 2003 Jeremy Vyska
- * Portions Copyright (c) 2004-2024 Bo Zimmerman
+ * Portions Copyright 2005-2026 Bo Zimmerman
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -55,6 +55,7 @@ public class Clans extends StdLibrary implements ClanManager
 	protected Map<String,String>		clanWebPathMappings = new SHashtable<String,String>();
 	protected ClanManager[]				clanLibList			= new ClanManager[0];
 	protected SHashtable<String,Object> xpAwardMap			= new SHashtable<String,Object>();
+	protected MOB						factoryMob			= null;
 
 	@Override
 	public String ID()
@@ -554,7 +555,7 @@ public class Clans extends StdLibrary implements ClanManager
 	{
 		final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CLANINFO, null);
 		for(int i=0;i<channels.size();i++)
-			CMLib.commands().postChannel(channels.get(i),clanRoles(),msg,true);
+			CMLib.commands().postChannel(channels.get(i),clanRoles(),msg,true,null);
 	}
 
 	@Override
@@ -583,6 +584,24 @@ public class Clans extends StdLibrary implements ClanManager
 				enums.addEnumeration(manager.clansNames());
 		}
 		return enums;
+	}
+
+	@Override
+	public MOB getAllClanTalker()
+	{
+		if(this.factoryMob == null)
+		{
+			this.factoryMob = CMClass.getMOB("StdMOB");
+			this.factoryMob.setName("^</B^>");
+			this.factoryMob.basePhyStats().setDisposition(PhyStats.IS_GOLEM);
+			this.factoryMob.phyStats().setDisposition(PhyStats.IS_GOLEM);
+			for(final Iterator<Pair<Clan,Integer>> c=clanRoles().iterator();c.hasNext();)
+			{
+				final Pair<Clan,Integer> P = c.next();
+				this.factoryMob.setClan(P.first.clanID(),P.second.intValue());
+			}
+		}
+		return this.factoryMob;
 	}
 
 	@Override
@@ -1184,17 +1203,17 @@ public class Clans extends StdLibrary implements ClanManager
 	@Override
 	public ClanGovernment[] parseGovernmentXML(final StringBuffer xml)
 	{
-		final List<XMLLibrary.XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> xmlV = CMLib.xml().parseAllXML(xml);
 		final XMLTag clanTypesTag = CMLib.xml().getPieceFromPieces(xmlV, "CLANTYPES");
-		List<XMLLibrary.XMLTag> clanTypes = null;
+		List<XMLTag> clanTypes = null;
 		if(clanTypesTag != null)
 			clanTypes = clanTypesTag.contents();
 		else
 		{
-			final XMLLibrary.XMLTag clanType = CMLib.xml().getPieceFromPieces(xmlV, "CLANTYPE");
+			final XMLTag clanType = CMLib.xml().getPieceFromPieces(xmlV, "CLANTYPE");
 			if(clanType != null)
 			{
-				clanTypes = new SVector<XMLLibrary.XMLTag>();
+				clanTypes = new SVector<XMLTag>();
 				clanTypes.add(clanType);
 			}
 			else
@@ -1651,7 +1670,7 @@ public class Clans extends StdLibrary implements ClanManager
 					final double money=CMath.s_double(amt);
 					if(money == 0)
 					{
-						Log.errOut(L("No money awarded for "+trophy.description));
+						Log.errOut(L("No money awarded for @x1",trophy.description()));
 						return;
 					}
 					final String awardName=CMLib.beanCounter().nameCurrencyLong(currency, money);
@@ -1676,7 +1695,7 @@ public class Clans extends StdLibrary implements ClanManager
 					final int num=CMath.s_int(amt);
 					if(num == 0)
 					{
-						Log.errOut(L("No pracs awarded for "+trophy.description));
+						Log.errOut(L("No pracs awarded for @x1",trophy.description()));
 						return;
 					}
 					final Room donateR=(winnerC.getDonation()==null||winnerC.getDonation().length()==0)?null:CMLib.map().getRoom(winnerC.getDonation());
@@ -1688,8 +1707,8 @@ public class Clans extends StdLibrary implements ClanManager
 						for(int i=0;i<num;i++)
 						{
 							final Pill P=(Pill)CMClass.getMiscMagic("GenSuperPill");
-							P.setName("a practice point for "+winnerC.getGovernmentName()+" "+winnerC.name());
-							P.setDisplayText(P.name()+" is just sitting here");
+							P.setName(L("a practice point for @x1 @x2",winnerC.getGovernmentName(),winnerC.name()));
+							P.setDisplayText(L("@x1 is just sitting here",P.name()));
 							P.setMiscText("PRAC+1");
 							final Ability A=CMClass.getAbility("Prop_HaveZapper");
 							A.setMiscText("-CLAN +\""+winnerC.name()+"\"");
@@ -1708,7 +1727,7 @@ public class Clans extends StdLibrary implements ClanManager
 					final int num=CMath.s_int(amt);
 					if(num == 0)
 					{
-						Log.errOut(L("No pracs awarded for "+trophy.description));
+						Log.errOut(L("No pracs awarded for @x1",trophy.description()));
 						return;
 					}
 					final Room donateR=(winnerC.getDonation()==null||winnerC.getDonation().length()==0)?null:CMLib.map().getRoom(winnerC.getDonation());
@@ -1720,8 +1739,8 @@ public class Clans extends StdLibrary implements ClanManager
 						for(int i=0;i<num;i++)
 						{
 							final Pill P=(Pill)CMClass.getMiscMagic("GenSuperPill");
-							P.setName("a training session for "+winnerC.getGovernmentName()+" "+winnerC.name());
-							P.setDisplayText(P.name()+" is just sitting here");
+							P.setName(L("a training session for @x1 @x2",winnerC.getGovernmentName(),winnerC.name()));
+							P.setDisplayText(L("@x1 is just sitting here",P.name()));
 							P.setMiscText("TRAIN+1");
 							final Ability A=CMClass.getAbility("Prop_HaveZapper");
 							A.setMiscText("-CLAN +\""+winnerC.name()+"\"");
@@ -1740,13 +1759,13 @@ public class Clans extends StdLibrary implements ClanManager
 
 	public void clanDues()
 	{
-		final TimeClock clock = CMLib.time().globalClock();
+		final TimeClock clock = CMLib.time().homeClock(CMLib.map().getRandomArea());
 		final long lastDuesPaid = CMath.s_long(Resources.getPropResource(this.name, "LAST_DUES_PAID"));
 		final long hoursPerYear = clock.getHoursInDay() * clock.getDaysInYear();
 		final long nextDuesPaid = lastDuesPaid + (CMProps.getMillisPerMudHour() * hoursPerYear);
 		if((System.currentTimeMillis() >  nextDuesPaid)
-		&&(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-		&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		&&(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+		&&(CMProps.isState(CMProps.HostState.RUNNING)))
 		{
 			Resources.setPropResource(this.name, "LAST_DUES_PAID", ""+System.currentTimeMillis());
 			for(final Enumeration<Clan> c=clans();c.hasMoreElements();)
@@ -1903,7 +1922,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getExp()>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.Members.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.Members.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.Members.description()));
 					awardTrophyPrize(winnerC, Trophy.Members);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -1913,7 +1932,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.Members.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.Members.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.Members.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.Members.description()));
 					}
 				}
 			}
@@ -1950,7 +1969,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getExp()>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.MemberLevel.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.MemberLevel.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.MemberLevel.description()));
 					awardTrophyPrize(winnerC, Trophy.MemberLevel);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -1960,7 +1979,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.MemberLevel.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.MemberLevel.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.MemberLevel.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.MemberLevel.description()));
 					}
 				}
 			}
@@ -1994,7 +2013,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getExp()>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.Experience.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.Experience.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.Experience.description()));
 					awardTrophyPrize(winnerC, Trophy.Experience);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -2004,7 +2023,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.Experience.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.Experience.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.Experience.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.Experience.description()));
 					}
 				}
 			}
@@ -2038,7 +2057,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getCurrentClanKills(null)>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.ClanKills.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.ClanKills.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.ClanKills.description()));
 					awardTrophyPrize(winnerC, Trophy.ClanKills);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -2048,7 +2067,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.ClanKills.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.ClanKills.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.ClanKills.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.ClanKills.description()));
 					}
 				}
 			}
@@ -2082,7 +2101,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getTrophyData(Trophy.PlayerLevelsGained)>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.PlayerLevelsGained.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.PlayerLevelsGained.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.PlayerLevelsGained.description()));
 					awardTrophyPrize(winnerC, Trophy.PlayerLevelsGained);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -2092,7 +2111,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.PlayerLevelsGained.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.PlayerLevelsGained.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.PlayerLevelsGained.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.PlayerLevelsGained.description()));
 					}
 				}
 			}
@@ -2126,7 +2145,7 @@ public class Clans extends StdLibrary implements ClanManager
 				&&(winnerC.getTrophyData(Trophy.PlayerMinutes)>0))
 				{
 					winnerC.setTrophies(winnerC.getTrophies()|Trophy.PlayerMinutes.flagNum());
-					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.PlayerMinutes.description+".",winnerC.getGovernmentName(),winnerC.name()));
+					clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),Trophy.PlayerMinutes.description()));
 					awardTrophyPrize(winnerC, Trophy.PlayerMinutes);
 				}
 				for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
@@ -2136,7 +2155,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.PlayerMinutes.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.PlayerMinutes.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.PlayerMinutes.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.PlayerMinutes.description()));
 					}
 				}
 			}
@@ -2198,8 +2217,8 @@ public class Clans extends StdLibrary implements ClanManager
 					if(!CMath.bset(winnerMostClansControlledC.getTrophies(),Trophy.Areas.flagNum()))
 					{
 						winnerMostClansControlledC.setTrophies(winnerMostClansControlledC.getTrophies()|Trophy.Areas.flagNum());
-						clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.Areas.description+".",
-								winnerMostClansControlledC.getGovernmentName()+" "+winnerMostClansControlledC.name()));
+						clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",
+								winnerMostClansControlledC.getGovernmentName(), winnerMostClansControlledC.name(),Trophy.Areas.description()));
 						awardTrophyPrize(winnerMostClansControlledC, Trophy.Areas);
 					}
 				}
@@ -2210,7 +2229,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.Areas.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.Areas.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+Trophy.Areas.description+".",C.getGovernmentName(),C.name()));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.Areas.description()));
 					}
 				}
 				if((winnerMostControlPointsC!=null)
@@ -2220,8 +2239,8 @@ public class Clans extends StdLibrary implements ClanManager
 					if(!CMath.bset(winnerMostControlPointsC.getTrophies(),Trophy.Points.flagNum()))
 					{
 						winnerMostControlPointsC.setTrophies(winnerMostControlPointsC.getTrophies()|Trophy.Points.flagNum());
-						clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+Trophy.Points.description+".",
-								winnerMostControlPointsC.getGovernmentName()+" "+winnerMostControlPointsC.name()));
+						clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",
+								winnerMostControlPointsC.getGovernmentName(),winnerMostControlPointsC.name(),Trophy.Points.description()));
 						awardTrophyPrize(winnerMostControlPointsC, Trophy.Areas);
 					}
 				}
@@ -2232,7 +2251,7 @@ public class Clans extends StdLibrary implements ClanManager
 					&&(CMath.bset(C.getTrophies(),Trophy.Points.flagNum())))
 					{
 						C.setTrophies(C.getTrophies()-Trophy.Points.flagNum());
-						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.Points.description));
+						C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),Trophy.Points.description()));
 					}
 				}
 			}
@@ -2275,7 +2294,7 @@ public class Clans extends StdLibrary implements ClanManager
 						&&(winnerC.getTrophyData(T)>0))
 						{
 							winnerC.setTrophies(winnerC.getTrophies()|T.flagNum());
-							clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for "+T.description+".",winnerC.getGovernmentName(),winnerC.name()));
+							clanAnnounceAll(L("The @x1 @x2 has been awarded the trophy for @x3.",winnerC.getGovernmentName(),winnerC.name(),T.description()));
 						}
 						for(final Enumeration<Clan> e=clans();e.hasMoreElements();)
 						{
@@ -2284,7 +2303,7 @@ public class Clans extends StdLibrary implements ClanManager
 							&&(CMath.bset(C.getTrophies(),T.flagNum())))
 							{
 								C.setTrophies(C.getTrophies()-T.flagNum());
-								C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for "+T.description+".",C.getGovernmentName(),C.name()));
+								C.clanAnnounce(L("The @x1 @x2 has lost control of the trophy for @x3.",C.getGovernmentName(),C.name(),T.description()));
 							}
 						}
 						awardTrophyPrize(winnerC, T);
@@ -2342,6 +2361,8 @@ public class Clans extends StdLibrary implements ClanManager
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THClans"+Thread.currentThread().getThreadGroup().getName().charAt(0);

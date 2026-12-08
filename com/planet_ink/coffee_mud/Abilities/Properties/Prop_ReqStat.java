@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,18 @@ public class Prop_ReqStat extends Property implements TriggeredAffect
 		if(affected instanceof Container)
 			return TriggeredAffect.TRIGGER_DROP_PUTIN;
 		return TriggeredAffect.TRIGGER_WEAR_WIELD;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"([CHECK(name=NOSNEAK/prompt=NoSneak/colh=NoSnek)])/"
+			+"([CHECK(name=NOFOL/prompt=NoFollow/colh=NoFol)])/"
+			+"([CHAR_STAT_CODE(prompt=Stat/colh=Stat)..(</=/>/!)]"
+			+"[CHOICES(choices=>,<,=,!,>=,<=,==,!=/prompt=Comparison/colh=Cmp)..(0/1/2/3/4/5/6/7/8/9)]"
+			+"[NUMBER(prompt=Value/colh=Val)])"
+			+")...)";
 	}
 
 	@Override
@@ -183,6 +195,7 @@ public class Prop_ReqStat extends Property implements TriggeredAffect
 			{
 				final Item myItem=(Item)affected;
 				if(msg.amISource((MOB)myItem.owner()))
+				{
 					switch(msg.sourceMinor())
 					{
 					case CMMsg.TYP_FILL:
@@ -227,6 +240,7 @@ public class Prop_ReqStat extends Property implements TriggeredAffect
 						}
 						break;
 					}
+				}
 			}
 		}
 		return super.okMessage(myHost,msg);

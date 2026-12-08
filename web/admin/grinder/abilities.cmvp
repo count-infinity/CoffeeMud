@@ -18,7 +18,7 @@
                 return;
             }
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=750,alwaysRaised=yes,dependent=yes";
-            w=window.open("ability.cmvp?AUTH=@Authenticate?AUTH@&ABILITY="+abilityid+action,"Ability",strFeatures, false);
+            w=window.open("ability.cmvp?ABILITY="+abilityid+action,"Ability",strFeatures, false);
         }
         function Clicked(action)
         {
@@ -40,6 +40,7 @@
     @AddRequestParameter?NEWWRIGHTSKILL=@
     @AddRequestParameter?NEWGATHERINGSKILL=@
     @AddRequestParameter?NEWTRAP=@
+    @AddRequestParameter?NEWPOISON=@
     <TABLE WIDTH=100% BORDER=0>
     <TR>
     <TD WIDTH=33% ALIGN=LEFT VALIGN=TOP></TD>
@@ -61,9 +62,8 @@
     </TABLE>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="abilities.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
     <TABLE WIDTH=100% BORDER=1>
-    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Abilities Creator</H2></FONT></TD></TR>
+    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Abilities Creator</H2></FONT></TD></TR>
 	<TR>
     <TD WIDTH=10%><B><FONT COLOR=YELLOW>ID</FONT></b></TD>
     <TD WIDTH=30%><B><FONT COLOR=YELLOW>Name</FONT></b></TD>
@@ -78,7 +78,7 @@
         <!--  no nothing -->
         @else@
             <TR>
-            <TD><a href="javascript:Ability('@AbilityID@','')"><FONT COLOR=WHITE><B>@AbilityID@</B></FONT></a></TD>
+            <TD><a href="javascript:Ability('@AbilityID@','')"><FONT COLOR="#FFFF8F"><U><B>@AbilityID@</B></U></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@AbilityName@</B></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@AbilityData?TYPENDOMAIN@</B></FONT></a></TD>
             <TD><FONT COLOR=WHITE><B>@AbilityData?QUALITY@</B></FONT></a></TD>
@@ -88,44 +88,51 @@
     @back@
     <TR>
 	    <TD COLSPAN=5>
-	    	<INPUT TYPE=TEXT NAME=NEWABILITY SIZE=20 ONCHANGE="document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
+	    	<INPUT TYPE=TEXT NAME=NEWABILITY SIZE=20 ONCHANGE="document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
 	    	<a href="javascript:if(document.RESOURCES.NEWABILITY.value!='')Ability(document.RESOURCES.NEWABILITY.value,'&NEWABILITY='+document.RESOURCES.NEWABILITY.value)">
 	    	<FONT COLOR=CYAN><B><U>Create new/Copy Ability/Skill</U></B></a></B></FONT>
 	    </TD>
     </TR>
     <TR>
 	    <TD COLSPAN=5>
-	    	<INPUT TYPE=TEXT NAME=NEWLANGUAGE SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
+	    	<INPUT TYPE=TEXT NAME=NEWLANGUAGE SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
 	    	<a href="javascript:if(document.RESOURCES.NEWLANGUAGE.value!='')Ability(document.RESOURCES.NEWLANGUAGE.value,'&NEWLANGUAGE='+document.RESOURCES.NEWLANGUAGE.value)">
 	    	<FONT COLOR=CYAN><B><U>Create new/Copy Language</U></B></a> </B></FONT>
 	    </TD>
     </TR>
     <TR>
 	    <TD COLSPAN=5>
-	    	<INPUT TYPE=TEXT NAME=NEWCRAFTSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
+	    	<INPUT TYPE=TEXT NAME=NEWCRAFTSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
 	    	<a href="javascript:if(document.RESOURCES.NEWCRAFTSKILL.value!='')Ability(document.RESOURCES.NEWCRAFTSKILL.value,'&NEWCRAFTSKILL='+document.RESOURCES.NEWCRAFTSKILL.value)">
 	    	<FONT COLOR=CYAN><B><U>Create new/Copy Crafting Skill</U></B></a> </B></FONT>
 	    </TD>
     </TR>
     <TR>
     	<TD COLSPAN=5>
-    		<INPUT TYPE=TEXT NAME=NEWGATHERINGSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
+    		<INPUT TYPE=TEXT NAME=NEWGATHERINGSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
     		<a href="javascript:if(document.RESOURCES.NEWGATHERINGSKILL.value!='')Ability(document.RESOURCES.NEWGATHERINGSKILL.value,'&NEWGATHERINGSKILL='+document.RESOURCES.NEWGATHERINGSKILL.value)">
     		<FONT COLOR=CYAN><B><U>Create new/Copy Gathering Skill</U></B></a> </B></FONT>
     	</TD>
     </TR>
     <TR>
     	<TD COLSPAN=5>
-    		<INPUT TYPE=TEXT NAME=NEWWRIGHTSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
+    		<INPUT TYPE=TEXT NAME=NEWWRIGHTSKILL SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWTRAP.value='';">
     		<a href="javascript:if(document.RESOURCES.NEWWRIGHTSKILL.value!='')Ability(document.RESOURCES.NEWWRIGHTSKILL.value,'&NEWWRIGHTSKILL='+document.RESOURCES.NEWWRIGHTSKILL.value)">
     		<FONT COLOR=CYAN><B><U>Create new/Copy Wrighting Skill</U></B></a> </B></FONT>
     	</TD>
     </TR>
     <TR>
     	<TD COLSPAN=5>
-    		<INPUT TYPE=TEXT NAME=NEWTRAP SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';">
+    		<INPUT TYPE=TEXT NAME=NEWTRAP SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWPOISON.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';">
     		<a href="javascript:if(document.RESOURCES.NEWTRAP.value!='')Ability(document.RESOURCES.NEWTRAP.value,'&NEWTRAP='+document.RESOURCES.NEWTRAP.value)">
     		<FONT COLOR=CYAN><B><U>Create new/Copy Trap</U></B></a> </B></FONT>
+    	</TD>
+    </TR>
+    <TR>
+    	<TD COLSPAN=5>
+    		<INPUT TYPE=TEXT NAME=NEWPOISON SIZE=20 ONCHANGE="document.RESOURCES.NEWABILITY.value='';document.RESOURCES.NEWLANGUAGE.value='';document.RESOURCES.NEWGATHERINGSKILL.value='';document.RESOURCES.NEWTRAP.value='';document.RESOURCES.NEWCRAFTSKILL.value='';document.RESOURCES.NEWWRIGHTSKILL.value='';">
+    		<a href="javascript:if(document.RESOURCES.NEWPOISON.value!='')Ability(document.RESOURCES.NEWPOISON.value,'&NEWPOISON='+document.RESOURCES.NEWPOISON.value)">
+    		<FONT COLOR=CYAN><B><U>Create new/Copy Poison</U></B></a> </B></FONT>
     	</TD>
     </TR>
     </TABLE>

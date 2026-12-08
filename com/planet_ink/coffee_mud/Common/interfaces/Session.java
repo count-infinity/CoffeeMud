@@ -11,7 +11,9 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CharCreationLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ColorLibrary.ColorState;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,7 +23,7 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketException;
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,13 +62,24 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	}
 
 	/**
-	 * Negotiates various telnet options (or attempts to), and
-	 * prints the introTextStr to the user.
+	 * Sets up and negotiates various initial telnet options (or attempts to).
+	 *
+	 * If the socket is null, sets up buffers for a temp session.
+	 * If the session status is HANDSHAKE_OPEN, skips most negotiation.
+	 *
 	 * @param s the socket the user connected from
 	 * @param groupName the name of the thread group the session goes to
-	 * @param introTextStr introductory text string (Hello!)
+	 * @return true if all went well
 	 */
-	public void initializeSession(Socket s, String groupName, String introTextStr);
+	public boolean initialize(Socket s, String groupName);
+
+	/**
+	 * Does a deeper handshake, negotiating specific MXP tags, and finally
+	 * sends the given intro text to the user.
+	 *
+	 * @param introText the text to send after handshake
+	 */
+	public void handshake(final String introText);
 
 	/**
 	 * Returns the group name to which this session belongs
@@ -574,12 +587,13 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 
 	/**
 	 * Force the current player to logoff, end the session, and/or kill the thread.
+	 * @param disconnect true to notify external systems that player is going offline
 	 * @param removeMOB true to remove the mob from the game
 	 * @param dropSession true to force closed sockets, and removed session
 	 * @param killThread true to force a thread death, and false to be more lenient
 	 * @see com.planet_ink.coffee_mud.Common.interfaces.Session#isStopped()
 	 */
-	public void stopSession(boolean removeMOB, boolean dropSession, boolean killThread);
+	public void stopSession(boolean disconnect, boolean removeMOB, boolean dropSession, boolean killThread);
 
 	/**
 	 * Returns whether this session is done, or slated to be done.
@@ -595,6 +609,17 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	 * @param removeMOB true to remove the mob from the game
 	 */
 	public void logout(boolean removeMOB);
+
+	/**
+	 * Marks this session as having completed a login, whether interactive
+	 * or automatic (such as a mud-to-mud swap or return), transitions the
+	 * session into its main run loop with the logged-in mob.
+	 *
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.Session#setMob(MOB)
+	 * @param loginResult the result of the login that just completed
+	 * @return true if the session is ready to run its mob, false otherwise
+	 */
+	public boolean setLoggedInState(CharCreationLibrary.LoginResult loginResult);
 
 	/**
 	 * Returns whether this mob/session is currently Away From Keyboard
@@ -642,20 +667,30 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	/**
 	 * Blocks for a short amount of time, returning an input
 	 * string only if the user happens to have hit enter.
+	 * @param timeout ms before timeout
 	 * @return a string entered by the user
 	 * @throws IOException exceptions thrown, typically a timeout
 	 * @throws SocketException exceptions thrown, typically socket error
 	 */
-	public String readlineContinue()
+	public String readlineContinue(long timeout)
 		throws IOException, SocketException;
 
 	/**
 	 * Returns a pre-parsed, pre-filtered list of strings
-	 * representing the last command entered by the user
+	 * representing the last commands entered by the user
 	 * through this session.
-	 * @return a list of strings
+	 * @return a list of strings list commands
 	 */
-	public List<String> getPreviousCMD();
+	public LinkedList<List<String>> getHistory();
+
+	/**
+	 * Returns true if the session was the result of a proxy
+	 * reconnect, giving it special exemptions.
+	 *
+	 * @return true if its from a reconnect.
+	 */
+	public boolean isReconnectSession();
+
 
 	/**
 	 * Returns the player MOB attached to this session object.
@@ -744,6 +779,19 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	 * @param newStatus the tick status
 	 */
 	public void setStatus(SessionStatus newStatus);
+
+	/**
+	 * Whether an MTTS packet was received from the client.
+	 * @return true if the client sent MTTS data
+	 */
+	public boolean isMTTS();
+
+	/**
+	 * Whether the given bit(s) in MTTS were set or cleared.
+	 * @param bitmap the bits to check
+	 * @return true if all the bits are set, false otherwise
+	 */
+	public boolean getMTTS(int bitmap);
 
 	/**
 	 * Returns whether this session is waiting for input
@@ -941,49 +989,59 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public void initTelnetMode(long mobbitmap);
 
 	/**
-	 * Returns true if the given max tag will be accepted by the client.
-	 * @param tag the tag to check
-	 * @return true if allowed, false otherwise
-	 */
-	public boolean isAllowedMxp(String tag);
-
-	/**
 	 * Returns true if this client supports the given package at the
-	 * given version.
+	 * given version for the given inline protocol, like GMCP, MXP, etc
+	 * @see ProtocolLibrary.InProto#GMCP
+	 *
+	 * @param protocol package for which protocol
 	 * @param packageName the package to check
 	 * @param version the version of the package to check
 	 * @return true if there's support, false otherwise
 	 */
-	public boolean isAllowedMcp(String packageName, float version);
+	public boolean isInlineAllowed(InProto protocol, String packageName, float version);
 
 	/**
-	 * Sends a properly formatted MCP command to the session, if it or its package is supported.
+	 * Sends a properly formatted inline command to the session, if it or its package is supported
+	 * by the given inline protocol, like GMCP, MXP, etc
+	 * @see ProtocolLibrary.InProto#GMCP
+	 *
+	 * @param protocol package for which protocol
 	 * @param packageCommand the fully formed command
 	 * @param parms the variable parameters, already well formed
 	 * @return true if it was sent, false otherwise
 	 */
-	public boolean sendMcpCommand(String packageCommand, String parms);
-
-	/**
-	 * Potentially sends the GMCP event of the given name with the given json
-	 * doc.
-	 * @param eventName the event name, like comm.channel
-	 * @param json the json doc, like {"blah":"BLAH"}
-	 * @return true if GMCP was enabled for this session, false otherwise
-	 */
-	public boolean sendGMCPEvent(final String eventName, final String json);
-
-	/**
-	 * Returns the entire command history cached by this session.
-	 * @return the entire command history cached by this session.
-	 */
-	public Enumeration<List<String>> getHistory();
+	public boolean sendInlineCommand(InProto protocol, String packageCommand, String parms);
 
 	/**
 	 * Send this session fake input as if the user had typed it in.
 	 * @param input text to send.
 	 */
 	public void setFakeInput(String input);
+
+	/**
+	 * Performs some special ping operation.
+	 * @see Session.SessionPing#ROOMLOOK
+	 * @param ping the ping to send
+	 * @param obj null, or whatever the ping might use
+	 */
+	public void doPing(SessionPing ping, Object obj);
+
+	/**
+	 * A type of special operation ping
+	 * for sessions.
+	 * @author Bo Zimmerman
+	 */
+	public static enum SessionPing
+	{
+		ROOMLOOK,
+		GMCP_PING_MED,
+		GMCP_PING_ALL,
+		GMCP_PING_EFFECTS,
+		PLAYERSAVE,
+		DISCONNECT,
+		PLAYERTRANSFER,
+		SESSIONSWAP
+	}
 
 	/** TELNET CODE: transmit binary */
 	public static final int TELNET_BINARY=0;
@@ -1001,6 +1059,8 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public static final int TELNET_TOGGLE_FLOW_CONTROL=33;
 	/** TELNET CODE: Linemode*/
 	public static final int TELNET_LINEMODE=34;
+	/** TELNET CODE: New Environ*/
+	public static final int TELNET_NEWENVIRON=39;
 	/** TELNET CODE: MSDP protocol*/
 	public static final int TELNET_MSDP=69;
 	/** TELNET CODE: MSSP Server Status protocol*/
@@ -1009,6 +1069,8 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public static final int TELNET_COMPRESS=85;
 	/** TELNET CODE: text compression, protocol 2*/
 	public static final int TELNET_COMPRESS2=86;
+	/** TELNET CODE: text compression, protocol 2*/
+	public static final int TELNET_COMPRESS3=87;
 	/** TELNET CODE: MSP SOund protocol*/
 	public static final int TELNET_MSP=90;
 	/** TELNET CODE: MXP Extended protocol*/
@@ -1025,6 +1087,8 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public static final int TELNET_ATCP=200;
 	/** TELNET CODE: GMCP protocol*/
 	public static final int TELNET_GMCP=201;
+	/** TELNET CODE: MPCP protocol*/
+	public static final int TELNET_MPCP=202;
 	/** TELNET CODE: Indicates that what follows is subnegotiation of the indicated option*/
 	public static final int TELNET_SB=250;
 	/** TELNET CODE: Indicates the desire to begin performing, or confirmation that you are now performing, the indicated option*/
@@ -1033,6 +1097,8 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public static final int TELNET_WONT=252;
 	/** TELNET CODE: 252 doubles as fake ansi 16 telnet code*/
 	public static final int TELNET_ANSI16=252;
+	/** TELNET CODE: 254 doubles as fake ansi 256 telnet code*/
+	public static final int TELNET_ANSI256=254;
 	/** TELNET CODE: Indicates the request that the other party perform, or confirmation that you are expecting the other party to perform, the indicated option*/
 	public static final int TELNET_DO=253;
 	/** TELNET CODE: 253 doubles as fake ansi telnet code*/
@@ -1051,7 +1117,7 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 		"BINARY","ECHO","2","SUPRESS GO AHEAD","4","5","6","7","8","9", //0-9
 		"10","11","12","13","14","15","16","17","LOGOUT","19", //10-19
 		"20","21","22","23","TERMTYPE","25","26","27","28","29", //20-29
-		"30","NAWS","32","FLOWCONTROL","LINEMODE","35","36","37","38","39", //30-39
+		"30","NAWS","32","FLOWCONTROL","LINEMODE","35","36","37","38","NEW-ENVIRON", //30-39
 		"40","41","42","43","44","45","46","47","48","49", //40-49
 		"50","51","52","53","54","55","56","57","58","59", //50-59
 		"60","61","62","63","64","65","66","67","68","MSDP", //60-69
@@ -1068,7 +1134,7 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 		"","","","","","","","","","", //170-179
 		"","","","","","","","","","", //180-189
 		"","","","","","","","","","", //190-199
-		"ATCP","GMCP","","","","","","","","", //200-209
+		"ATCP","GMCP","MPCP","","","","","","","", //200-209
 		"","","","","","","","","","", //210-219
 		"","","","","","","","","","", //220-229
 		"","","","","","","","","","", //230-239
@@ -1085,6 +1151,46 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public final static byte[] TELNETBYTES_END_SB	= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SE};
 	/** Go ahead bytes */
 	public final static byte[] TELNETGABYTES		= {(byte)TELNET_IAC,(byte)TELNET_GA};
+
+	/** MTS Protocol constant for ANSI */
+	public final static int	MTTS_ANSI		= 1;
+	/** MTS Protocol constant for VT100 */
+	public final static int	MTTS_VT100		= 2;
+	/** MTS Protocol constant for UTF8 */
+	public final static int	MTTS_UTF8		= 4;
+	/** MTS Protocol constant for 256COLORS */
+	public final static int	MTTS_256COLORS	= 8;
+	/** MTS Protocol constant for MOUSE */
+	public final static int	MTTS_MOUSE		= 16;
+	/** MTS Protocol constant for OSCCOLOR */
+	public final static int	MTTS_OSCCOLOR	= 32;
+	/** MTS Protocol constant for SCREENREAD */
+	public final static int	MTTS_SCREENREAD	= 64;
+	/** MTS Protocol constant for PROXY */
+	public final static int	MTTS_PROXY		= 128;
+	/** MTS Protocol constant for TRUECOLOR */
+	public final static int	MTTS_TRUECOLOR	= 256;
+	/** MTS Protocol constant for MNES */
+	public final static int	MTTS_MNES		= 512;
+	/** MTS Protocol constant for MSLP */
+	public final static int	MTTS_MSLP		= 1024;
+	/** MTS Protocol constant for SSL */
+	public final static int	MTTS_SSL		= 2048;
+
+	/** NEW-ENVIRON CODE: IS*/
+	public static final int NEWENV_IS = 0;
+	/** NEW-ENVIRON CODE: SEND*/
+	public static final int NEWENV_SEND = 1;
+	/** NEW-ENVIRON CODE: INFO*/
+	public static final int NEWENV_INFO = 2;
+	/** NEW-ENVIRON CODE: VAR*/
+	public static final int NEWENV_VAR = 0;
+	/** NEW-ENVIRON CODE: VALUE*/
+	public static final int NEWENV_VALUE = 1;
+	/** NEW-ENVIRON CODE: ESC*/
+	public static final int NEWENV_ESC = 2;
+	/** NEW-ENVIRON CODE: USERVAR*/
+	public static final int NEWENV_USERVAR = 3;
 
 	/**
 	 * The internal class to managing asynchronous user input.
@@ -1425,17 +1531,17 @@ public interface Session extends CMCommon, Modifiable, CMRunnable
 	public static final int TELNET_LINEMODE_SLC_EOR=6;
 
 	/** For MSDP protocol, denotes variable start*/
-	public static final char MSDP_VAR			= 1;
+	public static final byte MSDP_VAR			= 1;
 	/** For MSDP protocol, denotes value start*/
-	public static final char MSDP_VAL			= 2;
+	public static final byte MSDP_VAL			= 2;
 	/** For MSDP protocol, denotes table open*/
-	public static final char MSDP_TABLE_OPEN	= 3;
+	public static final byte MSDP_TABLE_OPEN	= 3;
 	/** For MSDP protocol, denotes table done*/
-	public static final char MSDP_TABLE_CLOSE	= 4;
+	public static final byte MSDP_TABLE_CLOSE	= 4;
 	/** For MSDP protocol, denotes array start*/
-	public static final char MSDP_ARRAY_OPEN	= 5;
+	public static final byte MSDP_ARRAY_OPEN	= 5;
 	/** For MSDP protocol, denotes array done*/
-	public static final char MSDP_ARRAY_CLOSE	= 6;
+	public static final byte MSDP_ARRAY_CLOSE	= 6;
 
 	/**
 	 * The status of the session, from opening handshake, to final goodbyes

@@ -1,5 +1,7 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
+import com.planet_ink.coffee_mud.core.interfaces.Readable;
 import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ViewType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -9,6 +11,9 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShelfPriceFlag;
+import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShelfProduct;
+import com.planet_ink.coffee_mud.Common.interfaces.CoffeeShop.ShopProvider;
 import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -17,12 +22,12 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TrackingLibrary.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,6 +47,44 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 	public String ID()
 	{
 		return "CoffeeShops";
+	}
+
+	/**
+	 * This class represents a given price for a given item in the shopkeepers inventory. It is usually
+	 * calculated for a given buyer.
+	 */
+	public static class ShopPrice
+	{
+		/** the price of the item in base currency gold */
+		public double absoluteGoldPrice=0.0;
+		/** the number of experience points required to purchase the item */
+		public int experiencePrice=0;
+		/** the number of quest points required to purchase the item */
+		public int questPointPrice=0;
+		/** the type of currency to use */
+		public String currency = "";
+
+		public ShopPrice(final Cost cost)
+		{
+			if(cost != null)
+			{
+				switch(cost.type())
+				{
+				case GOLD:
+					absoluteGoldPrice=cost.priceD();
+					currency=cost.currency();
+					break;
+				case QP:
+					questPointPrice = cost.priceI();
+					break;
+				case XP:
+					experiencePrice=cost.priceI();
+					break;
+				default:
+					break;
+				}
+			}
+		}
 	}
 
 	@Override
@@ -222,7 +265,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 						str.append(L("Castle"));
 					else
 					if(E instanceof ClanItem)
-						str.append(L(((ClanItem)E).getClanItemType().getDisplayName()));
+						str.append(((ClanItem)E).getClanItemType().getDisplayName()); // already localized
 					else
 					if(E instanceof Weapon)
 						str.append(L("Weapon"));
@@ -251,7 +294,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				if(T.rentalProperty()  || (lie && (((lieHash >> 29) % 2) == 0)))
 					features.append(L(" rental"));
 				// this space intentionally left with dynamic string
-				str.append(L("\n\rFeatures   :"+features.toString()));
+				str.append(L("\n\rFeatures   :")+features.toString());
 			}
 			else
 			if(E instanceof Item)
@@ -353,12 +396,19 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 						}
 					}
 					final boolean rawLogicalAnd = I.rawLogicalAnd() && (lie?(((lieHash >> 29) % 2) == 0):true);
-					str.append(CMParms.combineWith(locs, L(rawLogicalAnd ? " and " : " or ")));
+					str.append(CMParms.combineWith(locs, rawLogicalAnd ? L(" and ") : L(" or ")));
 					if(I.phyStats().height()>0)
 					{
 						final Armor.SizeDeviation deviation=((Armor) I).getSizingDeviation(viewerM);
+						final String fitWord;
+						switch(deviation)
+						{
+						case TOO_LARGE: fitWord = L("too large"); break;
+						case TOO_SMALL: fitWord = L("too small"); break;
+						default: case FITS: fitWord = L("fits"); break;
+						}
 						if((deviation != Armor.SizeDeviation.FITS) && (lie?(((lieHash >> 28) % 2) == 0):true))
-							str.append(L("\n\rSize       : ") + I.phyStats().height() +" ("+L(deviation.toString().toLowerCase().replace('_',' ')+")"));
+							str.append(L("\n\rSize       : ") + I.phyStats().height() +" ("+fitWord+")");
 					}
 					if(((Armor)I).getClothingLayer()!= 0)
 						str.append(L("\n\rLayer      : ") + ((Armor)I).getClothingLayer());
@@ -400,19 +450,33 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				if(lie)
 				{
 					if(E instanceof Weapon)
-						addOn.append("Bonus for the weilder: ");
+						addOn.append(L("Bonus for the weilder: "));
 					else
 					if(E instanceof Armor)
-						addOn.append("Bonus for the wearer: ");
+						addOn.append(L("Bonus for the wearer: "));
 					else
-						addOn.append("Bonus for the owner: ");
-					final List<String> bonuses = new XVector<String>(new String[] {"Attack +@x1", "Damage +@x1", "Armor +@x1", "Casts @x2", "Attack +@x1", "Damage +@x1", "Armor +@x1", "Casts @x2"});
-					bonuses.addAll(Arrays.asList(Arrays.copyOf(PhyStats.CAN_SEE_DESCS,8)));
-					final String bonus = bonuses.get(CMath.abs(lieHash % bonuses.size()));
-					if(bonus.indexOf("@x1")>=0)
-						addOn.append(L(bonus,""+(CMath.abs(lieHash % ((Item)E).phyStats().level()/2))));
+						addOn.append(L("Bonus for the owner: "));
+					final String[] BONUSES_LIST = {
+						CMLib.lang().L("Attack +@x1"),
+						CMLib.lang().L("Damage +@x1"),
+						CMLib.lang().L("Armor +@x1"),
+						CMLib.lang().L("Casts @x2"),
+						CMLib.lang().L("Attack +@x1"),
+						CMLib.lang().L("Damage +@x1"),
+						CMLib.lang().L("Armor +@x1"),
+						CMLib.lang().L("Casts @x2")
+					};
+					final List<String> foundItemBonuses = new XVector<String>(BONUSES_LIST);
+					long allmask = 0;
+					for(int i=0;i<8;i++)
+						allmask |= CMath.pow(2,i);
+					final String list = CMLib.flags().getSensesDescList(allmask, ",");
+					foundItemBonuses.addAll(Arrays.asList(list.split(",")));
+					final String foundItemBonus = foundItemBonuses.get(CMath.abs(lieHash % foundItemBonuses.size()));
+					if(foundItemBonus.indexOf("@x1")>=0)
+						addOn.append(CMStrings.replaceVariables(foundItemBonus,""+(CMath.abs(lieHash % ((Item)E).phyStats().level()/2))));
 					else
-					if(bonus.indexOf("@x2")>=0)
+					if(foundItemBonus.indexOf("@x2")>=0)
 					{
 						Ability A=null;
 						for(int i=0;i<100 && (A==null);i++)
@@ -422,10 +486,10 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 								A=null;
 						}
 						if(A!=null)
-							addOn.append(L(bonus,A.name()));
+							addOn.append(CMStrings.replaceVariables(foundItemBonus,A.name()));
 					}
 					else
-						addOn.append(L(bonus));
+						addOn.append(CMStrings.replaceVariables(foundItemBonus));
 				}
 				str.append(L("\n\rSpecial    : @x1",addOn.toString()));
 			}
@@ -451,14 +515,22 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 
 	protected boolean shownInInventory(final MOB seller, final MOB buyer, final Environmental product, final ShopKeeper shopKeeper)
 	{
-		if(CMSecurity.isAllowed(buyer,buyer.location(),CMSecurity.SecFlag.CMDMOBS))
-			return true;
-		if(seller == buyer)
-			return true;
+		if(buyer!=null)
+		{
+			if(CMSecurity.isAllowed(buyer,buyer.location(),CMSecurity.SecFlag.CMDMOBS))
+				return true;
+			if(seller == buyer)
+				return true;
+		}
 		if(product instanceof Item)
 		{
 			if(((Item)product).container()!=null)
 				return false;
+		}
+		if(buyer==null)
+			return true;
+		if(product instanceof Item)
+		{
 			if(((Item)product).phyStats().level()>buyer.phyStats().level())
 				return false;
 			if(!CMLib.flags().canBeSeenBy(product,buyer))
@@ -631,70 +703,76 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 	}
 
 	@Override
-	public ShopKeeper.ShopPrice sellingPrice(final MOB sellerShopM,
-											 final MOB buyerCustM,
-											 final Environmental product,
-											 final ShopKeeper shopKeeper,
-											 final CoffeeShop shop,
-											 final boolean includeSalesTax)
+	public Cost sellingPrice(final MOB sellerShopM,
+							 final MOB buyerCustM,
+							 final Environmental product,
+							 final ShopKeeper shopKeeper,
+							 final CoffeeShop shop,
+							 final boolean includeSalesTax)
 	{
-		final ShopKeeper.ShopPrice val=new ShopKeeper.ShopPrice();
 		if(product==null)
-			return val;
-		final int stockPrice=shop.stockPrice(product);
-		if(stockPrice<=-100)
-		{
-			if(stockPrice<=-1000)
-				val.experiencePrice=(stockPrice*-1)-1000;
-			else
-				val.questPointPrice=(stockPrice*-1)-100;
-			return val;
-		}
-		if(stockPrice>=0)
-			val.absoluteGoldPrice=stockPrice;
-		else
-			val.absoluteGoldPrice=rawSpecificGoldPrice(product,shop);
+			return CMLib.utensils().createCost(CostType.GOLD, 0.0, "");
+		final String currency = CMLib.beanCounter().getCurrency(sellerShopM);
+		ShelfProduct C = shop.getShelfStock(buyerCustM, product);
+		if(C==null)
+			C=CMLib.coffeeShops().createShelfProduct(product, 1, -1, currency);
+		if(C.type() != CostType.GOLD)
+			return C;
+		// gold from here on out
+		double goldPrice = C.priceD();
+		if(C.priceCode()<0)
+			goldPrice=rawSpecificGoldPrice(product,shop);
+		final double basePrice = goldPrice;
 
 		if(buyerCustM==null)
 		{
-			if(val.absoluteGoldPrice>0.0)
-				val.absoluteGoldPrice=CMLib.beanCounter().abbreviatedRePrice(sellerShopM,val.absoluteGoldPrice);
-			return val;
+			if(goldPrice>0.0)
+				goldPrice=CMLib.beanCounter().abbreviatedRePrice(sellerShopM,goldPrice);
+			return CMLib.utensils().createCost(CostType.GOLD, goldPrice, currency);
 		}
 
-		double prejudiceFactor=prejudiceFactor(buyerCustM,shopKeeper.getFinalPrejudiceFactors(),false);
-		final Room loc=CMLib.map().roomLocation(shopKeeper);
-		prejudiceFactor*=itemPriceFactor(product,loc,shopKeeper.getFinalItemPricingAdjustments(),false);
-		val.absoluteGoldPrice=CMath.mul(prejudiceFactor,val.absoluteGoldPrice);
-
-		// the price is 200% at 0 charisma, and 100% at 35
-		if(sellerShopM.isMonster() && (!CMLib.flags().isGolem(sellerShopM)))
+		if(!C.shelfFlags().contains(ShelfPriceFlag.NO_PREJUDICE))
 		{
-			final double buyerCha=buyerCustM.charStats().getStat(CharStats.STAT_CHARISMA);
-			final double buyerMinCha = (buyerCha < 1) ? 1 : buyerCha;
-			final double sellerWis=sellerShopM.charStats().getStat(CharStats.STAT_WISDOM);
-			final double sellerMinWis = (sellerWis < 3) ? 3 : sellerWis;
-			final double denom = (buyerMinCha + sellerMinWis) * 0.8;
-			val.absoluteGoldPrice=(val.absoluteGoldPrice*2)-(val.absoluteGoldPrice*((buyerMinCha-sellerMinWis)/denom));
+			double prejudiceFactor=prejudiceFactor(buyerCustM,shopKeeper.getFinalPrejudiceFactors(),false);
+			final Room loc=CMLib.map().roomLocation(shopKeeper);
+			prejudiceFactor*=itemPriceFactor(product,loc,shopKeeper.getFinalItemPricingAdjustments(),false);
+			goldPrice=CMath.mul(prejudiceFactor,goldPrice);
 		}
 
-		if(includeSalesTax)
+		if(!C.shelfFlags().contains(ShelfPriceFlag.NO_CHARISMA))
+		{
+			// the price is 200% at 0 charisma, and 100% at 35
+			if(sellerShopM.isMonster()
+			&& (!CMLib.flags().isGolem(sellerShopM)))
+			{
+				final double buyerCha=buyerCustM.charStats().getStat(CharStats.STAT_CHARISMA);
+				final double buyerMinCha = (buyerCha < 1) ? 1 : buyerCha;
+				final double sellerWis=sellerShopM.charStats().getStat(CharStats.STAT_WISDOM);
+				final double sellerMinWis = (sellerWis < 3) ? 3 : sellerWis;
+				final double denom = (buyerMinCha + sellerMinWis) * 0.8;
+				goldPrice=(goldPrice*2)-(goldPrice*((buyerMinCha-sellerMinWis)/denom));
+			}
+		}
+
+		if((!C.shelfFlags().contains(ShelfPriceFlag.NO_TAXES))
+		&&(includeSalesTax))
 		{
 			final double salesTax=getSalesTax(sellerShopM.getStartRoom(),sellerShopM);
-			val.absoluteGoldPrice+=((salesTax>0.0)?(CMath.mul(val.absoluteGoldPrice,CMath.div(salesTax,100.0))):0.0);
+			goldPrice+=((salesTax>0.0)?(CMath.mul(goldPrice,CMath.div(salesTax,100.0))):0.0);
 		}
-		if(val.absoluteGoldPrice<=0.0)
-			val.absoluteGoldPrice=1.0;
+		if(goldPrice<=0.0)
+			goldPrice=1.0;
 		else
-			val.absoluteGoldPrice=CMLib.beanCounter().abbreviatedRePrice(sellerShopM,val.absoluteGoldPrice);
+			goldPrice=CMLib.beanCounter().abbreviatedRePrice(sellerShopM,goldPrice);
 
 		// the magical aura discount for miscmagic (potions, anything else.. MUST be basePhyStats tho!
 		if((CMath.bset(buyerCustM.basePhyStats().disposition(),PhyStats.IS_BONUS))
 		&&(product instanceof MiscMagic)
-		&&(val.absoluteGoldPrice>2.0))
-			val.absoluteGoldPrice/=2;
-
-		return val;
+		&&(goldPrice>2.0))
+			goldPrice/=2;
+		if((C.shelfFlags().contains(ShelfPriceFlag.BEST_PRICE))&&(goldPrice > basePrice))
+			goldPrice = basePrice;
+		return CMLib.utensils().createCost(CostType.GOLD, goldPrice, currency);
 	}
 
 	private final static String[] emptyStringArray = new String[0];
@@ -712,6 +790,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			Resources.submitResource("SYSTEM_HASHED_PRICINGADJUSTMENTS", hashedPriceAdjustments);
 		}
 
+		// yes, this is a race condition, but a profoundly unimportant one, as its a caching optimization.
 		String[] pricingAdjustments = hashedPriceAdjustments.get(factors);
 		if(pricingAdjustments != null)
 			return pricingAdjustments;
@@ -732,6 +811,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			Resources.submitResource("SYSTEM_HASHED_PREJUDICEFACTORS", hashedPrejudiceFactors);
 		}
 
+		// yes, this is a race condition, but a profoundly unimportant one, as its a caching optimization.
 		String[] prejudiceFactors = hashedPrejudiceFactors.get(factors);
 		if(prejudiceFactors != null)
 			return prejudiceFactors;
@@ -752,6 +832,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			Resources.submitResource("SYSTEM_HASHED_PRICINGADJUSTMENTS", hashedPriceAdjustments);
 		}
 
+		// yes, this is a race condition, but a profoundly unimportant one, as its a caching optimization.
 		Pair<Double,String>[] pricingAdjustments = hashedPriceAdjustments.get(factors);
 		if(pricingAdjustments != null)
 			return pricingAdjustments;
@@ -783,6 +864,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				hashedBudgets = new Hashtable<String,Pair<Long,TimeClock.TimePeriod>>();
 				Resources.submitResource("SYSTEM_PARSED_BUDGETS", hashedBudgets);
 			}
+			// yes, this is a race condition, but a profoundly unimportant one, as its a caching optimization.
 			Pair<Long,TimeClock.TimePeriod> budgetVals = hashedBudgets.get(budget);
 			if(budgetVals != null)
 				return budgetVals;
@@ -827,6 +909,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				hashedValueRates = new Hashtable<String,double[]>();
 				Resources.submitResource("SYSTEM_PARSED_DEVALUE_RATES", hashedValueRates);
 			}
+			// yes, this is a race condition, but a profoundly unimportant one, as its a caching optimization.
 			double[] devalueRate = hashedValueRates.get(factors);
 			if(devalueRate != null)
 				return devalueRate;
@@ -848,7 +931,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 
 	protected double getStockSizeDevaluation(final ShopKeeper shop, final Environmental product, final double number)
 	{
-		int num=shop.getShop().numberInStock(product);
+		int num=shop.getShop().numberInStock(null, product);
 		num += (int)Math.round(Math.floor(number/2.0));
 		if(num<=0)
 			return 0.0;
@@ -877,7 +960,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		final double rate=(product instanceof RawMaterial)?rates[1]:rates[0];
 		if(rate<=0.0)
 			return false;
-		final int baseNum=shop.getShop().numberInStock(product);
+		final int baseNum=shop.getShop().numberInStock(null, product);
 		final int num = baseNum + (int)Math.round(Math.floor(number/2.0));
 		if(num<=0)
 			return false;
@@ -898,18 +981,29 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		else
 		if(product instanceof RawMaterial)
 			number = ((RawMaterial)product).basePhyStats().weight();
+		else
+		if(product instanceof AutoBundler)
+			number = ((AutoBundler)product).getBundleSize();
 		return number;
 	}
 
 	@Override
-	public ShopKeeper.ShopPrice pawningPrice(final MOB buyerShopM,
-											 final MOB sellerCustM,
-											 Environmental product,
-											 final ShopKeeper shopKeeper,
-											 final CoffeeShop shop)
+	public Cost pawningPrice(final MOB buyerShopM,
+							 final MOB sellerCustM,
+							 final Environmental product,
+							 final ShopKeeper shopKeeper)
+	{
+		final CoffeeShop shop = shopKeeper.getShop(sellerCustM);
+		return pawningPrice(buyerShopM,sellerCustM,product,shopKeeper,shop);
+	}
+
+	protected Cost pawningPrice(final MOB buyerShopM,
+								final MOB sellerCustM,
+								Environmental product,
+								final ShopKeeper shopKeeper,
+								final CoffeeShop shop)
 	{
 		final double number=getProductCount(product);
-		final ShopKeeper.ShopPrice val=new ShopKeeper.ShopPrice();
 		try
 		{
 			if(product instanceof PackagedItems)
@@ -928,31 +1022,34 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					((RawMaterial) product).setBaseValue( 1);
 			}
 			if(product==null)
-				return val;
-			final int stockPrice=shop.stockPrice(product);
-			if(stockPrice<=-100)
-			{
-				return val;
-			}
+				return CMLib.utensils().createCost(CostType.GOLD, 0.0, CMLib.beanCounter().getCurrency(buyerShopM));
+			ShelfProduct C =shop.getShelfStock(sellerCustM, product);
+			if(C == null)
+				C=CMLib.coffeeShops().createShelfProduct(product, 1, -1, CMLib.beanCounter().getCurrency(buyerShopM));
+			if(C.type() != CostType.GOLD)
+				return CMLib.utensils().createCost(CostType.GOLD, 0.0, ""); // just not interested
 
-			if(stockPrice>=0.0)
-				val.absoluteGoldPrice=stockPrice;
-			else
-				val.absoluteGoldPrice=rawSpecificGoldPrice(product,shop);
-
+			double goldPrice = C.priceD();
+			if(C.priceCode()<0)
+				goldPrice=rawSpecificGoldPrice(product,shop);
+			final double basePrice = goldPrice;
 			if(sellerCustM==null)
 			{
-				val.absoluteGoldPrice *= number;
-				return val;
+				goldPrice *= number;
+				return CMLib.utensils().createCost(CostType.GOLD, goldPrice, CMLib.beanCounter().getCurrency(buyerShopM));
+			}
+			if(!C.shelfFlags().contains(ShelfPriceFlag.NO_PREJUDICE))
+			{
+				double prejudiceFactor=prejudiceFactor(sellerCustM,shopKeeper.getFinalPrejudiceFactors(),true);
+				final Room loc=CMLib.map().roomLocation(shopKeeper);
+				prejudiceFactor*=itemPriceFactor(product,loc,shopKeeper.getFinalItemPricingAdjustments(),true);
+				goldPrice=CMath.mul(prejudiceFactor,goldPrice);
 			}
 
-			double prejudiceFactor=prejudiceFactor(sellerCustM,shopKeeper.getFinalPrejudiceFactors(),true);
-			final Room loc=CMLib.map().roomLocation(shopKeeper);
-			prejudiceFactor*=itemPriceFactor(product,loc,shopKeeper.getFinalItemPricingAdjustments(),true);
-			val.absoluteGoldPrice=CMath.mul(prejudiceFactor,val.absoluteGoldPrice);
-
-			double buyPrice=val.absoluteGoldPrice;
-			if(buyerShopM.isMonster() && (!CMLib.flags().isGolem(buyerShopM)))
+			double buyPrice=goldPrice;
+			if(buyerShopM.isMonster()
+			&& (!CMLib.flags().isGolem(buyerShopM))
+			&&(!C.shelfFlags().contains(ShelfPriceFlag.NO_CHARISMA)))
 			{
 				final double sellerCha=sellerCustM.charStats().getStat(CharStats.STAT_CHARISMA);
 				final double sellerMinCha = (sellerCha < 1) ? 1 : sellerCha;
@@ -962,27 +1059,31 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				buyPrice=(buyPrice/2)+((buyPrice/2)*((sellerMinCha-buyerMinWis)/denom));
 
 			}
-			if(!(product instanceof Ability))
+			if((!(product instanceof Ability))
+			&&(!C.shelfFlags().contains(ShelfPriceFlag.NO_DEPRECIATION)))
 				buyPrice=CMath.mul(buyPrice,1.0-getStockSizeDevaluation(shopKeeper,product,number));
-
-			final double sellPrice=sellingPrice(buyerShopM,sellerCustM,product,shopKeeper,shop, false).absoluteGoldPrice;
+			final Cost sellCost=sellingPrice(buyerShopM,sellerCustM,product,shopKeeper,shop, false);
+			final ShopPrice shopSellPrice = new ShopPrice(sellCost);
+			final double sellPrice = shopSellPrice.absoluteGoldPrice;
 
 			if(buyPrice>sellPrice)
-				val.absoluteGoldPrice=sellPrice;
+				goldPrice=sellPrice;
 			else
-				val.absoluteGoldPrice=buyPrice;
+				goldPrice=buyPrice;
 
-			val.absoluteGoldPrice *= number;
+			goldPrice *= number;
 
-			if(val.absoluteGoldPrice<=0.0)
-				val.absoluteGoldPrice=1.0;
+			if(goldPrice<=0.0)
+				goldPrice=1.0;
+			if((C.shelfFlags().contains(ShelfPriceFlag.BEST_PRICE))&&(goldPrice < basePrice))
+				goldPrice = basePrice;
+			return CMLib.utensils().createCost(CostType.GOLD, goldPrice, CMLib.beanCounter().getCurrency(buyerShopM));
 		}
 		finally
 		{
 			if((number > 1.0)&&(product!=null))
 				product.destroy();
 		}
-		return val;
 	}
 
 	@Override
@@ -1008,7 +1109,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 								  final ShopKeeper shop,
 								  final double maxToPay,
 								  final double maxEverPaid,
-								  final boolean sellNotValue)
+								  final BuySellFlag buyFlag)
 	{
 		if((product==null)
 		||(!shop.doISellThis(product))
@@ -1045,15 +1146,15 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				}
 			}
 		}
-		if((product instanceof Item)
-		&& (!CMLib.law().mayOwnThisItem(sellerCustM, (Item)product))
+		if((!CMLib.law().mayOwnThisItem(sellerCustM, product))
 		&& ((!CMLib.flags().isEvil(buyerShopM))
 			||(CMLib.flags().isLawful(buyerShopM))))
 		{
 			CMLib.commands().postSay(buyerShopM,sellerCustM,L("I don't buy stolen goods."),true,false);
 			return false;
 		}
-		final double yourValue=pawningPrice(buyerShopM,sellerCustM,product,shop, shop.getShop()).absoluteGoldPrice;
+		final MOB priceMOB = (buyFlag == BuySellFlag.WHOLESALE)?null:sellerCustM;
+		final double yourValue=new ShopPrice(pawningPrice(buyerShopM,priceMOB,product,shop)).absoluteGoldPrice;
 		if(yourValue<2)
 		{
 			if(!isLotTooLarge(shop, product))
@@ -1062,12 +1163,13 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 				CMLib.commands().postSay(buyerShopM,sellerCustM,L("I'm not interested in the whole lot, but maybe a smaller count..."),true,false);
 			return false;
 		}
-		if((product instanceof Physical)&&CMLib.flags().isEnspelled((Physical)product) || CMLib.flags().isOnFire((Physical)product))
+		if((product instanceof Physical)
+		&&(CMLib.flags().isEnspelled((Physical)product) || CMLib.flags().isOnFire((Physical)product)))
 		{
 			CMLib.commands().postSay(buyerShopM, sellerCustM, L("I won't buy that in it's present state."), true, false);
 			return false;
 		}
-		if((sellNotValue)&&(yourValue>maxToPay))
+		if((buyFlag != BuySellFlag.INFO)&&(yourValue>maxToPay))
 		{
 			if(yourValue>maxEverPaid)
 				CMLib.commands().postSay(buyerShopM,sellerCustM,L("That's way out of my price range! Try AUCTIONing it."),true,false);
@@ -1124,14 +1226,16 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 								  final MOB buyerCustM,
 								  final Environmental product,
 								  final ShopKeeper shop,
-								  final boolean buyNotView)
+								  final BuySellFlag buyFlag)
 	{
+		final CoffeeShop shopItems = shop.getShop(buyerCustM);
 		if((product!=null)
-		&&(shop.getShop().doIHaveThisInStock("$"+product.Name()+"$",buyerCustM)))
+		&&(shopItems.doIHaveThisInStock("$"+product.Name()+"$",buyerCustM)))
 		{
-			if(buyNotView)
+			if(buyFlag != BuySellFlag.INFO)
 			{
-				final ShopKeeper.ShopPrice price=sellingPrice(sellerShopM,buyerCustM,product,shop,shop.getShop(), true);
+				final MOB priceM = (buyFlag==BuySellFlag.WHOLESALE)?null:buyerCustM;
+				final ShopPrice price=new ShopPrice(sellingPrice(sellerShopM,priceM,product,shop,shopItems, true));
 				if((price.experiencePrice>0)&&(price.experiencePrice>buyerCustM.getExperience()))
 				{
 					CMLib.commands().postSay(sellerShopM,buyerCustM,L("You aren't experienced enough to buy @x1.",product.name()),false,false);
@@ -1149,8 +1253,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					return false;
 				}
 			}
-			if((product instanceof Item)
-			&&(buyNotView))
+			if((product instanceof Item)&&(buyFlag != BuySellFlag.INFO))
 			{
 				if(((Item)product).phyStats().level()>buyerCustM.phyStats().level())
 				{
@@ -1238,7 +1341,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					teacher.destroy();
 				}
 				else
-				if(buyNotView)
+				if(buyFlag != BuySellFlag.INFO)
 				{
 					final Ability A=(Ability)product;
 					if(A.canTarget(Ability.CAN_MOBS))
@@ -1270,12 +1373,24 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 	}
 
 	@Override
-	public String getListInventory(final MOB seller,
-								   final MOB buyer,
-								   final List<? extends Environmental> rawInventory,
-								   final int limit,
-								   final ShopKeeper shop,
-								   final String mask)
+	public String composeFormattedListInventory(final MOB seller,
+												final MOB buyer,
+												final List<? extends Environmental> rawInventory,
+												final int limit,
+												final ShopKeeper shop,
+												final String mask)
+	{
+		return composeFormattedListInventory(seller,buyer,rawInventory,limit,shop,shop.getShop(buyer),mask);
+	}
+
+	@Override
+	public String composeFormattedListInventory(final MOB seller,
+												final MOB buyer,
+												final List<? extends Environmental> rawInventory,
+												final int limit,
+												final ShopKeeper shop,
+												final CoffeeShop shopItems,
+												final String mask)
 	{
 		final StringBuilder str=new StringBuilder("");
 		int csize=0;
@@ -1297,11 +1412,11 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 							   ||(shop.isSold(ShopKeeper.DEAL_CSHIPSELLER)))?1:2;
 			final int totalWidth=CMLib.lister().fixColWidth(60.0/totalCols,buyer);
 			String showPrice=null;
-			ShopKeeper.ShopPrice price=null;
+			ShopPrice price=null;
 			for(int i=0;i<inventory.size();i++)
 			{
 				E=inventory.get(i);
-				price=sellingPrice(seller,buyer,E,shop,shop.getShop(), true);
+				price=new ShopPrice(sellingPrice(seller,buyer,E,shop,shopItems, true));
 				if((price.experiencePrice>0)&&(((""+price.experiencePrice).length()+2)>(4+csize)))
 					csize=(""+price.experiencePrice).length()-2;
 				else
@@ -1329,7 +1444,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			{
 				prodWidth-=5;
 				c="^x["+CMStrings.padRight(L("Cost"),4+csize)+"] "
-						+CMStrings.padRight(L("[##]"),4)+" "
+						+CMStrings.padRight(("[##]"),4)+" "
 						+CMStrings.padRight(L("Product"),prodWidth);
 			}
 			else
@@ -1341,7 +1456,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			for(int i=0;i<inventory.size();i++)
 			{
 				E=inventory.get(i);
-				price=sellingPrice(seller,buyer,E,shop,shop.getShop(), true);
+				price = new ShopPrice(sellingPrice(seller,buyer,E,shop,shopItems, true));
 				col=null;
 				if(csize >= 0)
 				{
@@ -1357,7 +1472,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					col="";
 				if(seller == buyer)
 				{
-					int num = shop.getShop().numberInStock(E);
+					int num = shopItems.numberInStock(buyer, E);
 					if(num > 9999)
 						num = 9999;
 					else
@@ -1390,6 +1505,8 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		}
 		if(str.length()==0)
 		{
+			if(shop instanceof CraftBroker)
+				return "";
 			if(shop instanceof Librarian)
 				return seller.name()+" has nothing left to loan.";
 			else
@@ -1487,7 +1604,9 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 	public double transactPawn(final MOB shopkeeper,
 							   final MOB pawner,
 							   final ShopKeeper shop,
-							   final Environmental product)
+							   final Environmental product,
+							   final CoffeeShop shopItems,
+							   final BuySellFlag flag)
 	{
 		final Environmental rawSoldItem=product;
 		final Environmental coreSoldItem;
@@ -1504,7 +1623,9 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		}
 		if((coreSoldItem!=null)&&(shop.doISellThis(coreSoldItem)))
 		{
-			final double val=pawningPrice(shopkeeper,pawner,rawSoldItem,shop, shop.getShop()).absoluteGoldPrice;
+			final MOB priceM = (flag == BuySellFlag.WHOLESALE)?null:pawner;
+			final ShopPrice price = new ShopPrice(pawningPrice(shopkeeper,priceM,rawSoldItem,shop,shopItems));
+			final double val=price.absoluteGoldPrice;
 			final String currency=CMLib.beanCounter().getCurrency(shopkeeper);
 			if(!(shopkeeper instanceof ShopKeeper))
 				CMLib.beanCounter().subtractMoney(shopkeeper,currency,val);
@@ -1513,26 +1634,28 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			pawner.tell(L("@x1 pays you @x2 for @x3.",shopkeeper.name(),CMLib.beanCounter().nameCurrencyShort(shopkeeper,val),rawSoldItem.name()));
 			if(rawSoldItem instanceof Item)
 			{
-				List<Item> V=null;
+				List<Item> contentsOfSoldItem=null;
 				if(rawSoldItem instanceof Container)
-					V=((Container)rawSoldItem).getDeepContents();
+					contentsOfSoldItem=((Container)rawSoldItem).getDeepContents();
 				((Item)rawSoldItem).unWear();
 				((Item)rawSoldItem).removeFromOwnerContainer();
-				if(V!=null)
-				for(int v=0;v<V.size();v++)
-					V.get(v).removeFromOwnerContainer();
+				if(contentsOfSoldItem!=null)
+				{
+					for(int v=0;v<contentsOfSoldItem.size();v++)
+						contentsOfSoldItem.get(v).removeFromOwnerContainer();
+				}
 				if(coreSoldItem instanceof Physical)
 				{
 					final Ability privateEffect=((Physical)coreSoldItem).fetchEffect("Prop_PrivateProperty");
 					if(privateEffect != null)
 						((Physical)coreSoldItem).delEffect(privateEffect);
 				}
-				shop.getShop().addStoreInventory(coreSoldItem,number,-1);
-				if(V!=null)
+				shopItems.addStoreInventory(coreSoldItem,number,-1);
+				if(contentsOfSoldItem!=null)
 				{
-					for(int v=0;v<V.size();v++)
+					for(int v=0;v<contentsOfSoldItem.size();v++)
 					{
-						final Item item2=V.get(v);
+						final Item item2=contentsOfSoldItem.get(v);
 						if(!shop.doISellThis(item2)||(item2 instanceof DoorKey))
 							item2.destroy();
 						else
@@ -1540,7 +1663,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 							final Ability privateEffect=item2.fetchEffect("Prop_PrivateProperty");
 							if(privateEffect != null)
 								item2.delEffect(privateEffect);
-							shop.getShop().addStoreInventory(item2,1,-1);
+							shopItems.addStoreInventory(item2,1,-1);
 						}
 					}
 				}
@@ -1555,14 +1678,14 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					A.setOwnerName("");
 				newMOB.setLiegeID("");
 				newMOB.setClan("", Integer.MIN_VALUE); // delete all sequence
-				shop.getShop().addStoreInventory(newMOB);
+				shopItems.addStoreInventory(newMOB);
 				((MOB)product).setFollowing(null);
 				if((((MOB)product).basePhyStats().rejuv()>0)
 				&&(((MOB)product).basePhyStats().rejuv()!=PhyStats.NO_REJUV)
 				&&(((MOB)product).getStartRoom()!=null))
 					((MOB)product).killMeDead(false);
 				else
-					((MOB)product).destroy();
+					product.destroy();
 			}
 			else
 			if(product instanceof Ability)
@@ -1579,12 +1702,13 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 								  final MOB buyerM,
 								  final ShopKeeper shop,
 								  final Environmental product,
-								  final boolean sellerGetsPaid)
+								  final BuySellFlag flag)
 	{
 		if((sellerM==null)||(sellerM.location()==null)||(buyerM==null)||(shop==null)||(product==null))
 			return;
 		final Room room=sellerM.location();
-		final ShopKeeper.ShopPrice price=sellingPrice(sellerM,buyerM,product,shop,shop.getShop(), true);
+		final MOB priceM = (flag == BuySellFlag.WHOLESALE)?null:buyerM;
+		final ShopPrice price=new ShopPrice(sellingPrice(sellerM,priceM,product,shop,shop.getShop(buyerM), true));
 		if(price.absoluteGoldPrice>0.0)
 		{
 			CMLib.beanCounter().subtractMoney(buyerM,CMLib.beanCounter().getCurrency(sellerM),price.absoluteGoldPrice);
@@ -1600,11 +1724,12 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					final Container treasuryContainer=treas.container;
 					if(treasuryR!=null)
 					{
-						final double taxAmount=totalFunds-sellingPrice(sellerM,buyerM,product,shop,shop.getShop(), false).absoluteGoldPrice;
+						final double taxAmount=totalFunds-
+								new ShopPrice(sellingPrice(sellerM,buyerM,product,shop,shop.getShop(buyerM), false)).absoluteGoldPrice;
 						totalFunds-=taxAmount;
 						final Coins COIN=CMLib.beanCounter().makeBestCurrency(CMLib.beanCounter().getCurrency(sellerM),taxAmount,treasuryR,treasuryContainer);
 						if(COIN!=null)
-							COIN.putCoinsBack();
+							COIN.autoBundle();
 					}
 				}
 			}
@@ -1621,7 +1746,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 															totalFunds);
 				}
 			}
-			if(sellerGetsPaid)
+			if(flag != BuySellFlag.INFO)
 				CMLib.beanCounter().giveSomeoneMoney(sellerM,sellerM,CMLib.beanCounter().getCurrency(sellerM),totalFunds);
 		}
 		if(price.questPointPrice>0)
@@ -1802,151 +1927,323 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 	}
 
 	@Override
-	public List<Environmental> addRealEstateTitles(final List<Environmental> productsV, final MOB buyer, final CoffeeShop shop, final Room myRoom)
+	public ShopProvider createRealEstateProvider()
 	{
-		if((myRoom==null)||(buyer==null))
-			return productsV;
-		final Area myArea=myRoom.getArea();
-		String name=buyer.Name();
-		Pair<Clan,Integer> buyerClanPair=null;
-		final TreeSet<String> foundNames = new TreeSet<String>();
-		if(shop.isSold(ShopKeeper.DEAL_CLANDSELLER)
-		&&((buyerClanPair=CMLib.clans().findPrivilegedClan(buyer, Clan.Function.PROPERTY_OWNER))!=null))
-			name=buyerClanPair.first.clanID();
-		if((shop.isSold(ShopKeeper.DEAL_LANDSELLER)||(buyerClanPair!=null))
-		&&(myArea!=null))
+		return new ShopProvider()
 		{
-			final Set<LandTitle> titles=new HashSet<LandTitle>();
-			final Map<Room,LandTitle> roomTitleMap = new HashMap<Room, LandTitle>();
-			final LegalLibrary law = CMLib.law();
-			for(final Enumeration<Room> r=myArea.getProperMap();r.hasMoreElements();)
+			@Override
+			public String ID()
 			{
-				final Room R=r.nextElement();
-				final LandTitle T=law.getLandTitle(R);
-				if(T!=null)
-				{
-					if((!titles.contains(T))
-					&&(!foundNames.contains(T.getTitleID())))
-					{
-						foundNames.add(T.getTitleID());
-						titles.add(T);
-					}
-					roomTitleMap.put(R, T);
-				}
+				return "RealEstateShopProvider";
 			}
 
-			for(final LandTitle T : titles)
+			@Override
+			public String name()
 			{
-				final String towner=T.getOwnerName();
-				if((towner.length()>0) // someone elses title, so never ever list it
-				&&(!towner.equals(name))
-				&&((!towner.equals(buyer.getLiegeID()))||(!buyer.isMarriedToLiege())))
-					continue;
-
-				boolean skipThisOne=false;
-				final WorldMap map=CMLib.map();
-				// it is OK if this is in a thin area, since is part is only checking
-				// if this cached titled room is adjacent to one owned by someone else,
-				// and therefore should not be shown.  In this case, it will force-cache
-				// the adjacent rooms for this purpose.
-				for(final Room R : T.getTitledRooms())
-				{
-					for(int d=0;d<Directions.NUM_DIRECTIONS();d++)
-					{
-						final Room R2=R.getRoomInDir(d);
-						if((R2 == null)||(map.getExtendedRoomID(R2).length()==0))
-							continue;
-						final LandTitle r2T=roomTitleMap.get(R2);
-						if(r2T==null)
-						{
-							skipThisOne = false; // we are connected to unowned room (or another area) -- WIN!
-							break;
-						}
-						if((r2T.getOwnerName().equals(name))
-						||(r2T.getOwnerName().equals(buyer.getLiegeID())&&(buyer.isMarriedToLiege())))
-						{
-							skipThisOne = false; // we are connected to one of OUR rooms -- WIN!
-							break;
-						}
-						if(r2T.getOwnerName().length()>0) // we are connected to someone else .. possibly boo
-							skipThisOne=true;
-					}
-				}
-				if(!skipThisOne)
-				{
-					final Item I=CMClass.getItem("GenTitle");
-					((LandTitle)I).setLandPropertyID(T.landPropertyID());
-					if((((LandTitle)I).getOwnerName().length()>0)
-					&&(!I.Name().endsWith(" (Copy)")))
-						I.setName(L("@x1 (Copy)",I.Name()));
-					else
-					if((T.getOwnerName().length()==0)
-					&&(I.Name().endsWith(" (Copy)")))
-						I.setName(I.Name().substring(0,I.Name().length()-7));
-					I.text();
-					I.recoverPhyStats();
-					productsV.add(I);
-				}
+				return ID();
 			}
-		}
 
-		if(shop.isSold(ShopKeeper.DEAL_SHIPSELLER))
-		{
-			final PlayerStats pStats = buyer.playerStats();
-			if((pStats != null)&&(pStats.getExtItems()!=null))
-				this.addShipProperty(buyer, productsV, pStats.getExtItems());
-		}
-		if(shop.isSold(ShopKeeper.DEAL_CSHIPSELLER))
-		{
-			buyerClanPair=CMLib.clans().findPrivilegedClan(buyer, Clan.Function.PROPERTY_OWNER);
-			if((buyerClanPair != null)&&(buyerClanPair.first!=null)&&(buyerClanPair.first.getExtItems()!=null))
-				this.addShipProperty(buyer, productsV, buyerClanPair.first.getExtItems());
-		}
-
-		if(productsV.size()<2)
-			return productsV;
-		// this is actually returned
-		final List<Environmental> finalTitleList=new Vector<Environmental>(productsV.size());
-		LandTitle L=null;
-		LandTitle L2=null;
-		int x=-1;
-		int x2=-1;
-		while(productsV.size()>0)
-		{
-			if(((!(productsV.get(0) instanceof LandTitle)))
-			||((x=(L=(LandTitle)productsV.get(0)).landPropertyID().lastIndexOf('#'))<0))
+			@Override
+			public CMObject newInstance()
 			{
-				if(finalTitleList.size()==0)
-					finalTitleList.add(productsV.remove(0));
-				else
-					finalTitleList.add(0,productsV.remove(0));
+				return this;
 			}
-			else
+
+			@Override
+			public CMObject copyOf()
 			{
-				int lowest=CMath.s_int(L.landPropertyID().substring(x+1).trim());
-				int chk=0;
-				for(int v=1;v<productsV.size();v++)
+				return this;
+			}
+
+			@Override
+			public void initializeClass()
+			{
+			}
+
+			@Override
+			public int compareTo(final CMObject o)
+			{
+				return Integer.compare(System.identityHashCode(this), System.identityHashCode(o));
+			}
+
+			@Override
+			public ShelfProduct claim(final Environmental product, final MOB buyer, final CoffeeShop shop, final Room myRoom)
+			{
+				if((!(product instanceof LandTitle))||(myRoom==null)||(myRoom.getArea()==null))
+					return null;
+				final Area myArea=myRoom.getArea();
+				final LandTitle T = (LandTitle)product;
+				final String currency = CMLib.beanCounter().getCurrency(shop.shopKeeper());
+				if(myArea.isRoom(T.getATitledRoom()))
+					return CMLib.coffeeShops().createShelfProduct(product, 1, -1, currency);
+				return null;
+			}
+
+			@Override
+			public Collection<ShelfProduct> getStock(final MOB buyer, final CoffeeShop shop, final Room myRoom)
+			{
+				List<Environmental> productsV = new ArrayList<Environmental>();
+				if((myRoom==null)||(buyer==null))
+					return new ArrayList<ShelfProduct>(1);
+				final Area myArea=myRoom.getArea();
+				String name=buyer.Name();
+				Pair<Clan,Integer> buyerClanPair=null;
+				final TreeSet<String> foundNames = new TreeSet<String>();
+				if(shop.isSold(ShopKeeper.DEAL_CLANDSELLER)
+				&&((buyerClanPair=CMLib.clans().findPrivilegedClan(buyer, Clan.Function.PROPERTY_OWNER))!=null))
+					name=buyerClanPair.first.clanID();
+				if((shop.isSold(ShopKeeper.DEAL_LANDSELLER)||(buyerClanPair!=null))
+				&&(myArea!=null))
 				{
-					if(productsV.get(v) instanceof LandTitle)
+					final Set<LandTitle> titles=new HashSet<LandTitle>();
+					final Map<Room,LandTitle> roomTitleMap = new HashMap<Room, LandTitle>();
+					final LegalLibrary law = CMLib.law();
+					for(final Enumeration<Room> r=myArea.getProperMap();r.hasMoreElements();)
 					{
-						L2=(LandTitle)productsV.get(v);
-						x2=L2.landPropertyID().lastIndexOf('#');
-						if(x2>0)
+						final Room R=r.nextElement();
+						final LandTitle T=law.getLandTitle(R);
+						if(T!=null)
 						{
-							chk=CMath.s_int(L2.landPropertyID().substring(x2+1).trim());
-							if(chk<lowest)
+							if((!titles.contains(T))
+							&&(!foundNames.contains(T.getTitleID())))
 							{
-								lowest=chk;
-								L=L2;
+								foundNames.add(T.getTitleID());
+								titles.add(T);
+							}
+							roomTitleMap.put(R, T);
+						}
+					}
+
+					for(final LandTitle T : titles)
+					{
+						final String towner=T.getOwnerName();
+						if((towner.length()>0) // someone elses title, so never ever list it
+						&&(!towner.equals(name))
+						&&((!towner.equals(buyer.getLiegeID()))||(!buyer.isMarriedToLiege())))
+							continue;
+
+						boolean skipThisOne=false;
+						final WorldMap map=CMLib.map();
+						// it is OK if this is in a thin area, since is part is only checking
+						// if this cached titled room is adjacent to one owned by someone else,
+						// and therefore should not be shown.  In this case, it will force-cache
+						// the adjacent rooms for this purpose.
+						for(final Room R : T.getTitledRooms())
+						{
+							for(int d=0;d<Directions.NUM_DIRECTIONS();d++)
+							{
+								final Room R2=R.getRoomInDir(d);
+								if((R2 == null)||(map.getExtendedRoomID(R2).length()==0))
+									continue;
+								final LandTitle r2T=roomTitleMap.get(R2);
+								if(r2T==null)
+								{
+									skipThisOne = false; // we are connected to unowned room (or another area) -- WIN!
+									break;
+								}
+								if((r2T.getOwnerName().equals(name))
+								||(r2T.getOwnerName().equals(buyer.getLiegeID())&&(buyer.isMarriedToLiege())))
+								{
+									skipThisOne = false; // we are connected to one of OUR rooms -- WIN!
+									break;
+								}
+								if(r2T.getOwnerName().length()>0) // we are connected to someone else .. possibly boo
+									skipThisOne=true;
 							}
 						}
+						if(!skipThisOne)
+						{
+							final Item I=CMClass.getItem("GenTitle");
+							((LandTitle)I).setLandPropertyID(T.landPropertyID());
+							if((((LandTitle)I).getOwnerName().length()>0)
+							&&(!I.Name().endsWith(" (Copy)")))
+								I.setName(L("@x1 (Copy)",I.Name()));
+							else
+							if((T.getOwnerName().length()==0)
+							&&(I.Name().endsWith(" (Copy)")))
+								I.setName(I.Name().substring(0,I.Name().length()-7));
+							I.text();
+							I.recoverPhyStats();
+							productsV.add(I);
+						}
 					}
 				}
-				productsV.remove(L);
-				finalTitleList.add(L);
+
+				if(shop.isSold(ShopKeeper.DEAL_SHIPSELLER))
+				{
+					final PlayerStats pStats = buyer.playerStats();
+					if((pStats != null)&&(pStats.getExtItems()!=null))
+						addShipProperty(buyer, productsV, pStats.getExtItems());
+				}
+				if(shop.isSold(ShopKeeper.DEAL_CSHIPSELLER))
+				{
+					buyerClanPair=CMLib.clans().findPrivilegedClan(buyer, Clan.Function.PROPERTY_OWNER);
+					if((buyerClanPair != null)&&(buyerClanPair.first!=null)&&(buyerClanPair.first.getExtItems()!=null))
+						addShipProperty(buyer, productsV, buyerClanPair.first.getExtItems());
+				}
+
+				if(productsV.size()>2)
+				{
+					final List<Environmental> finalTitleList=new ArrayList<Environmental>(productsV.size());
+					LandTitle L=null;
+					LandTitle L2=null;
+					int x=-1;
+					int x2=-1;
+					while(productsV.size()>0)
+					{
+						if(((!(productsV.get(0) instanceof LandTitle)))
+						||((x=(L=(LandTitle)productsV.get(0)).landPropertyID().lastIndexOf('#'))<0))
+						{
+							if(finalTitleList.size()==0)
+								finalTitleList.add(productsV.remove(0));
+							else
+								finalTitleList.add(0,productsV.remove(0));
+						}
+						else
+						{
+							int lowest=CMath.s_int(L.landPropertyID().substring(x+1).trim());
+							int chk=0;
+							for(int v=1;v<productsV.size();v++)
+							{
+								if(productsV.get(v) instanceof LandTitle)
+								{
+									L2=(LandTitle)productsV.get(v);
+									x2=L2.landPropertyID().lastIndexOf('#');
+									if(x2>0)
+									{
+										chk=CMath.s_int(L2.landPropertyID().substring(x2+1).trim());
+										if(chk<lowest)
+										{
+											lowest=chk;
+											L=L2;
+										}
+									}
+								}
+							}
+							productsV.remove(L);
+							finalTitleList.add(L);
+						}
+					}
+					productsV=finalTitleList;
+				}
+				final ShoppingLibrary shops = CMLib.coffeeShops();
+				final List<ShelfProduct> finalProducts = new ArrayList<ShelfProduct>(productsV.size()); // don't cache me, im not thread safe!
+				final String currency = CMLib.beanCounter().getCurrency(shop.shopKeeper());
+				for(final Environmental E : productsV)
+					finalProducts.add(shops.createShelfProduct(E, 1, -1, currency));
+				return finalProducts;
 			}
+		};
+	}
+
+	@Override
+	public ShelfProduct createShelfProduct(final Environmental E, final int numEs, final int priceCd, final String currency)
+	{
+		final Cost C;
+		if((E==null)||(priceCd==-1))
+			C = CMLib.utensils().createCost(CostType.GOLD, 0.0, "");
+		else
+		if(priceCd <=-100)
+		{
+			if(priceCd <=-1000)
+				C = CMLib.utensils().createCost(CostType.XP, (priceCd*-1)-1000, null);
+			else
+				C = CMLib.utensils().createCost(CostType.QP, (priceCd*-1)-100, null);
 		}
-		return finalTitleList;
+		else
+			C = CMLib.utensils().createCost(CostType.GOLD, priceCd, currency);
+		return new ShelfProduct()
+		{
+			private Environmental product = E;
+			private int number = numEs;
+			private int priceCode = priceCd;
+			private final Cost cost = C;
+			private final Set<ShelfPriceFlag> flags = new HashSet<ShelfPriceFlag>();
+
+			@Override
+			public int hashCode()
+			{
+				return Objects.hash(product, Integer.valueOf(number), Integer.valueOf(priceCode));
+			}
+
+			@Override
+			public Environmental product()
+			{
+				return product;
+			}
+
+			@Override
+			public int number()
+			{
+				return number;
+			}
+
+			@Override
+			public int priceCode()
+			{
+				return priceCode;
+			}
+
+			@Override
+			public void adjNumber(final int adj)
+			{
+				number += adj;
+			}
+
+			@Override
+			public void setPriceCode(final int priceCode)
+			{
+				this.priceCode = priceCode;
+			}
+
+			@Override
+			public void replaceProduct(final Environmental product)
+			{
+				this.product = product;
+			}
+
+			@Override
+			public String value()
+			{
+				return cost.value();
+			}
+
+			@Override
+			public double priceD()
+			{
+				return cost.priceD();
+			}
+
+			@Override
+			public int priceI()
+			{
+				return cost.priceI();
+			}
+
+			@Override
+			public CostType type()
+			{
+				return cost.type();
+			}
+
+			@Override
+			public String currency()
+			{
+				return cost.currency();
+			}
+
+			@Override
+			public Cost valueOf(final String str)
+			{
+				return cost.valueOf(str);
+			}
+
+			@Override
+			public Set<ShelfPriceFlag> shelfFlags()
+			{
+				return flags;
+			}
+		};
 	}
 
 	@Override
@@ -1964,7 +2261,95 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			mob.tell(whoIgnores,null,null,L("<S-NAME> appear(s) to be ignoring you."));
 			return false;
 		}
+		if((whoIgnores != null)
+		&&(whoIgnores.amDead() || whoIgnores.isInCombat()))
+		{
+			mob.tell(whoIgnores,null,null,L("<S-NAME> appear(s) to be too busy right now."));
+			return false;
+		}
 		return true;
+	}
+
+	@Override
+	public String localizedStoreItemTerm(final int soldCodeIndex)
+	{
+		switch(soldCodeIndex)
+		{
+		case ShopKeeper.DEAL_GENERAL:
+			return L("General items");
+		case ShopKeeper.DEAL_ARMOR:
+			return L("Armor");
+		case ShopKeeper.DEAL_MAGIC:
+			return L("Miscellaneous Magic Items");
+		case ShopKeeper.DEAL_WEAPONS:
+			return L("Weapons");
+		case ShopKeeper.DEAL_PETS:
+			return L("Pets and Animals");
+		case ShopKeeper.DEAL_LEATHER:
+			return L("Leather");
+		case ShopKeeper.DEAL_INVENTORYONLY:
+			return L("Inventory");
+		case ShopKeeper.DEAL_TRAINER:
+			return L("Skill training");
+		case ShopKeeper.DEAL_CASTER:
+			return L("Spells/Prayers");
+		case ShopKeeper.DEAL_ALCHEMIST:
+			return L("Potions");
+		case ShopKeeper.DEAL_INNKEEPER:
+			return L("Inn Keeper services");
+		case ShopKeeper.DEAL_JEWELLER:
+			return L("Precious stones and jewellery");
+		case ShopKeeper.DEAL_BANKER:
+			return L("Banking services");
+		case ShopKeeper.DEAL_CLANBANKER:
+			return L("Clan Banking services");
+		case ShopKeeper.DEAL_LANDSELLER:
+			return L("Real estate");
+		case ShopKeeper.DEAL_CLANDSELLER:
+			return L("Clan estates");
+		case ShopKeeper.DEAL_ANYTECHNOLOGY:
+			return L("Any technology");
+		case ShopKeeper.DEAL_BUTCHER:
+			return L("Meats");
+		case ShopKeeper.DEAL_FOODSELLER:
+			return L("Foodstuff");
+		case ShopKeeper.DEAL_GROWER:
+			return L("Vegetables");
+		case ShopKeeper.DEAL_HIDESELLER:
+			return L("Hides and Furs");
+		case ShopKeeper.DEAL_LUMBERER:
+			return L("Lumber");
+		case ShopKeeper.DEAL_METALSMITH:
+			return L("Metal ores");
+		case ShopKeeper.DEAL_STONEYARDER:
+			return L("Stone and rock");
+		case ShopKeeper.DEAL_SHIPSELLER:
+			return L("Ships");
+		case ShopKeeper.DEAL_CSHIPSELLER:
+			return L("Clan Ships");
+		case ShopKeeper.DEAL_SLAVES:
+			return L("Slaves");
+		case ShopKeeper.DEAL_CHILDREN:
+			return L("Children");
+		case ShopKeeper.DEAL_POSTMAN:
+			return L("Postman services");
+		case ShopKeeper.DEAL_CLANPOSTMAN:
+			return L("Clan Postman services");
+		case ShopKeeper.DEAL_AUCTIONEER:
+			return L("Auctioneer services");
+		case ShopKeeper.DEAL_INSTRUMENTS:
+			return L("Musical instruments");
+		case ShopKeeper.DEAL_BOOKS:
+			return L("Books");
+		case ShopKeeper.DEAL_READABLES:
+			return L("Readables");
+		case ShopKeeper.DEAL_CLOTHSPINNER:
+			return L("Cloths");
+		case ShopKeeper.DEAL_STOCKBROKER:
+			return L("Stocks and Bonds");
+		default:
+			return L("Anything");
+		}
 	}
 
 	@Override
@@ -1975,123 +2360,14 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		if(shop.isSold(ShopKeeper.DEAL_ANYTHING))
 			return L("*Anything*");
 
-		final Vector<String> V=new Vector<String>();
+		final List<String> V=new ArrayList<String>();
 		for(int d=1;d<ShopKeeper.DEAL_DESCS.length;d++)
 		{
 			if(shop.isSold(d))
-			{
-				switch(d)
-				{
-				case ShopKeeper.DEAL_GENERAL:
-					V.addElement(L("General items"));
-					break;
-				case ShopKeeper.DEAL_ARMOR:
-					V.addElement(L("Armor"));
-					break;
-				case ShopKeeper.DEAL_MAGIC:
-					V.addElement(L("Miscellaneous Magic Items"));
-					break;
-				case ShopKeeper.DEAL_WEAPONS:
-					V.addElement(L("Weapons"));
-					break;
-				case ShopKeeper.DEAL_PETS:
-					V.addElement(L("Pets and Animals"));
-					break;
-				case ShopKeeper.DEAL_LEATHER:
-					V.addElement(L("Leather"));
-					break;
-				case ShopKeeper.DEAL_INVENTORYONLY:
-					V.addElement(L("Only my Inventory"));
-					break;
-				case ShopKeeper.DEAL_TRAINER:
-					V.addElement(L("Training in skills/spells/prayers/songs"));
-					break;
-				case ShopKeeper.DEAL_CASTER:
-					V.addElement(L("Caster of spells/prayers"));
-					break;
-				case ShopKeeper.DEAL_ALCHEMIST:
-					V.addElement(L("Potions"));
-					break;
-				case ShopKeeper.DEAL_INNKEEPER:
-					V.addElement(L("My services as an Inn Keeper"));
-					break;
-				case ShopKeeper.DEAL_JEWELLER:
-					V.addElement(L("Precious stones and jewellery"));
-					break;
-				case ShopKeeper.DEAL_BANKER:
-					V.addElement(L("My services as a Banker"));
-					break;
-				case ShopKeeper.DEAL_CLANBANKER:
-					V.addElement(L("My services as a Banker to Clans"));
-					break;
-				case ShopKeeper.DEAL_LANDSELLER:
-					V.addElement(L("Real estate"));
-					break;
-				case ShopKeeper.DEAL_CLANDSELLER:
-					V.addElement(L("Clan estates"));
-					break;
-				case ShopKeeper.DEAL_ANYTECHNOLOGY:
-					V.addElement(L("Any technology"));
-					break;
-				case ShopKeeper.DEAL_BUTCHER:
-					V.addElement(L("Meats"));
-					break;
-				case ShopKeeper.DEAL_FOODSELLER:
-					V.addElement(L("Foodstuff"));
-					break;
-				case ShopKeeper.DEAL_GROWER:
-					V.addElement(L("Vegetables"));
-					break;
-				case ShopKeeper.DEAL_HIDESELLER:
-					V.addElement(L("Hides and Furs"));
-					break;
-				case ShopKeeper.DEAL_LUMBERER:
-					V.addElement(L("Lumber"));
-					break;
-				case ShopKeeper.DEAL_METALSMITH:
-					V.addElement(L("Metal ores"));
-					break;
-				case ShopKeeper.DEAL_STONEYARDER:
-					V.addElement(L("Stone and rock"));
-					break;
-				case ShopKeeper.DEAL_SHIPSELLER:
-					V.addElement(L("Ships"));
-					break;
-				case ShopKeeper.DEAL_CSHIPSELLER:
-					V.addElement(L("Clan Ships"));
-					break;
-				case ShopKeeper.DEAL_SLAVES:
-					V.addElement(L("Slaves"));
-					break;
-				case ShopKeeper.DEAL_POSTMAN:
-					V.addElement(L("My services as a Postman"));
-					break;
-				case ShopKeeper.DEAL_CLANPOSTMAN:
-					V.addElement(L("My services as a Postman for Clans"));
-					break;
-				case ShopKeeper.DEAL_AUCTIONEER:
-					V.addElement(L("My services as an Auctioneer"));
-					break;
-				case ShopKeeper.DEAL_INSTRUMENTS:
-					V.addElement(L("Musical instruments"));
-					break;
-				case ShopKeeper.DEAL_BOOKS:
-					V.addElement(L("Books"));
-					break;
-				case ShopKeeper.DEAL_READABLES:
-					V.addElement(L("Readables"));
-					break;
-				case ShopKeeper.DEAL_CLOTHSPINNER:
-					V.addElement(L("Cloths"));
-					break;
-				default:
-					V.addElement(L("... I have no idea WHAT I sell"));
-					break;
-				}
-			}
+				V.add(localizedStoreItemTerm(d));
 		}
 		if((keeper!=null)&&(keeper.getWhatIsSoldZappermask().length()>0))
-			V.addElement(CMLib.masking().maskDesc(keeper.getWhatIsSoldZappermask()));
+			V.add(CMLib.masking().maskDesc(keeper.getWhatIsSoldZappermask()));
 		return CMParms.toListString(V);
 	}
 
@@ -2101,7 +2377,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 		switch(dealCode)
 		{
 		case ShopKeeper.DEAL_ANYTHING:
-			chk = !(E instanceof LandTitle);
+			chk = (!(E instanceof LandTitle)) && (!CMLib.flags().isAgedChild(E));
 			break;
 		case ShopKeeper.DEAL_ARMOR:
 			chk = (E instanceof Armor);
@@ -2123,7 +2399,8 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					&&(!(E instanceof LandTitle))
 					&&(!(E instanceof Boardable))
 					&&(!(E instanceof RawMaterial))
-					&&(!(E instanceof Ability)));
+					&&(!(E instanceof Ability)))
+					&&(!(E instanceof CagedAnimal));
 			break;
 		case ShopKeeper.DEAL_LEATHER:
 			chk = ((E instanceof Item)
@@ -2131,10 +2408,49 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 					&&(!(E instanceof RawMaterial)));
 			break;
 		case ShopKeeper.DEAL_PETS:
-			chk = ((E instanceof MOB)&&(CMLib.flags().isAnimalIntelligence((MOB)E)));
+			if(E instanceof CagedAnimal)
+			{
+				MOB M=null;
+				try
+				{
+					M = ((CagedAnimal)E).unCageMe();
+					chk = CMLib.flags().isAnimalIntelligence((MOB)E);
+				}
+				finally
+				{
+					if(M != null)
+						M.destroy();
+				}
+			}
+			else
+				chk = ((E instanceof MOB)&&(CMLib.flags().isAnimalIntelligence((MOB)E)));
 			break;
 		case ShopKeeper.DEAL_SLAVES:
-			chk = ((E instanceof MOB)&&(!CMLib.flags().isAnimalIntelligence((MOB)E)));
+			if(E instanceof CagedAnimal)
+			{
+				MOB M=null;
+				try
+				{
+					M = ((CagedAnimal)E).unCageMe();
+					chk = (!CMLib.flags().isAnimalIntelligence((MOB)E)) && CMLib.flags().isASlave((MOB)E);
+				}
+				finally
+				{
+					if(M != null)
+						M.destroy();
+				}
+			}
+			else
+				chk = (E instanceof MOB)&&(!CMLib.flags().isAnimalIntelligence((MOB)E)) && CMLib.flags().isASlave((MOB)E);
+			break;
+		case ShopKeeper.DEAL_CHILDREN:
+			chk = CMLib.flags().isAgedChild(E);
+			break;
+		case ShopKeeper.DEAL_STOCKBROKER:
+			chk = (E instanceof PrivateProperty)
+					&& (E instanceof Readable)
+					&& (E instanceof AutoBundler)
+					&& (!(E instanceof LandTitle));
 			break;
 		case ShopKeeper.DEAL_INVENTORYONLY:
 		{
@@ -2238,18 +2554,27 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			return false;
 		if((thisThang instanceof Coins)
 		||(thisThang instanceof DeadBody)
-		||(CMLib.flags().isChild(thisThang)))
+		||(CMLib.flags().isAgedChild(thisThang)&&(!shop.isSold(ShopKeeper.DEAL_CHILDREN))))
 			return false;
 		boolean yesISell=false;
 		if(shop.isSold(ShopKeeper.DEAL_ANYTHING))
 		{
-			yesISell = !(thisThang instanceof LandTitle);
+			if((thisThang instanceof LandTitle) || CMLib.flags().isAgedChild(thisThang))
+				yesISell=false;
+			else
+			if((thisThang instanceof PrivateProperty)
+			&&(thisThang instanceof Readable)
+			&&(thisThang instanceof AutoBundler))
+				yesISell=false;
+			else
+				yesISell=true;
 		}
 		else
 		{
 			for(int d=1;d<ShopKeeper.DEAL_DESCS.length;d++)
 			{
-				if(shop.isSold(d) && shopKeeperItemTypeCheck(thisThang,d,shop))
+				if(shop.isSold(d)
+				&& shopKeeperItemTypeCheck(thisThang,d,shop))
 				{
 					yesISell=true;
 					break;
@@ -2433,7 +2758,7 @@ public class CoffeeShops extends StdLibrary implements ShoppingLibrary
 			final String xml=auctionData.msg();
 			if(xml.length()==0)
 				continue;
-			List<XMLLibrary.XMLTag> xmlV=CMLib.xml().parseAllXML(xml);
+			List<XMLTag> xmlV=CMLib.xml().parseAllXML(xml);
 			xmlV=CMLib.xml().getContentsFromPieces(xmlV,"AUCTION");
 			final String bid=CMLib.xml().getValFromPieces(xmlV,"PRICE");
 			final double oldBid=CMath.s_double(bid);

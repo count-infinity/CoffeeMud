@@ -10,6 +10,7 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.Agent;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
@@ -25,7 +26,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,7 +68,8 @@ public class Remort extends StdCommand
 		FACTION,
 		EXPERTISE,
 		BONUSSTATPOINT,
-		QUESTPOINT
+		QUESTPOINT,
+		PERMAFFECTS
 	}
 
 	private static void recoverEverything(final MOB mob)
@@ -91,9 +93,9 @@ public class Remort extends StdCommand
 					oldAcct.copyInto(realAcct);
 			}
 		}
-		sess.stopSession(true,true,false);
+		sess.stopSession(true,true,true, false);
 		CMLib.s_sleep(3000);
-		sess.stopSession(true,true,false);
+		sess.stopSession(true,true,true, false);
 		if((!CMLib.flags().isInTheGame(mob, false))
 		&&((mob.session()==null)||(mob.session().isStopped())))
 			CMLib.players().unloadOfflinePlayer(mob);
@@ -155,6 +157,7 @@ public class Remort extends StdCommand
 		final int retainStats = allRetains.indexOf("STATS");
 		if(retainStats >=0)
 			allRetains.remove(retainStats);
+		final List<Ability> retainPEffectList = new ArrayList<Ability>();
 		for(String thing : allRetains)
 		{
 			thing=thing.toUpperCase().trim();
@@ -377,6 +380,27 @@ public class Remort extends StdCommand
 					bonusPointsPerStat[0] += total;
 					break;
 				}
+				case PERMAFFECTS:
+				{
+					final List<Ability> permAffects = new ArrayList<Ability>();
+					for (final Enumeration<Ability> a = mob.personalEffects(); a.hasMoreElements();)
+					{
+						final Ability A = a.nextElement();
+						if(A!=null)
+						{
+							if (!A.canBeUninvoked()&&(!A.isNowAnAutoEffect()))
+								permAffects.add(A);
+						}
+					}
+					int total = 0;
+					if(pctAmount != 0)
+						total += (int)Math.round(CMath.mul(pctAmount, permAffects.size()));
+					total += flatAmount;
+					while(permAffects.size()>total)
+						permAffects.remove(CMLib.dice().roll(1, permAffects.size(), -1));
+					retainPEffectList.addAll(permAffects);
+					break;
+				}
 				}
 			}
 		}
@@ -384,6 +408,8 @@ public class Remort extends StdCommand
 		mob.tell(L("^HThis will drop your level back to @x1!",""+newLevel[0]));
 		session.prompt(new InputCallback(InputCallback.Type.PROMPT,"",120000)
 		{
+			private final List<Ability> retainAffects = new XVector<Ability>(retainPEffectList);
+			
 			@Override
 			public void showPrompt()
 			{
@@ -531,15 +557,14 @@ public class Remort extends StdCommand
 										{
 											pStats.setSavable(false); // protect vulnerable weakling from saves so restore works
 											final Session sess = mob.session();
-											mob.baseCharStats().setMyClasses("StdCharClass");
-											mob.baseCharStats().setMyLevels("1");
+											mob.baseCharStats().setAllClassInfo("StdCharClass", "1");
 											mob.basePhyStats().setLevel(1);
 											for(int i=0;i<3;i++)
 											{
 												for (final Enumeration<Ability> a = mob.personalEffects(); a.hasMoreElements();)
 												{
 													final Ability A = a.nextElement();
-													if(A!=null)
+													if((A!=null)&&(!retainAffects.contains(A)))
 													{
 														if (A.canBeUninvoked()
 														||(A.isNowAnAutoEffect()))
@@ -571,7 +596,7 @@ public class Remort extends StdCommand
 												}
 												catch(final Throwable x)
 												{
-													sess.stopSession(true, true, false);
+													sess.stopSession(true, true, true, false);
 												}
 												if(sess.isStopped())
 												{
@@ -587,7 +612,7 @@ public class Remort extends StdCommand
 												}
 												catch(final Throwable x)
 												{
-													sess.stopSession(true, true, false);
+													sess.stopSession(true, true, true, false);
 												}
 												if(sess.isStopped())
 												{
@@ -607,7 +632,7 @@ public class Remort extends StdCommand
 												}
 												catch(final Throwable x)
 												{
-													sess.stopSession(true, true, false);
+													sess.stopSession(true, true, true, false);
 												}
 												if(sess.isStopped())
 												{
@@ -635,7 +660,7 @@ public class Remort extends StdCommand
 												}
 												catch(final Throwable x)
 												{
-													sess.stopSession(true, true, false);
+													sess.stopSession(true, true, true, false);
 												}
 												if(sess.isStopped())
 												{
@@ -664,6 +689,13 @@ public class Remort extends StdCommand
 											}
 											mob.baseCharStats().getCurrentClass().startCharacter(mob, false, false);
 											mob.baseCharStats().getCurrentClass().grantAbilities(mob, false);
+											if((!CMSecurity.isDisabled(CMSecurity.DisFlag.ALLERGIES))
+											&&(mob.fetchEffect("Allergies")==null))
+											{
+												final Ability A=CMClass.getAbility("Allergies");
+												if(A!=null)
+													A.invoke(mob,mob,true,0);
+											}
 											recoverEverything(mob);
 											recoverEverything(mob);
 											CMLib.achievements().reloadPlayerAwards(mob,AchievementLoadFlag.REMORT_POSTLOAD);

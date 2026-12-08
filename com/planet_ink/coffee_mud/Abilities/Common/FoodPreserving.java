@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -130,7 +130,7 @@ public class FoodPreserving extends CommonSkill
 		final Item target = super.getTarget(mob, null, givenTarget, commands, Wearable.FILTER_UNWORNONLY);
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",what);
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",what);
 			return false;
 		}
 		commands.remove(commands.get(0));
@@ -138,19 +138,19 @@ public class FoodPreserving extends CommonSkill
 		if(((target.material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_FLESH)
 		||(!(target instanceof Food)))
 		{
-			commonTelL(mob,"You can't preserve that.");
+			commonFaiL(mob,commands,"You can't preserve that.");
 			return false;
 		}
 
 		if(target.fetchEffect("Poison_Rotten")!=null)
 		{
-			commonTelL(mob,"That's already rotten and can't be preserved.");
+			commonFaiL(mob,commands,"That's already rotten and can't be preserved.");
 			return false;
 		}
 
 		if(target.fetchEffect("Prayer_Purify")!=null)
 		{
-			commonTelL(mob,"That's already been preserved.");
+			commonFaiL(mob,commands,"That's already been preserved.");
 			return false;
 		}
 

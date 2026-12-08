@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -182,9 +182,8 @@ public class Undead extends StdRace
 			final MOB mob=(MOB)ticking;
 			mob.curState().setHunger(mob.maxState().getHunger());
 			mob.curState().setThirst(mob.maxState().getThirst());
-			final MOB followingM = mob.amUltimatelyFollowing();
-			if((followingM!=null)
-			&&(followingM!=mob))
+			final MOB followingM = mob.getGroupLeader();
+			if(followingM!=mob)
 			{
 				if((mob.location() == followingM.location())
 				&&(CMLib.dice().rollPercentage()==1)
@@ -240,16 +239,22 @@ public class Undead extends StdRace
 					{
 						final int amount=msg.value();
 						if((amount>0)
-						&&(msg.tool() instanceof Ability)
-						&&(CMath.bset(((Ability)msg.tool()).flags(),Ability.FLAG_HEALINGMAGIC|Ability.FLAG_HOLY))
-						&&(!CMath.bset(((Ability)msg.tool()).flags(),Ability.FLAG_UNHOLY)))
+						&&(msg.tool() instanceof Ability))
 						{
-							CMLib.combat().postDamage(msg.source(),mob,msg.tool(),amount,CMMsg.MASK_ALWAYS|CMMsg.TYP_ACID,Weapon.TYPE_BURNING,L("The healing magic from <S-NAME> <DAMAGES> <T-NAMESELF>."));
-							if((mob.getVictim()==null)&&(mob!=msg.source())&&(mob.isMonster()))
-								mob.setVictim(msg.source());
+							if((((Ability)msg.tool()).classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_DISEASE)
+								break;
+							if((CMath.bset(((Ability)msg.tool()).flags(),Ability.FLAG_HEALINGMAGIC|Ability.FLAG_HOLY))
+							&&(!CMath.bset(((Ability)msg.tool()).flags(),Ability.FLAG_UNHOLY)))
+							{
+								CMLib.combat().postDamage(msg.source(),mob,msg.tool(),amount,CMMsg.MASK_ALWAYS|CMMsg.TYP_ACID,Weapon.TYPE_BURNING,L("The healing magic from <S-NAME> <DAMAGES> <T-NAMESELF>."));
+								if((mob.getVictim()==null)&&(mob!=msg.source())&&(mob.isMonster()))
+									mob.setVictim(msg.source());
+							}
 						}
 					}
-					return false;
+					if(!(msg.tool() instanceof MOB))
+						return false;
+					break;
 				default:
 					if((msg.tool() instanceof Ability)
 					&&(CMath.bset(((Ability)msg.tool()).flags(),Ability.FLAG_UNHOLY))
@@ -296,6 +301,7 @@ public class Undead extends StdRace
 				case CMMsg.TYP_GAS:
 				case CMMsg.TYP_MIND:
 				case CMMsg.TYP_PARALYZE:
+				case CMMsg.TYP_POLYMORPH:
 				case CMMsg.TYP_POISON:
 				case CMMsg.TYP_DISEASE:
 					if((!mob.amDead())
@@ -369,6 +375,11 @@ public class Undead extends StdRace
 					break;
 				}
 			}
+			else
+			if((msg.source()==mob)
+			&&(msg.tool() instanceof Ability)
+			&&(msg.tool().ID().equals("Bleeding")))
+				return false;
 		}
 		return super.okMessage(myHost,msg);
 	}
@@ -380,7 +391,8 @@ public class Undead extends StdRace
 		CharStats.STAT_SAVE_GAS,
 		CharStats.STAT_SAVE_PARALYSIS,
 		CharStats.STAT_SAVE_UNDEAD,
-		CharStats.STAT_SAVE_DISEASE
+		CharStats.STAT_SAVE_DISEASE,
+		CharStats.STAT_SAVE_POLYMORPH
 
 	};
 

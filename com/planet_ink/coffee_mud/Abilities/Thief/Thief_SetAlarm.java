@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,15 @@ public class Thief_SetAlarm extends ThiefSkill implements Trap
 	public String ID()
 	{
 		return "Thief_SetAlarm";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((LEVELS=[NUMBER(prompt=Alarms remaining/colh=Levels)])"
+				+ "/(TRACKLVL=[NUMBER(prompt=Tracking level/colh=TrackLvl)])"
+				+ "/(ROOM=(\")[ROOM_ID(prompt=Alarm room/colh=Room)..\\\"](\"))"
+				+ "/(DIR=[NUMBER(prompt=Direction code/colh=Dir)]))...)";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Set Alarm");

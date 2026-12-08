@@ -20,7 +20,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -84,7 +84,7 @@ public class Spell_Majesty extends Spell
 	protected LimitedTreeSet<MOB>	noboth	= new LimitedTreeSet<MOB>(10000,100,false);
 
 	@Override
-	protected int getTicksBetweenCasts()
+	public int getTicksBetweenCasts()
 	{
 		final long duration = CMProps.getTicksPerMudHour() * CMLib.time().globalClock().getHoursInDay();
 		return (int)duration;

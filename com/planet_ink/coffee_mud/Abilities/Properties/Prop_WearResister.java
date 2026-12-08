@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -103,7 +103,14 @@ public class Prop_WearResister extends Prop_HaveResister
 	public void setMiscText(final String newText)
 	{
 		super.setMiscText(newText);
-		layered=CMParms.parseSemicolons(newText.toUpperCase(),true).indexOf("LAYERED")>=0;
+		layered=CMParms.parse(newText.toUpperCase()).indexOf("LAYERED")>=0;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return CMStrings.replaceAll(super.miscTextFormat(),"/(WEAPONS)",
+				"/([CHECK(name=LAYERED/prompt=Layered/colh=Layered)])/(WEAPONS)");
 	}
 
 	@Override

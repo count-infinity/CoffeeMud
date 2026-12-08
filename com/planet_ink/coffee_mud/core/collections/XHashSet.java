@@ -3,7 +3,7 @@ import java.io.Serializable;
 import java.util.*;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,7 +66,7 @@ public class XHashSet<T> extends HashSet<T>
 				add(o);
 		}
 	}
-
+	
 	public XHashSet(final Enumeration<T> E)
 	{
 		super();
@@ -139,5 +139,13 @@ public class XHashSet<T> extends HashSet<T>
 			for(final T o : E)
 				remove(o);
 		}
+	}
+	
+	public synchronized void invert(final Set<T> completeSet)
+	{
+		XHashSet<T> old = new XHashSet<T>(this);
+		clear();
+		addAll(completeSet);
+		removeAll(old);
 	}
 }

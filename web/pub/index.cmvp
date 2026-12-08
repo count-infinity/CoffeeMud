@@ -10,23 +10,23 @@
 
 <body>
 <CENTER>
-<FONT COLOR=BLUE><B>@WEBSERVERVERSION@ '@WEBSERVERNAME@' on port @WEBSERVERPORT@
+<FONT COLOR=BLUE><B>@MudInfo?NAME@ @WEBSERVERVERSION@ '@WEBSERVERNAME@' on port @WEBSERVERPORT@
 </CENTER><P>
 <TABLE WIDTH=100% BORDER=0 CELLSPACING=0 CELLPADDING=0>
 <TR><TD WIDTH=320 VALIGN=TOP>
 <IMG src="images/logo.gif">
 </TD><TD VALIGN=TOP>
 <TABLE WIDTH=100% BORDER=0 CELLSPACING=0 CELLPADDING=0>
-<TR><TD WIDTH=100% VALIGN=TOP><FONT COLOR=#90ee90><B>
-Server status: <a href="gamestatus.cmvp"><b>@MUDSERVERSTATUS@</B></a><BR>
+<TR><TD WIDTH=100% VALIGN=TOP>
+<FONT COLOR=GREEN><B>Server Status: <a href="gamestatus.cmvp"><FONT COLOR=BLUE><b>@MUDSERVERSTATUS@</B></FONT></a><BR>
 <FONT COLOR=GREEN>Connection: </FONT><FONT COLOR=BLUE>@MudInfo?DOMAIN@:@MudInfo?PORT@</FONT><BR>
 </B></FONT></TD></TR>
-<TR><TD WIDTH=100%><FONT COLOR=ORANGE><B>
-Players currently online: <FONT COLOR=RED><b>@NUMPLAYERS@</B></FONT>
+<TR><TD WIDTH=100%><FONT COLOR=GREEN><B>
+Players online: <FONT COLOR=BLUE><b>@NUMPLAYERS@</B></FONT>
 </B></FONT></TD></TR>
 <TR><TD WIDTH=100%>
 <BR>
-<LI><a href="siplet/index.cmvp"><FONT COLOR=GREEN><B>Play NOW</B></FONT></a><FONT COLOR=GREEN>&nbsp;(IE/CH/FF)!</B></FONT>&nbsp;&nbsp;<a href="telnet:@MudInfo?DOMAIN@"><FONT SIZE=-2 COLOR=GREEN><I>(Others)</I></FONT></a>
+<LI><a href="siplet/index.html"><FONT COLOR=GREEN><B>Play NOW</B></FONT></a><FONT COLOR=GREEN>&nbsp;(IE/CH/FF)!</B></FONT>&nbsp;&nbsp;<a href="telnet:@MudInfo?DOMAIN@"><FONT SIZE=-2 COLOR=GREEN><I>(Others)</I></FONT></a>
 <NOSCRIPT>
 <LI><a href="telnet:@MudInfo?DOMAIN@"><FONT COLOR=GREEN><B>Play NOW!</B></FONT></a>
 </NOSCRIPT>

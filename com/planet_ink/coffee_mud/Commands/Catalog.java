@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2007-2024 Bo Zimmerman
+   Copyright 2007-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -277,7 +277,7 @@ public class Catalog extends StdCommand
 			types.add(CatalogKind.ITEM);
 		for(final CatalogKind kind : types)
 		{
-			list.append(L("\n\r^H"+CMStrings.capitalizeAndLower(kind.name()).trim()+" categories:"));
+			list.append(L("\n\r^H@x1 categories:",CMStrings.capitalizeAndLower(kind.name()).trim()));
 			list.append("\n\r"+CMStrings.repeat('-',78)+"^?\n\r");
 			List<String> cats;
 			switch(kind)
@@ -613,12 +613,12 @@ public class Catalog extends StdCommand
 					if(P instanceof MOB)
 					{
 						choice=mob.session().choose(L("Auto-Spawn: N)o, R)oom,  (@x1): ",
-								""+data.getSpawn().name().charAt(0)),L("NR"), ""+data.getSpawn().name().charAt(0));
+								""+data.getSpawn().name().charAt(0)),("NR"), ""+data.getSpawn().name().charAt(0));
 					}
 					else
 					{
 						choice=mob.session().choose(L("Auto-Spawn: N)o, L)ive mobs,  D)ead mobs, R)oom,  (@x1): ",
-								""+data.getSpawn().name().charAt(0)),L("NLDR"), ""+data.getSpawn().name().charAt(0));
+								""+data.getSpawn().name().charAt(0)),("NLDR"), ""+data.getSpawn().name().charAt(0));
 					}
 					if(choice.trim().length()>0)
 					{

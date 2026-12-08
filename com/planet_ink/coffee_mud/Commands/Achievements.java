@@ -25,7 +25,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -197,21 +197,39 @@ public class Achievements extends StdCommand
 			case RETIRE:
 			case REMORT:
 			{
+				final Set<Achievement> alreadyGot = new HashSet<Achievement>();
+				for(final Agent agent : new Agent[] {Agent.PLAYER, Agent.ACCOUNT})
+				{
+					final Tattooable T = getTattooable(agent, whoM);
+					for(final Enumeration<Achievement> a=CMLib.achievements().achievements(agent);a.hasMoreElements();)
+					{
+						final Achievement A=a.nextElement();
+						if(T.findTattoo(A.getTattoo())!=null)
+							alreadyGot.add(A);
+					}
+				}
 				final Event E=(noAgent == NonAgentList.REMORT) ? Event.REMORT : Event.RETIRE;
 				final List<Achievement> awards = CMLib.achievements().fakeBumpAchievement(whoM, E, 1);
 				int numAwards=0;
 				for(final Achievement A : awards)
 					numAwards+=A.getRewards().length;
-				if(numAwards==0)
+				final String agentName;
+				switch(noAgent)
 				{
-					mob.tell(whoM,null,null,L("<S-YOUPOSS> next "+noAgent.toString().toLowerCase()+" would grant <S-NAME> no new awards."));
+				case REMORT: agentName=L("remort"); break;
+				case RETIRE: agentName=L("retire"); break;
+				default: agentName = L("broken achievements report"); break;
 				}
+				if(numAwards==0)
+					mob.tell(whoM,null,null,L("<S-YOUPOSS> next @x1 would grant <S-NAME> no new awards.", agentName));
 				else
 				{
-					final StringBuilder str=new StringBuilder(L("^H<S-YOUPOSS> next "+noAgent.toString().toLowerCase()+" will get the following awards:^?"));
+					final StringBuilder str=new StringBuilder(L("^H<S-YOUPOSS> next @x1 will get the following awards:^?", agentName));
 					int i=1;
 					for(final Achievement A : awards)
 					{
+						if(alreadyGot.contains(A))
+							continue;
 						if(A.getRewards().length>0)
 							str.append(L("\n\r^HFrom the achievement ^w'@x1'^N:",A.getDisplayStr()));
 						for(final Award award : A.getRewards())
@@ -220,18 +238,8 @@ public class Achievements extends StdCommand
 					str.append("\n\r");
 					mob.tell(mob,whoM,null,str.toString());
 				}
-				if(CMProps.getIntVar(CMProps.Int.COMMONACCOUNTSYSTEM)<=1)
-				{
-					return false;
-				}
-				final List<Achievement> futureAwards = getAccountAwards(whoM);
-				if(futureAwards.size()==0)
-				{
-					return false;
-				}
-				mob.tell(whoM,null,null,L("^HFrom <S-YOUPOSS> previous achievements. ^?"));
+				return false;
 			}
-			//$FALL-THROUGH$
 			case FUTURE:
 			{
 				if(CMProps.getIntVar(CMProps.Int.COMMONACCOUNTSYSTEM)<=1)
@@ -265,17 +273,27 @@ public class Achievements extends StdCommand
 			{
 				final StringBuilder str=new StringBuilder("");
 				int i=1;
+				final List<Achievement> achs = new ArrayList<Achievement>();
 				for(final Enumeration<Tattoo> t = whoM.tattoos();t.hasMoreElements();)
 				{
 					final Achievement A=CMLib.achievements().getAchievement(t.nextElement().getTattooName());
 					if(A != null)
+						achs.add(A);
+				}
+				achs.sort(new Comparator<Achievement>() {
+					@Override
+					public int compare(final Achievement o1, final Achievement o2)
 					{
-						if(A.getRewards().length>0)
-							str.append(L("\n\r^HFrom the achievement ^w'@x1'^N:",A.getDisplayStr()));
-						for(final Award award : A.getRewards())
-						{
-							str.append("\n\r  "+(i++)+") "+CMLib.achievements().fixAwardDescription(A, award, whoM, whoM));
-						}
+						return o1.getDisplayStr().compareToIgnoreCase(o2.getDisplayStr());
+					}
+				});
+				for(final Achievement A : achs)
+				{
+					if(A.getRewards().length>0)
+						str.append(L("\n\r^HFrom the achievement ^w'@x1'^N:",A.getDisplayStr()));
+					for(final Award award : A.getRewards())
+					{
+						str.append("\n\r  "+(i++)+") "+CMLib.achievements().fixAwardDescription(A, award, whoM, whoM));
 					}
 				}
 				if(str.length()==0)
@@ -340,7 +358,7 @@ public class Achievements extends StdCommand
 		String prefix = "";
 		if(whoM != mob)
 		{
-			prefix=whoM.Name()+L("'s ");
+			prefix=CMLib.english().makePlural(whoM.Name());
 		}
 
 		final Set<String> wonList = new HashSet<String>();
@@ -458,7 +476,7 @@ public class Achievements extends StdCommand
 							if(addAwards)
 							{
 								for(final Award award : A.getRewards())
-									achievedList.add(" ^k"+CMStrings.padLeft("awards", padding-1)+": "+
+									achievedList.add(" ^k"+CMStrings.padLeft(L("awards"), padding-1)+": "+
 											CMLib.achievements().fixAwardDescription(A, award, whoM, whoM));
 							}
 						}
@@ -513,7 +531,7 @@ public class Achievements extends StdCommand
 								if(addAwards)
 								{
 									for(final Award award : A.getRewards())
-										achievedList.add(" ^k"+CMStrings.padLeft("awards", padding-1)+": "+
+										achievedList.add(" ^k"+CMStrings.padLeft(L("awards"), padding-1)+": "+
 												CMLib.achievements().fixAwardDescription(A, award, whoM, whoM));
 								}
 							}
@@ -544,11 +562,12 @@ public class Achievements extends StdCommand
 				String subName = "";
 				if(tracked instanceof Clan)
 					subName = " (" + ((Clan)tracked).clanID()+")";
+				final String agentName = agent.description();
 				if(achievedList.size()==0)
-					finalResponse .append("^H"+prefix+L(CMStrings.capitalizeAndLower(agent.name())+" Achievements"+subName+": ^NNone!")+"^w\n\r\n\r");
+					finalResponse .append("^H"+prefix+L("@x1 Achievements@x2: ^NNone!",agentName,subName)+"^w\n\r\n\r");
 				else
 				{
-					finalResponse.append("^H"+prefix+L(CMStrings.capitalizeAndLower(agent.name())+" Achievements"+subName+":")+"^w\n\r");
+					finalResponse.append("^H"+prefix+L("@x1 Achievements@x2:",agentName,subName)+"^w\n\r");
 					finalResponse.append(CMLib.lister().buildNColTable(mob, achievedList, null, 1).toString()+"^w\n\r\n\r");
 				}
 			}

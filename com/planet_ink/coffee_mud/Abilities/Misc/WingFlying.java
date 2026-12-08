@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -33,7 +33,7 @@ import java.util.*;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-public class WingFlying extends StdAbility implements HealthCondition
+public class WingFlying extends StdAbility
 {
 	@Override
 	public String ID()
@@ -99,12 +99,6 @@ public class WingFlying extends StdAbility implements HealthCondition
 		return USAGE_MOVEMENT;
 	}
 
-	@Override
-	public String getHealthConditionDesc()
-	{
-		return "Weak Paralysis";
-	}
-
 	private volatile boolean isFlying = true;
 
 	@Override
@@ -122,6 +116,12 @@ public class WingFlying extends StdAbility implements HealthCondition
 			affectableStats.setDisposition(affectableStats.disposition()|PhyStats.IS_FLYING);
 		else
 			affectableStats.setDisposition(CMath.unsetb(affectableStats.disposition(),PhyStats.IS_FLYING));
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(FLYING=[CONFIRM(prompt=Flying/colh=Flying)])";
 	}
 
 	@Override

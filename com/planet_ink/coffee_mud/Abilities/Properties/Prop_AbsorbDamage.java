@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -229,6 +229,35 @@ public class Prop_AbsorbDamage extends Property implements TriggeredAffect
 		}
 		newMiscText=newMiscText.toUpperCase();
 
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final String[] typeList = new String[] {
+			"[DAMAGE_TYPE(prompt=Absorb damage type/colh=DamageType)]",
+			"[WEAPON_TYPE(prompt=Absorb weapon type/colh=WeaponType)]",
+			"[WEAPON_CLASS(prompt=Absorb weapon class/colh=WeaponClass)]",
+			"[ABILITY_TYPE(prompt=Absorb ability type/colh=AbilityType)]",
+			"[ABILITY_DOMAIN(prompt=Absorb ability domain/colh=AbilityDomain)]",
+			"[ABILITY_FLAG(prompt=Absorb ability flag/colh=AbilityFlag)]",
+			"[RESOURCE_OR_MATERIAL(prompt=Absorb material/colh=Material)]",
+			"[ABILITY_ID(prompt=Absorb ability/colh=Ability)]",
+			"[CHECK(name=MAGIC/prompt=Absorb magic/colh=Magic)]",
+			"LEVEL[NUMBER(prompt=Minimum level/colh=MinLevel)]"
+		};
+		final StringBuilder fmt = new StringBuilder("");
+		fmt.append("(([NUMBER(prompt=Absorb amount/colh=Amount)]");
+		fmt.append("/[DECIMAL(prompt=Absorb percent/colh=Percent)]%");
+		fmt.append("/[CHECK(name=ENHANCED/prompt=Enhanced/colh=Enhanced)]");
+		fmt.append("/(+[CHECK(name=ALL/prompt=Absorb all/colh=All)])");
+		for(final String type : typeList)
+		{
+			fmt.append("/(+").append(type).append(")");
+			fmt.append("/(-").append(type).append(")");
+		}
+		fmt.append(")...)");
+		return fmt.toString();
 	}
 
 	@Override

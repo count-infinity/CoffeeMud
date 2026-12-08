@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,7 +67,18 @@ public class Teacher extends StdMOB
 		baseCharStats().getMyRace().startRacing(this,false);
 
 		basePhyStats().setAbility(50);
-		basePhyStats().setLevel(25);
+		int level = 1;
+		for(final Enumeration<CharClass> c=CMClass.charClasses();c.hasMoreElements();)
+		{
+			final CharClass C=c.nextElement();
+			if(CMLib.login().isAvailableCharClass(C))
+			{
+				baseCharStats().setCurrentClass(C);
+				baseCharStats().setClassLevel(C,31);
+				level += 31;
+			}
+		}
+		basePhyStats().setLevel(level);
 		basePhyStats().setArmor(-500);
 		setAttribute(MOB.Attrib.NOTEACH,false);
 
@@ -81,4 +92,20 @@ public class Teacher extends StdMOB
 		recoverCharStats();
 	}
 
+	@Override
+	public boolean okMessage(final Environmental myHost, final CMMsg msg)
+	{
+		if((msg.sourceMinor()==CMMsg.TYP_ENTER)
+		&&(msg.source()!=this)
+		&&(msg.target() == location()))
+		{
+			final CharClass C = msg.source().charStats().getCurrentClass();
+			if((baseCharStats().getClassLevel(C) > 0) && (baseCharStats().getCurrentClass() != C))
+			{
+				baseCharStats().setCurrentClass(C);
+				this.recoverCharStats();
+			}
+		}
+		return super.okMessage(myHost,msg);
+	}
 }

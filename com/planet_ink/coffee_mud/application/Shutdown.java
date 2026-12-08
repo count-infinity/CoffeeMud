@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.net.*;
 import java.io.*;
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -31,14 +31,29 @@ import java.io.*;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+/**
+ * Shutdown is a class for sending a shutdown command to a running CoffeeMud
+ * server.
+ *
+ * @author Bo Zimmerman
+ */
 public class Shutdown
 {
 
+	/**
+	 * Default constructor
+	 */
 	public Shutdown()
 	{
 		super();
 	}
 
+	/**
+	 * Sends a shutdown command to a running CoffeeMud server.
+	 *
+	 * @param a the arguments: host, port, username, password, (optional reboot
+	 *            true/false), (optional external command)
+	 */
 	public static void main(final String a[])
 	{
 		final PrintStream outStream = System.out;
@@ -54,8 +69,10 @@ public class Shutdown
 			if(a.length>=5)
 				msg.append(" "+!(CMath.s_bool(a[4])));
 			if(a.length>=6)
+			{
 				for(int i=5;i<a.length;i++)
-				msg.append(" "+a[i]);
+					msg.append(" "+a[i]);
+			}
 			sock=new Socket(a[0],CMath.s_int(a[1]));
 			final OutputStream rawout=sock.getOutputStream();
 			rawout.write(CMStrings.strToBytes((msg.toString()+">\n")));

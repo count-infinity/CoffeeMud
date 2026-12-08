@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,6 +72,13 @@ public class VeryAggressive extends Aggressive
 	}
 
 	@Override
+	public String parmsFormat()
+	{
+		// does not need to handle 'delay' as superclass already does.
+		return super.parmsFormat();
+	}
+
+	@Override
 	public boolean grantsAggressivenessTo(final MOB M)
 	{
 		return CMLib.masking().maskCheck(this.mask,M,false);
@@ -98,19 +105,18 @@ public class VeryAggressive extends Aggressive
 				return;
 		}
 
-		if(((mob.amFollowing()!=null)
-			&&(CMLib.tracking().areNearEachOther(mob,mob.amFollowing())
-				||CMLib.tracking().areNearEachOther(mob,mob.amUltimatelyFollowing())))
-		||(!CMLib.flags().canTaste(mob)))
-			return;
-
 		// let's not do this 100%
 		if(CMLib.dice().rollPercentage()>15)
 			return;
 
+		if(((mob.amFollowing()!=null)
+			&&(CMLib.tracking().areNearEachOther(mob,mob.amFollowing())
+				||CMLib.tracking().areNearEachOther(mob,mob.getGroupLeader())))
+		||(!CMLib.flags().canTaste(mob)))
+			return;
+
 		final Room R=mob.location();
-		if((R.getArea()!=null)
-		&&(R.getArea().getAreaState()!=Area.State.ACTIVE))
+		if(!CMLib.flags().isActivityAllowedHere(mob,R))
 			return;
 		for(int m=0;m<R.numInhabitants();m++)
 		{
@@ -124,6 +130,8 @@ public class VeryAggressive extends Aggressive
 		int dirCode=-1;
 		for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
 		{
+			if(!R.isRoomInDirCached(d)) // skip uncached rooms
+				continue;
 			final Room room=R.getRoomInDir(d);
 			final Exit exit=R.getExitInDir(d);
 			if((room!=null)

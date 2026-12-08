@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -390,6 +390,7 @@ public class StdCharClass implements CharClass
 			else
 			if((!multiClassFirstRule.equals("APP"))
 			&&(!multiClassSecondRule.equals("SUB"))
+			&&(!multiClassSecondRule.equals("BASE"))
 			&&(!multiClassSecondRule.equals("MULTI"))
 			&&(!multiClassSecondRule.equals("MULTIAPP"))
 			&&(!multiClassSecondRule.equals("SUBONLY"))
@@ -426,7 +427,9 @@ public class StdCharClass implements CharClass
 
 		if(mob == null)
 		{
-			if(multiClassFirstRule.equals("SUB")||multiClassSecondRule.equals("SUB"))
+			if(multiClassFirstRule.equals("SUB")
+			||multiClassFirstRule.equals("BASE")
+			||multiClassSecondRule.equals("SUB"))
 			{
 				if((changeToBaseClassID.equals(changeToClassID))||(changeToSubClassRule==SubClassRule.ANY))
 					return true;
@@ -440,6 +443,21 @@ public class StdCharClass implements CharClass
 		final String currentClassID=curClass.ID();
 		final String currentBaseClassID=curClass.baseClass();
 
+		// check the min class level rule
+		if(multiClassFirstRule.equals("BASE")
+		&&(CMath.isInteger(multiClassSecondRule)))
+		{
+			final int min=CMath.s_int(multiClassSecondRule);
+			final int classLevel = mob.baseCharStats().getClassLevel(curClass);
+			if(currentClassID.equals(currentBaseClassID)
+			&&(classLevel<min))
+			{
+				if(!quiet)
+					mob.tell(L("You need at least @x1 levels in @x2 first.",""+min,curClass.name(classLevel)));
+				return false;
+			}
+		}
+
 		for(final Pair<String,Integer> minReq : getMinimumStatRequirements())
 		{
 			final int statCode=CharStats.CODES.findWhole(minReq.first, true);
@@ -447,7 +465,11 @@ public class StdCharClass implements CharClass
 			{
 				final CharStats cStats = (CharStats)mob.baseCharStats().copyOf();
 				cStats.getMyRace().affectCharStats(mob, cStats);
-				if(cStats.getStat(statCode) < minReq.second.intValue())
+				final String uStat = minReq.first.toUpperCase().trim();
+				if((cStats.getStat(statCode) < minReq.second.intValue())
+					&& (!CMLib.login().isTattooedLike(mob, "CHARCLASS_"+ID()+"+"+uStat))
+					&& (!CMLib.login().isTattooedLike(mob, "CHARCLASS_"+ID()))
+					&& (!CMLib.login().isTattooedLike(mob,"CHARCLASS_ALL"+"+"+uStat)))
 				{
 					if(!quiet)
 						mob.tell(L("You need at least a @x1 @x2 to become a @x3.",minReq.second.toString(),CMStrings.capitalizeAndLower(CharStats.CODES.NAME(statCode)),name()));
@@ -456,7 +478,14 @@ public class StdCharClass implements CharClass
 			}
 		}
 		final Race R=mob.baseCharStats().getMyRace();
-		if(!isAllowedRace(R))
+		if(!(isAllowedRace(R)
+			|| (CMLib.login().isTattooedLike(mob,"CHARCLASS_"+ID()+"+RACE_"+R.ID()))
+			|| (CMLib.login().isTattooedLike(mob,"CHARCLASS_"+ID()+"+RACE_ALL"))
+			|| (CMLib.login().isTattooedLike(mob,"CHARCLASS_"+ID()))
+			|| (CMLib.login().isTattooedLike(mob,"CHARCLASS_ALL+RACE_"+R.ID()))
+			|| (CMLib.login().isTattooedLike(mob,"CHARCLASS_ALL+RACE_ALL"))
+			)
+		)
 		{
 			if(!quiet)
 			{
@@ -481,8 +510,9 @@ public class StdCharClass implements CharClass
 				if((multiClassRule.equals("NO"))||(multiClassFirstRule.equals("MULTI")))
 					return true;
 				if((multiClassRule.equals("SUB")
-						||multiClassFirstRule.equals("SUB")
-						||multiClassSecondRule.equals("BASE"))
+					||multiClassFirstRule.equals("SUB")
+					||multiClassFirstRule.equals("BASE")
+					||multiClassSecondRule.equals("BASE"))
 				&&(changeToBaseClassID.equals(changeToClassID)||(changeToSubClassRule==SubClassRule.ANY)))
 					return true;
 				if((multiClassSecondRule.equals("SUBONLY"))
@@ -1047,19 +1077,23 @@ public class StdCharClass implements CharClass
 		||CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,R.racialCategory()))
 			secondCheck = true;
 		else
-		if(CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,"-"+R.ID())
+		if(CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,"-All")
+		||CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,"-"+R.ID())
 		||CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,"-"+R.name())
 		||CMStrings.containsIgnoreCase(overrideRequiredRaceListCheck,"-"+R.racialCategory()))
 			secondCheck=false;
 		else
+		{
 			secondCheck =
 				(CMStrings.containsIgnoreCase(requiredRaceList,"All")
 				||CMStrings.containsIgnoreCase(requiredRaceList,R.ID())
 				||CMStrings.containsIgnoreCase(requiredRaceList,R.name())
 				||CMStrings.containsIgnoreCase(requiredRaceList,R.racialCategory()))
+			&&(!CMStrings.containsIgnoreCase(requiredRaceList,"-All"))
 			&&(!CMStrings.containsIgnoreCase(requiredRaceList,"-"+R.ID()))
 			&&(!CMStrings.containsIgnoreCase(requiredRaceList,"-"+R.name()))
 			&&(!CMStrings.containsIgnoreCase(requiredRaceList,"-"+R.racialCategory()));
+		}
 
 		synchronized(finalAllowedRaceSet)
 		{
@@ -1110,8 +1144,7 @@ public class StdCharClass implements CharClass
 		CR.setStat("QUAL","");
 
 		final MOB fakeMOB=CMClass.getFactoryMOB();
-		fakeMOB.baseCharStats().setMyClasses(ID());
-		fakeMOB.baseCharStats().setMyLevels("0");
+		fakeMOB.baseCharStats().setAllClassInfo(ID(), "0");
 		fakeMOB.recoverCharStats();
 
 		final PhyStats RS=(PhyStats)CMClass.getCommon("DefaultPhyStats");
@@ -1121,17 +1154,14 @@ public class StdCharClass implements CharClass
 		CR.setStat("ESTATS",CMLib.coffeeMaker().getPhyStatsStr(RS));
 
 		final CharStats S1=(CharStats)CMClass.getCommon("DefaultCharStats");
-		S1.setMyClasses(ID());
-		S1.setMyLevels("0");
+		S1.setAllClassInfo(ID(), "0");
 		S1.setAllValues(0);
 		final CharStats S2=(CharStats)CMClass.getCommon("DefaultCharStats");
 		S2.setAllValues(10);
-		S2.setMyClasses(ID());
-		S2.setMyLevels("0");
+		S2.setAllClassInfo(ID(), "0");
 		final CharStats S3=(CharStats)CMClass.getCommon("DefaultCharStats");
 		S3.setAllValues(11);
-		S3.setMyClasses(ID());
-		S3.setMyLevels("0");
+		S3.setAllClassInfo(ID(), "0");
 		final CharStats SETSTAT=(CharStats)CMClass.getCommon("DefaultCharStats");
 		SETSTAT.setAllValues(0);
 		final CharStats ADJSTAT=(CharStats)CMClass.getCommon("DefaultCharStats");
@@ -1328,9 +1358,11 @@ public class StdCharClass implements CharClass
 	@Override
 	public void affectCharStats(final MOB affectedMob, final CharStats affectableStats)
 	{
-		if(affectableStats.getCurrentClass().ID().equals(ID()))
-		for(final int i: CharStats.CODES.MAXCODES())
-			affectableStats.setStat(i,affectableStats.getStat(i)+maxStatAdjustments()[i]+maxStatAdjustments()[CharStats.CODES.toMAXBASE(i)]);
+		if(affectableStats.getCurrentClass()==this)
+		{
+			for(final int i: CharStats.CODES.MAXCODES())
+				affectableStats.setStat(i,affectableStats.getStat(i)+maxStatAdjustments()[i]+maxStatAdjustments()[CharStats.CODES.toMAXBASE(i)]);
+		}
 	}
 
 	@Override
@@ -1419,7 +1451,7 @@ public class StdCharClass implements CharClass
 
 	/**
 	 * Localize an internal string -- shortcut. Same as calling:
-	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.LanguageLibrary#fullSessionTranslation(String, String...)
+	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.LanguageLibrary#fullSessionTranslation(Class, String, String...)
 	 * Call with the string to translate, which may contain variables of the form @x1, @x2, etc. The array in xs
 	 * is then used to replace the variables AFTER the string is translated.
 	 * @param str the string to translate
@@ -1428,7 +1460,7 @@ public class StdCharClass implements CharClass
 	 */
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(),str,xs);
 	}
 
 	@Override

@@ -1,12 +1,16 @@
 package com.planet_ink.coffee_mud.Libraries.interfaces;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.core.collections.Converter;
+import com.planet_ink.coffee_mud.core.collections.TreeList;
 import com.planet_ink.coffee_mud.core.collections.XHashtable;
 import com.planet_ink.coffee_mud.core.collections.XVector;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +42,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return String Information corresponding to the tname
 	 */
 	public String convertXMLtoTag(String TName, String Data);
+
 	/**
 	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
 	 *
@@ -47,6 +52,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return String Information corresponding to the tname
 	 */
 	public String convertXMLtoTag(String TName, int Data);
+
 	/**
 	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
 	 *
@@ -56,6 +62,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return String Information corresponding to the tname
 	 */
 	public String convertXMLtoTag(String TName, short Data);
+
 	/**
 	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
 	 *
@@ -65,6 +72,20 @@ public interface XMLLibrary extends CMLibrary
 	 * @return String Information corresponding to the tname
 	 */
 	public String convertXMLtoTag(String TName, boolean Data);
+
+	/**
+	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
+	 * Also add an attribute and v alue
+	 *
+  	 * Usage: Data+=XMLoTag("MODELOBJECTONE",VA.ModelObjectOne);
+	 * @param TName Tag name to use
+	 * @param Data the data to embed
+	 * @param attrib the attrib to add
+	 * @param attribValue the attrib value
+	 * @return String Information corresponding to the tname
+	 */
+	public String createXMLAttribValue(final String TName, final String Data, final String attrib, final String attribValue);
+
 	/**
 	 * Return the outer wrapper and contents of an XML tag &lt;TNAME&gt;Data&lt;/TNAME&gt;
 	 *
@@ -74,6 +95,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return String Information corresponding to the tname
 	 */
 	public String convertXMLtoTag(String TName, long Data);
+
 	/**
 	 * Return the contents of an XML tag, given the tag to search for
 	 *
@@ -99,6 +121,18 @@ public interface XMLLibrary extends CMLibrary
 	 * @return the parsed xml
 	 */
 	public List<XMLTag> parseAllXML(StringBuffer buf);
+
+	/**
+	 * Builds a streaming xml parser, returning a runnable that will continue
+	 * parsing the given stringbuffer where it last left off.  As out-most
+	 * tags are parsed and added to the given list, it will trim the 
+	 * stringbuffer accordingly.
+	 * 
+	 * @param buf the buffer to always use and parse
+	 * @param tags the list of updated completed tags after parsing
+	 * @return the running to use; call run() on it to continue parsing.
+	 */
+	public Runnable getXMLParser(final StringBuffer buf, final List<XMLTag> tags);
 
 	/**
 	 * Parses a list of single-level xml tags, together in string.
@@ -194,6 +228,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return the tags contained in tag, or null
 	 */
 	public List<XMLTag> getContentsFromPieces(List<XMLTag> V, String tag);
+
 	/**
 	 * Returns all tags inside the gives set that match this tag name
 	 * @param V the container tags contents
@@ -201,6 +236,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return all the tags contained in tag
 	 */
 	public List<XMLTag> getPiecesFromPieces(List<XMLTag> V, String tag);
+
 	/**
 	 * Returns the xml tag node for the given tag name, if found in the
 	 * given tag container contents
@@ -209,6 +245,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return the xml tag node for the given tag name
 	 */
 	public XMLTag getPieceFromPieces(List<XMLTag> V, String tag);
+
 	/**
 	 * Returns the value of the tag, if it exists in the given
 	 * tag collection
@@ -217,6 +254,7 @@ public interface XMLLibrary extends CMLibrary
 	 * @return its value, or null
 	 */
 	public String getValFromPieces(List<XMLTag> V, String tag);
+
 	/**
 	 * Return the data value within a given XML block
 	 * &lt;TAG&gt;Data&lt;/TAG&gt;
@@ -360,6 +398,14 @@ public interface XMLLibrary extends CMLibrary
 	public String fromPOJOtoXML(Object o);
 
 	/**
+	 * Converts a pojo field to a xml value.
+	 * @param type the class type
+	 * @param val the value
+	 * @return the xml value
+	 */
+	public String fromPOJOFieldtoXML(final Class<?> type, final Object val);
+
+	/**
 	 * Converts a xml document to a XML object.
 	 * @param XML the XML document
 	 * @param o the object to convert
@@ -389,6 +435,38 @@ public interface XMLLibrary extends CMLibrary
 	 */
 	public Map<String,String> fromXML(final String str);
 
+	/**
+	 * A list which sorts its tags by tab name for quick lookups.
+	 */
+	public static class XMLTags extends TreeList<XMLTag>
+	{
+		private static final Converter<XMLTag, Comparable<?>>	conv = new Converter<XMLTag, Comparable<?>>()
+		{
+			@Override
+			public Comparable<?> convert(final XMLTag obj)
+			{
+				return obj.tag().toLowerCase();
+			}
+		};
+		public XMLTags() { super(conv); }
+		public XMLTags(final int size) { super(conv, size); }
+		public XMLTags(final XMLTag tag)
+		{
+			super(conv, 1);
+			add(tag);
+		}
+		public XMLTags(final Collection<XMLTag> tags)
+		{
+			super(conv, tags.size());
+			addAll(tags);
+		}
+	}
+
+	/**
+	 * A single xml tag, with attributes, value, and child tags.
+	 *
+	 * @author Bo Zimmerman
+	 */
 	public interface XMLTag
 	{
 		/* (non-Javadoc)
@@ -397,7 +475,7 @@ public interface XMLLibrary extends CMLibrary
 		public XMLTag copyOf();
 
 		/* (non-Javadoc)
-		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag)
+		 * @see com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag#addContent(com.planet_ink.coffee_mud.Libraries.interfaces.XMLTag)
 		 */
 		public void addContent(XMLTag x);
 

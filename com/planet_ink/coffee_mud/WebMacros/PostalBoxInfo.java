@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ public class PostalBoxInfo extends StdWebMacro
 		final String chain=httpReq.getUrlParameter("POSTCHAIN");
 		if(chain==null)
 			return " @break@";
-		final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		if(M==null)
 			return " @break@";
 
@@ -75,9 +75,9 @@ public class PostalBoxInfo extends StdWebMacro
 			final PostOffice P=CMLib.city().getPostOffice(chain, "*");
 			if(P!=null)
 			{
-				final List<DatabaseEngine.PlayerData> data = CMLib.database().DBReadPlayerData(box, chain);
+				final List<DatabaseEngine.PAData> data = CMLib.database().DBReadPlayerData(box, chain);
 				mailPieces=new ArrayList<MailPiece>(data.size());
-				for(final DatabaseEngine.PlayerData PD : data)
+				for(final DatabaseEngine.PAData PD : data)
 				{
 					if((PD!=null)
 					&&(PD.key().indexOf(';')>0))

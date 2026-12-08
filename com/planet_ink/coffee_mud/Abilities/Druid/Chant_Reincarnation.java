@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,12 @@ public class Chant_Reincarnation extends Chant
 		return 200;
 	}
 
+	@Override
+	public long flags()
+	{
+		return super.flags() | Ability.FLAG_POLYMORPHING;
+	}
+
 	Race newRace=null;
 	volatile int newBaseWeightAdj = 0;
 
@@ -114,7 +120,9 @@ public class Chant_Reincarnation extends Chant
 	public void unInvoke()
 	{
 		super.unInvoke();
-		if((!this.canBeUninvoked)&&(affected!=null)&&(affected.fetchEffect(ID())==this))
+		if((!this.canBeUninvoked)
+		&&(affected!=null)
+		&&(affected.fetchEffect(ID())==this))
 			this.unInvoked=false;
 	}
 
@@ -252,15 +260,23 @@ public class Chant_Reincarnation extends Chant
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
+		Room R=CMLib.map().roomLocation(target);
+		if(R==null)
+			R=mob.location();
+
 		if(success)
 		{
 			int modifier=0;
 			if((target!=mob)&&(!groupMembers.contains(target)))
 				modifier=CMMsg.MASK_MALICIOUS;
-			final CMMsg msg=CMClass.getMsg(mob,target,this,modifier|verbalCastCode(mob,target,auto),L(auto?"^S<S-NAME> get(s) put under a reincarnation geas!^?":"^S<S-NAME> chant(s) a reincarnation geas upon <T-NAMESELF>.^?"));
-			if(mob.location().okMessage(mob,msg))
+			final CMMsg msg=CMClass.getMsg(mob,target,this,modifier|verbalCastCode(mob,target,auto),
+					auto?L("^S<S-NAME> get(s) put under a reincarnation geas!^?"):
+						L("^S<S-NAME> chant(s) a reincarnation geas upon <T-NAMESELF>.^?"));
+			final CMMsg msg2=CMClass.getMsg(mob,target,this,CMMsg.MSK_CAST_VERBAL|CMMsg.TYP_POLYMORPH|modifier|(auto?CMMsg.MASK_ALWAYS:0),null);
+			if((R.okMessage(mob,msg))&&((R.okMessage(mob,msg2))))
 			{
-				mob.location().send(mob,msg);
+				R.send(mob,msg);
+				R.send(mob,msg2);
 				final Ability A = beneficialAffect(mob,target,asLevel,1800);
 				if(A != null)
 				{

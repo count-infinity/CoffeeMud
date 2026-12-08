@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,7 +50,7 @@ public class Unload extends StdCommand
 	final String[]	ARCHON_LIST	= {
 		"CLASS", "HELP", "USER", "AREA", "FACTION", "ALL", "FILE",
 		"RESOURCE", "INIFILE", "ACHIEVEMENTS", "[FILENAME]", "VFS",
-		"INI", "SETTINGS"
+		"INI", "SETTINGS", "AWARDS"
 	};
 
 	@SuppressWarnings("rawtypes")
@@ -60,10 +60,10 @@ public class Unload extends StdCommand
 	{
 		if(mob==null)
 			return true;
-		boolean tryArchon=CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.LOADUNLOAD);
+		boolean secUnloadFlag=CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.LOADUNLOAD);
 		if(commands.size()<2)
 		{
-			if(tryArchon)
+			if(secUnloadFlag)
 				mob.tell(L("UNLOAD what? Try @x1",CMParms.toListString(ARCHON_LIST)));
 			else
 				mob.tell(L("Unload what?"));
@@ -71,34 +71,38 @@ public class Unload extends StdCommand
 		}
 		final String str=CMParms.combine(commands,1);
 		String what=commands.get(1);
-		if(tryArchon)
+		boolean archonCmd = false;
+		if(secUnloadFlag)
+		{
+			for(final String aList : ARCHON_LIST)
+			{
+				if(what.equalsIgnoreCase(aList))
+					archonCmd=true;
+			}
+		}
+		if(archonCmd)
 		{
 			Item I=mob.fetchWieldedItem();
 			if((I instanceof AmmunitionWeapon)
 			&&((AmmunitionWeapon)I).requiresAmmunition())
-				tryArchon=false;
+				archonCmd=false;
 			else
 			{
 				I=mob.findItem(null, str);
 				if((I instanceof AmmunitionWeapon)
 				&&(((AmmunitionWeapon)I).requiresAmmunition()))
-					tryArchon=false;
+					archonCmd=false;
 				else
 				{
 					I=mob.location().findItem(null, str);
 					if((I instanceof AmmunitionWeapon)
 					&&(((AmmunitionWeapon)I).requiresAmmunition())
 					&&((AmmunitionWeapon)I).isFreeStanding())
-						tryArchon=false;
+						archonCmd=false;
 				}
 			}
 		}
-		for(final String aList : ARCHON_LIST)
-		{
-			if(what.equalsIgnoreCase(aList))
-				tryArchon=true;
-		}
-		if(!tryArchon)
+		if(!archonCmd)
 		{
 			commands.remove(0);
 			final List<Item> baseItems=CMLib.english().fetchItemList(mob,mob,null,commands,Wearable.FILTER_ANY,false);
@@ -130,6 +134,7 @@ public class Unload extends StdCommand
 			}
 		}
 		else
+		if(secUnloadFlag && archonCmd)
 		{
 			// Area Unloading
 			if((commands.get(1).equalsIgnoreCase("AREA"))
@@ -249,11 +254,19 @@ public class Unload extends StdCommand
 			else
 			if(str.equalsIgnoreCase("ini")||str.equalsIgnoreCase("settings")||str.equalsIgnoreCase("inifile"))
 			{
-				final CMProps ipage=CMProps.loadPropPage(CMProps.getVar(CMProps.Str.INIPATH));
+				final CMProps ipage=CMProps.instance();
+				ipage.clear();
+				ipage.load(CMProps.getVar(CMProps.Str.INIPATH));
 				if((ipage!=null)&&(ipage.isLoaded()))
 				{
 					ipage.resetSystemVars();
 					ipage.resetSecurityVars();
+					final String normalChannels=ipage.getStr("CHANNELS");
+					final String i3Channels=ipage.getBoolean("RUNI3SERVER") ? ipage.getStr("ICHANNELS") : "";
+					final String imc2Channels=ipage.getBoolean("RUNIMC2CLIENT") ? ipage.getStr("IMC2CHANNELS") : "";
+					CMLib.channels().loadChannels(normalChannels,i3Channels,imc2Channels);
+					CMLib.journals().loadCommandJournals(ipage.getStr("COMMANDJOURNALS"));
+					CMLib.journals().loadForumJournals(ipage.getStr("FORUMJOURNALS"));
 					mob.tell(L("INI Settings unloaded and reset"));
 				}
 				else
@@ -264,6 +277,12 @@ public class Unload extends StdCommand
 			{
 				CMLib.achievements().shutdown();
 				mob.tell(L("Achievements unloaded."));
+			}
+			else
+			if(str.equalsIgnoreCase("awards")||str.equalsIgnoreCase("autoawards"))
+			{
+				CMLib.awards().shutdown();
+				mob.tell(L("Auto-Awards unloaded."));
 			}
 			else
 			if((str.equalsIgnoreCase("all"))&&(CMSecurity.isASysOp(mob)))
@@ -308,21 +327,21 @@ public class Unload extends StdCommand
 						if(M!=mob)
 						{
 							if (M.session() != null)
-								M.session().stopSession(false, false, false);
+								M.session().stopSession(true, false, false, false);
 							int attempts=100;
 							while ((M.session() != null)&&(--attempts>0))
 							{
 								CMLib.s_sleep(100);
 							}
 							if (M.session() != null)
-								M.session().stopSession(true, true, false);
+								M.session().stopSession(true, true, true, false);
 							attempts=100;
 							while ((M.session() != null)&&(--attempts>0))
 							{
 								CMLib.s_sleep(100);
 							}
 							if (M.session() != null)
-								M.session().stopSession(true, true, true);
+								M.session().stopSession(true, true, true, true);
 							attempts=100;
 							while ((M.session() != null)&&(--attempts>0))
 							{
@@ -336,9 +355,9 @@ public class Unload extends StdCommand
 					}
 					if(saveFirst)
 					{
-						// important! shutdown their affects!
-						M.delAllEffects(true);
 						CMLib.database().DBUpdatePlayer(M);
+						// important! shutdown their affects!
+						M.delAllEffects(true); // shapeshift and such save their stuff in the Ability, but permanencied effects matter!
 						CMLib.database().DBUpdateFollowers(M);
 					}
 				}
@@ -350,7 +369,7 @@ public class Unload extends StdCommand
 					{
 						done++;
 						if(M.session()!=null)
-							M.session().stopSession(true,true,true);
+							M.session().stopSession(true,true,true, true);
 						final PlayerStats pStats = M.playerStats();
 						if(pStats != null)
 							pStats.getExtItems().delAllItems(true);

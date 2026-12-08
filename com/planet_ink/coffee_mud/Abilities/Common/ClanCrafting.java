@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -137,15 +137,12 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		if(castlePrototypes == null)
 		{
 			castlePrototypes=new Vector<Item>();
-			final CMFile F=new CMFile(Resources.makeFileResourceName("skills/clancastles.cmare"),null);
-			if(F.exists())
-			{
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName("skills/clancastles.cmare"),null,CMFile.FLAG_FORCEALLOW))
 				CMLib.coffeeMaker().addItemsFromXML(F.textUnformatted().toString(), castlePrototypes, null);
-				for(final Item I : castlePrototypes)
-					CMLib.threads().unTickAll(I);
-				if(castlePrototypes.size()>0)
-					Resources.submitResource(allItemID, castlePrototypes);
-			}
+			for(final Item I : castlePrototypes)
+				CMLib.threads().unTickAll(I);
+			if(castlePrototypes.size()>0)
+				Resources.submitResource(allItemID, castlePrototypes);
 		}
 		return castlePrototypes;
 	}
@@ -157,8 +154,12 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		List<List<String>> V=(List<List<String>>)Resources.getResource("PARSED_RECIPE: "+filename);
 		if(V==null)
 		{
-			final StringBuffer str=new CMFile(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS).text();
-			V=loadList(str);
+			V = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				V.addAll(loadList(str));
+			}
 			for(final Item I : getCastles())
 			{
 				final List<String> recipe = new ArrayList<String>();
@@ -168,12 +169,12 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 				else
 					weight=I.basePhyStats().weight();
 				recipe.add(I.Name());
-				recipe.add(RawMaterial.CODES.NAME(I.material())+"/"+(weight*2500)); // material
 				recipe.add(""+I.basePhyStats().level()); // level
 				recipe.add(""+(weight * 450)); // build time
+				recipe.add(RawMaterial.CODES.NAME(I.material())+"/"+(weight*2500)); // material
 				recipe.add(""); // material#2
 				recipe.add(""+((I instanceof ClanItem)?((ClanItem)I).getClanItemType().ordinal():0)); // type
-				recipe.add(""+(weight*50)); // xp cost
+				recipe.add(""+(weight*1000)); // xp cost
 				recipe.add(""+I.baseGoldValue()); // value
 				recipe.add(I.ID()); // class
 				recipe.add(""); // area flag, wear location, readable text
@@ -321,14 +322,14 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		{
 			if(!mob.clans().iterator().hasNext())
 			{
-				commonTelL(mob,"You must be a member of a clan to use this skill.");
+				commonFaiL(mob,commands,"You must be a member of a clan to use this skill.");
 				return false;
 			}
 			final Pair<Clan,Integer> p=CMLib.clans().findPrivilegedClan(mob, Clan.Function.ENCHANT);
 			if((p==null)
 			&&(!CMSecurity.isASysOp(mob)))
 			{
-				commonTelL(mob,"You are not authorized to draw from the power of your clan.");
+				commonFaiL(mob,commands,"You are not authorized to draw from the power of your clan.");
 				return false;
 			}
 			if(p!=null)
@@ -432,7 +433,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		}
 		if(foundRecipe==null)
 		{
-			commonTelL(mob,"You don't know how to make a '@x1'.  Try \"clancraft list\" for a list.",recipeName);
+			commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"clancraft list\" for a list.",recipeName);
 			return false;
 		}
 
@@ -459,7 +460,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		expRequired=getXPCOSTAdjustment(mob,expRequired);
 		if((clanC!=null)&&(clanC.getExp()<expRequired))
 		{
-			commonTelL(mob,"You need @x1 to do that, but your @x2 has only @x3 experience points.",""+expRequired,clanTypeName,""+clanC.getExp());
+			commonFaiL(mob,commands,"You need @x1 to do that, but your @x2 has only @x3 experience points.",""+expRequired,clanTypeName,""+clanC.getExp());
 			return false;
 		}
 		final int[][] data=fetchFoundResourceData(mob,amt1,mat1,null,amt2,mat2,null,false,autoGenerate,null);
@@ -473,7 +474,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 			final Ability A=CMClass.findAbility(reqskill.trim());
 			if((A!=null)&&(mob.fetchAbility(A.ID())==null))
 			{
-				commonTelL(mob,"You need to know @x1 to craft this item.",A.name());
+				commonFaiL(mob,commands,"You need to know @x1 to craft this item.",A.name());
 				return false;
 			}
 		}
@@ -488,7 +489,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 		final Item buildingI=this.buildingI;
 		if(buildingI==null)
 		{
-			commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+			commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 			return false;
 		}
 		final int armordmg=CMath.s_int(foundRecipe.get(RCP_ARMORDMG));
@@ -506,7 +507,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 			||(!conqB.rulingOrganization().equalsIgnoreCase(clanC.clanID()))
 			||((!conqB.isFullyControlled())&&(!CMSecurity.isAllowed(mob, mob.location(), CMSecurity.SecFlag.CMDROOMS))))
 			{
-				commonTelL(mob,"That can only be built in an area conquered by @x1.",clanName);
+				commonFaiL(mob,commands,"That can only be built in an area conquered by @x1.",clanName);
 				return false;
 			}
 			final Area A=CMLib.law().getLegalObject(R.getArea());
@@ -539,7 +540,7 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 				if(another)
 					commonTelL(mob,"@x1 does not have the population to support another such structure.",areaName);
 				else
-					commonTelL(mob,"@x1 does not have the population to support such a structure.",areaName);
+					commonFaiL(mob,commands,"@x1 does not have the population to support such a structure.",areaName);
 				return false;
 			}
 		}
@@ -574,12 +575,12 @@ public class ClanCrafting extends CraftingSkill implements ItemCraftor
 			final Area A2=CMLib.law().getLegalObject(mob.location().getArea());
 			if((B==null)||(A2==null))
 			{
-				commonTelL(mob,"This area is controlled by the Archons -- you can't build that here.");
+				commonFaiL(mob,commands,"This area is controlled by the Archons -- you can't build that here.");
 				return false;
 			}
 			if((B.rulingOrganization().length()==0)||(mob.getClanRole(B.rulingOrganization())==null))
 			{
-				commonTelL(mob,"This area is not controlled by your clan -- you can't build that here.");
+				commonFaiL(mob,commands,"This area is not controlled by your clan -- you can't build that here.");
 				return false;
 			}
 

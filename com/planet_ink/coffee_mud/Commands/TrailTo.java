@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -57,6 +57,7 @@ public class TrailTo extends StdCommand
 		final List<TrackingLibrary.TrackingFlag> removeOrder = new ArrayList<TrackingLibrary.TrackingFlag>();
 		final Set<TrailFlag> trailFlags = new HashSet<TrailFlag>();
 		boolean justTheFacts=false;
+		boolean roomids = false;
 		for(int c=commands.size()-1;c>=1;c--)
 		{
 			String s=commands.get(c).toUpperCase();
@@ -73,6 +74,12 @@ public class TrailTo extends StdCommand
 			if(s.startsWith("FALLBACK"))
 			{
 				fallback=true;
+				commands.remove(c);
+			}
+			else
+			if(s.startsWith("ROOMIDS"))
+			{
+				roomids=true;
 				commands.remove(c);
 			}
 			else
@@ -147,7 +154,7 @@ public class TrailTo extends StdCommand
 				&&((sess==null)||(!sess.isStopped()))
 				&&(A.properSize() > minSize))
 				{
-					String trail = CMLib.tracking().getTrailToDescription(R1,set,A.name(),trailFlags,radius,ignoreRooms,300);
+					String trail = CMLib.tracking().getTrailToDescription(R1,set,A.name(),trailFlags,flags,radius,ignoreRooms," ", 300);
 					if(fallback && (trail.startsWith("Unable to determine")||trail.startsWith("You can't")))
 					{
 						final TrackingLibrary.TrackingFlags workFlags = flags.copyOf();
@@ -158,7 +165,7 @@ public class TrailTo extends StdCommand
 							final ArrayList<Room> set2=new ArrayList<Room>(set.size());
 							workFlags.minus(removables.remove(0));
 							CMLib.tracking().getRadiantRooms(R1,set2,workFlags,null,radius,ignoreRooms);
-							trail = CMLib.tracking().getTrailToDescription(R1,set2,A.name(),trailFlags,radius,ignoreRooms,300);
+							trail = CMLib.tracking().getTrailToDescription(R1,set2,A.name(),trailFlags,flags,radius,ignoreRooms," ", 300);
 						}
 						if(trail.startsWith("Unable to determine") ||trail.startsWith("You can't"))
 							continue;
@@ -183,7 +190,7 @@ public class TrailTo extends StdCommand
 					&&(R.roomID().length()>0)
 					&&((sess==null)||(!sess.isStopped())))
 					{
-						String trail = CMLib.tracking().getTrailToDescription(R1,set,R.roomID(),trailFlags,radius,ignoreRooms,5);
+						String trail = CMLib.tracking().getTrailToDescription(R1,set,R.roomID(),trailFlags,flags,radius,ignoreRooms," ", 5);
 						if(fallback && trail.startsWith("Unable to determine"))
 						{
 							final TrackingLibrary.TrackingFlags workFlags = flags.copyOf();
@@ -193,7 +200,7 @@ public class TrailTo extends StdCommand
 								final ArrayList<Room> set2=new ArrayList<Room>(set.size());
 								workFlags.minus(removables.remove(0));
 								CMLib.tracking().getRadiantRooms(R1,set2,workFlags,null,radius,ignoreRooms);
-								trail = CMLib.tracking().getTrailToDescription(R1,set2,R.roomID(),trailFlags,radius,ignoreRooms,5);
+								trail = CMLib.tracking().getTrailToDescription(R1,set2,R.roomID(),trailFlags,flags,radius,ignoreRooms," ", 5);
 							}
 						}
 						str.append(CMStrings.padRightPreserve(R.roomID(),30)+": "+trail+"\n\r");
@@ -208,8 +215,31 @@ public class TrailTo extends StdCommand
 			return str.toString();
 		}
 		else
+		if(roomids)
 		{
-			String str=CMLib.tracking().getTrailToDescription(R1,set,where,trailFlags,radius,ignoreRooms,5);
+			final Room R2 = CMLib.map().getRoom(where);
+			final StringBuilder str = new StringBuilder("");
+			final List<Room> trail = CMLib.tracking().findTrailToRoom(R1, R2, flags, radius);
+			if (trail == null)
+				str.append("No trail found to any room from here.");
+			else
+			{
+				Collections.reverse(trail);
+				for (final Room R : trail)
+				{
+					if (R != null)
+						str.append(CMLib.map().getExtendedRoomID(R)).append(", ");
+				}
+				if (str.length() > 2)
+					str.setLength(str.length() - 2); // remove trailing comma
+				if (trailFlags.contains(TrailFlag.CONFIRM))
+					Log.rawSysOut(str.toString());
+			}
+			return str.toString();
+		}
+		else
+		{
+			String str=CMLib.tracking().getTrailToDescription(R1,set,where,trailFlags,flags,radius,ignoreRooms," ", 5);
 			if(!justTheFacts)
 			{
 				if(fallback && str.startsWith("Unable to determine"))
@@ -221,7 +251,7 @@ public class TrailTo extends StdCommand
 						final ArrayList<Room> set2=new ArrayList<Room>(set.size());
 						workFlags.minus(removables.remove(0));
 						CMLib.tracking().getRadiantRooms(R1,set2,workFlags,null,radius,ignoreRooms);
-						str = CMLib.tracking().getTrailToDescription(R1,set2,where,trailFlags,radius,ignoreRooms,5);
+						str = CMLib.tracking().getTrailToDescription(R1,set2,where,trailFlags,flags,radius,ignoreRooms," ", 5);
 					}
 				}
 

@@ -24,11 +24,12 @@ import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.math.BigDecimal;
 import java.net.Socket;
 import java.util.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -64,6 +65,7 @@ public class GenShipProgram extends GenSoftware
 	protected volatile List<TechComponent>	components			= null;
 	protected volatile List<TechComponent>	dampers				= null;
 	protected volatile List<TechComponent>	miscsystems			= null;
+	protected volatile List<TechComponent>	insertials			= null;
 
 	protected final static PrioritizingLimitedMap<String,TechComponent> cachedComponents = new PrioritizingLimitedMap<String,TechComponent>(1000,60000,600000,0);
 
@@ -140,12 +142,7 @@ public class GenShipProgram extends GenSoftware
 	{
 		if(message == null)
 		{
-			engines				= null;
-			sensors				= null;
-			weapons				= null;
-			shields				= null;
-			components			= null;
-			dampers				= null;
+			this.decache();
 			cachedComponents.clear();
 		}
 		super.onDeactivate(mob, message);
@@ -179,7 +176,7 @@ public class GenShipProgram extends GenSoftware
 		{
 			if(E.owner() instanceof Room)
 			{
-				if(((Room)E.owner()).okMessage(mob, msg))
+				if(E.owner().okMessage(mob, msg))
 				{
 					((Room)E.owner()).send(mob, msg);
 					return true;
@@ -194,7 +191,7 @@ public class GenShipProgram extends GenSoftware
 		}
 		else
 		{
-			super.addScreenMessage(L("Error: Unknown command '"+command+"'.   Try HELP."));
+			super.addScreenMessage(L("Error: Unknown command '@x1'.   Try HELP.",command));
 		}
 		return false;
 	}
@@ -227,7 +224,7 @@ public class GenShipProgram extends GenSoftware
 	{
 		if(targetE.owner() instanceof Room)
 		{
-			if(((Room)targetE.owner()).okMessage(mob, msg))
+			if(targetE.owner().okMessage(mob, msg))
 				((Room)targetE.owner()).send(mob, msg);
 		}
 		else
@@ -245,6 +242,7 @@ public class GenShipProgram extends GenSoftware
 		components	= null;
 		dampers		= null;
 		miscsystems = null;
+		insertials = null;
 	}
 
 	protected synchronized List<TechComponent> getComponent(final TechType type)
@@ -394,6 +392,21 @@ public class GenShipProgram extends GenSoftware
 		return dampers;
 	}
 
+	protected synchronized List<TechComponent> getInertials()
+	{
+		if(insertials == null)
+		{
+			final List<TechComponent> stuff=getTechComponents();
+			insertials=new Vector<TechComponent>(1);
+			for(final TechComponent E : stuff)
+			{
+				if(E.getTechType()==TechType.SHIP_INERTIAL)
+					insertials.add(E);
+			}
+		}
+		return insertials;
+	}
+
 	protected ShipEngine findEngineByName(final String name)
 	{
 		return (ShipEngine)findComponentByName(getEngines(), "ENGINE", name);
@@ -472,17 +485,17 @@ public class GenShipProgram extends GenSoftware
 
 	}
 
-	protected long[] convertStringToCoords(final String coordStr)
+	protected Coord3D convertStringToCoords(final String coordStr)
 	{
 		final List<String> coordCom = CMParms.parseCommas(coordStr,true);
 		if(coordCom.size()==3)
 		{
-			final long[] coords=new long[3];
+			final Coord3D coords=new Coord3D(new long[3]);
 			for(int i=0;(i<coordCom.size()) && (i<3);i++)
 			{
-				final Long coord=CMLib.english().parseSpaceDistance(coordCom.get(i));
+				final BigDecimal coord=CMLib.english().parseSpaceDistance(coordCom.get(i));
 				if(coord != null)
-					coords[i]=coord.longValue();
+					coords.set(i, coord);
 				else
 					return null;
 			}
@@ -491,7 +504,7 @@ public class GenShipProgram extends GenSoftware
 		return null;
 	}
 
-	protected long[] findCoordinates(final String name)
+	protected Coord3D findCoordinates(final String name)
 	{
 		final String[] parms = new String[] {name};
 		final List<String[]> names = super.doServiceTransaction(SWServices.COORDQUERY, parms);
@@ -501,7 +514,7 @@ public class GenShipProgram extends GenSoftware
 			{
 				if(r.length()>0)
 				{
-					final long[] coords = convertStringToCoords(r);
+					final Coord3D coords = convertStringToCoords(r);
 					if(coords !=null)
 						return coords;
 				}
@@ -531,7 +544,7 @@ public class GenShipProgram extends GenSoftware
 						msg=CMClass.getMsg(mob, component, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_ACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
 						if(component.owner() instanceof Room)
 						{
-							if(((Room)component.owner()).okMessage(mob, msg))
+							if(component.owner().okMessage(mob, msg))
 								((Room)component.owner()).send(mob, msg);
 						}
 						else
@@ -567,7 +580,7 @@ public class GenShipProgram extends GenSoftware
 				}
 				else
 				{
-					sw.addScreenMessage(L("Error: Unknown system to activate '"+rest+"'."));
+					sw.addScreenMessage(L("Error: Unknown system to activate '@x1'.",rest));
 					return false;
 				}
 			}
@@ -597,7 +610,7 @@ public class GenShipProgram extends GenSoftware
 						msg=CMClass.getMsg(mob, component, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_DEACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
 						if(component.owner() instanceof Room)
 						{
-							if(((Room)component.owner()).okMessage(mob, msg))
+							if(component.owner().okMessage(mob, msg))
 								((Room)component.owner()).send(mob, msg);
 						}
 						else
@@ -624,7 +637,7 @@ public class GenShipProgram extends GenSoftware
 					msg=CMClass.getMsg(mob, E, sw, CMMsg.NO_EFFECT, null, CMMsg.MSG_DEACTIVATE|CMMsg.MASK_CNTRLMSG, null, CMMsg.NO_EFFECT,null);
 				else
 				{
-					addScreenMessage(L("Error: Unknown system to deactivate '"+rest+"'."));
+					addScreenMessage(L("Error: Unknown system to deactivate '@x1'.",rest));
 					return false;
 				}
 			}

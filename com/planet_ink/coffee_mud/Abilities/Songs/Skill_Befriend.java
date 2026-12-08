@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -98,6 +98,16 @@ public class Skill_Befriend extends BardSkill
 	public int usageType()
 	{
 		return USAGE_MANA;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+				+"([STRING(prompt=Name/colh=Name)]=[NUMBER(prompt=Amt/colh=Amt)])/"
+				+"(RACE=[RACE_ID(prompt=Race/colh=Race)])/"
+				+"(RACECAT=[RACE_CAT(prompt=Race Category/colh=RaceCat)])"
+				+")...)";
 	}
 
 	@Override
@@ -291,7 +301,7 @@ public class Skill_Befriend extends BardSkill
 
 		if(target.amFollowing()!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> is already someone elses friend."));
+			failureTell(mob,target,auto,L("<S-NAME> is already someone elses friend."), commands);
 			return false;
 		}
 
@@ -301,7 +311,7 @@ public class Skill_Befriend extends BardSkill
 		{
 			if(!target.charStats().getMyRace().ID().equalsIgnoreCase(raceReq))
 			{
-				failureTell(mob,target,auto,L("<S-NAME> is not a @x1.",raceReq.toLowerCase()));
+				failureTell(mob,target,auto,L("<S-NAME> is not a @x1.",raceReq.toLowerCase()), commands);
 				return false;
 			}
 		}
@@ -310,14 +320,14 @@ public class Skill_Befriend extends BardSkill
 		{
 			if(!target.charStats().getMyRace().racialCategory().equalsIgnoreCase(raceCat))
 			{
-				failureTell(mob,target,auto,L("<S-NAME> is not a @x1.",raceCat.toLowerCase()));
+				failureTell(mob,target,auto,L("<S-NAME> is not a @x1.",raceCat.toLowerCase()), commands);
 				return false;
 			}
 		}
 		else
 		if(!target.charStats().getMyRace().racialCategory().equals(mob.charStats().getMyRace().racialCategory()))
 		{
-			failureTell(mob,target,auto,L("<S-NAME> is not a fellow @x1.",mob.charStats().getMyRace().racialCategory()));
+			failureTell(mob,target,auto,L("<S-NAME> is not a fellow @x1.",mob.charStats().getMyRace().racialCategory()), commands);
 			return false;
 		}
 
@@ -328,7 +338,7 @@ public class Skill_Befriend extends BardSkill
 			final int mine=target.fetchFaction(F.factionID());
 			if(F.fetchRange(his)!=F.fetchRange(mine))
 			{
-				failureTell(mob,target,auto,L("<S-NAME> is not @x1, like yourself.",F.fetchRangeName(mine)));
+				failureTell(mob,target,auto,L("<S-NAME> is not @x1, like yourself.",F.fetchRangeName(mine)), commands);
 				return false;
 			}
 		}

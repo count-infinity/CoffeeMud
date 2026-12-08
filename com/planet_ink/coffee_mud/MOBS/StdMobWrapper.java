@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.CMChannel;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -170,6 +170,34 @@ public class StdMobWrapper implements MOB, CMObjectWrapper
 	public String text()
 	{
 		return "";
+	}
+
+
+	@Override
+	public void addTag(final String tag)
+	{
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if(mob != null)
+			return mob.tags();
+		return EmptyEnumeration.INSTANCE;
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if(mob != null)
+			return mob.hasTag(tag);
+		return false;
 	}
 
 	@Override
@@ -874,9 +902,9 @@ public class StdMobWrapper implements MOB, CMObjectWrapper
 	}
 
 	@Override
-	public MOB amUltimatelyFollowing()
+	public MOB getGroupLeader()
 	{
-		return null;
+		return this;
 	}
 
 	@Override
@@ -1369,6 +1397,12 @@ public class StdMobWrapper implements MOB, CMObjectWrapper
 	public Room location()
 	{
 		return (mob == null) ? null : location;
+	}
+
+	@Override
+	public Room lastLocation()
+	{
+		return null;
 	}
 
 	@Override

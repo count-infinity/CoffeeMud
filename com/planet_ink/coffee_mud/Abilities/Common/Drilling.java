@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -206,13 +206,13 @@ public class Drilling extends GatheringSkill
 		if((!(I instanceof Container))
 		||(((Container)I).capacity()<=((Container)I).phyStats().weight()))
 		{
-			commonTelL(mob,"@x1 doesn't look like it can hold anything.",I.name(mob));
+			commonFaiL(mob,commands,"@x1 doesn't look like it can hold anything.",I.name(mob));
 			return false;
 		}
 		final int resourceType=mob.location().myResource();
 		if((!(I instanceof Drink))||((I.material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_LIQUID))
 		{
-			commonTelL(mob,"@x1 doesn't look like it can hold a liquid.",I.name(mob));
+			commonFaiL(mob,commands,"@x1 doesn't look like it can hold a liquid.",I.name(mob));
 			return false;
 		}
 		final List<Item> V=((Container)I).getContents();
@@ -225,14 +225,14 @@ public class Drilling extends GatheringSkill
 				{
 					if(I2.material()!=resourceType)
 					{
-						commonTelL(mob,"@x1 needs to have the @x2 removed first.",I.name(mob),I2.name(mob));
+						commonFaiL(mob,commands,"@x1 needs to have the @x2 removed first.",I.name(mob),I2.name(mob));
 						return false;
 					}
 				}
 			}
 			if(((Drink)I).liquidRemaining()>0)
 			{
-				commonTelL(mob,"You need to empty @x1 first.",I.name(mob));
+				commonFaiL(mob,commands,"You need to empty @x1 first.",I.name(mob));
 				return false;
 			}
 		}
@@ -242,7 +242,7 @@ public class Drilling extends GatheringSkill
 		playSound=null;
 		if(!confirmPossibleMaterialLocation(RawMaterial.MATERIAL_LIQUID,mob.location()))
 		{
-			commonTelL(mob,"You don't think this is a good place to drill.");
+			commonFaiL(mob,commands,"You don't think this is a good place to drill.");
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
@@ -257,14 +257,14 @@ public class Drilling extends GatheringSkill
 				foundShortName=RawMaterial.CODES.NAME(found.material()).toLowerCase();
 		}
 		final int duration=getDuration(mob,1);
-		final Item oldFound=found;
+		final String oldFoundName = (found==null)?"":found.Name();
 		final CMMsg msg=CMClass.getMsg(mob,found,this,getActivityMessageType(),L("<S-NAME> start(s) drilling."));
 		if(mob.location().okMessage(mob,msg))
 		{
 			mob.location().send(mob,msg);
 			container=(Drink)I;
 			found=(Item)msg.target();
-			if((found != oldFound)&&(found!=null))
+			if((found!=null)&&(!found.Name().equals(oldFoundName)))
 				foundShortName=CMLib.english().removeArticleLead(found.Name());
 			beneficialAffect(mob,mob,asLevel,duration);
 		}

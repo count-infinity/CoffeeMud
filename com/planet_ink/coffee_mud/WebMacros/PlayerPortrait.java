@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.WebMacros;
 
+import com.planet_ink.coffee_web.http.HTTPHeader;
 import com.planet_ink.coffee_web.http.MIMEType;
 import com.planet_ink.coffee_web.interfaces.*;
 import com.planet_ink.coffee_mud.core.interfaces.*;
@@ -10,7 +11,7 @@ import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -23,7 +24,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.core.exceptions.HTTPServerException;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -70,7 +71,7 @@ public class PlayerPortrait extends StdWebMacro
 	{
 		final MIMEType mimeType = MIMEType.All.getMIMEType(getFilename(httpReq,""));
 		if(mimeType != null)
-			httpResp.setHeader("Content-Type", mimeType.getType());
+			httpResp.setHeader(HTTPHeader.Common.CONTENT_TYPE.toString(), mimeType.getType());
 		final String last=httpReq.getUrlParameter("PLAYER");
 		if(last==null) return null; // for binary macros, null is BREAK
 		byte[] img=null;
@@ -79,7 +80,7 @@ public class PlayerPortrait extends StdWebMacro
 			img=(byte[])Resources.getResource("CMPORTRAIT-"+last);
 			if(img==null)
 			{
-				final List<PlayerData> data=CMLib.database().DBReadPlayerData(last,"CMPORTRAIT");
+				final List<PAData> data=CMLib.database().DBReadPlayerData(last,"CMPORTRAIT");
 				if((data!=null)&&(data.size()>0))
 				{
 					final String encoded=data.get(0).xml();

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -167,7 +167,7 @@ public class Spell_GreaterClaireaudience extends Spell
 		}
 		if(target == null)
 		{
-			commonTelL(mob,"You can't seem to focus on '@x1'.",targetName);
+			commonFaiL(mob,commands,"You can't seem to focus on '@x1'.",targetName);
 			return false;
 		}
 
@@ -180,7 +180,7 @@ public class Spell_GreaterClaireaudience extends Spell
 		else
 		if(A!=null)
 		{
-			commonTelL(mob,"You can't seem to focus on '@x1'.",targetName);
+			commonFaiL(mob,commands,"You can't seem to focus on '@x1'.",targetName);
 			return false;
 		}
 

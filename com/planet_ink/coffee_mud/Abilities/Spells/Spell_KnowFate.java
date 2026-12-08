@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -120,7 +120,7 @@ public class Spell_KnowFate extends Spell
 				int draws=0;
 
 				final Session fakeS=(Session)CMClass.getCommon("FakeSession");
-				fakeS.initializeSession(null,Thread.currentThread().getThreadGroup().getName(),"MEMORY");
+				fakeS.initialize(null,"MEMORY");
 				for(int tries=0;tries<20;tries++)
 				{
 					final MOB newMOB=(MOB)mob.copyOf();

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -120,6 +120,17 @@ public class Thief_Articles extends ThiefSkill
 		GUNNER,
 		DEFENDER,
 		BOARDER
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder types = new StringBuilder();
+		for(final CrewType t : CrewType.values())
+			types.append(types.length()==0?"":",").append(t.name());
+		return "(([STRING(prompt=Ship name/colh=Ship)..;];"
+				+ "[CHOICES(choices=" + types
+				+ "/prompt=Crew type/colh=Type)]))";
 	}
 
 	protected String	shipName	= "";
@@ -430,6 +441,7 @@ public class Thief_Articles extends ThiefSkill
 						target.setFollowing(folM);
 						target.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0"));
 						target.addTattoo("SYSTEM_SUMMONED");
+						target.addTattoo("SUMMONED_BY:"+mob.name());
 						target.setMiscText(target.text());
 						target.recoverCharStats();
 						target.recoverPhyStats();

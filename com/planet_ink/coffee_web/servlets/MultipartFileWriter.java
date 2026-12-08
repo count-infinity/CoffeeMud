@@ -14,7 +14,7 @@ import com.planet_ink.coffee_web.interfaces.SimpleServletRequest;
 import com.planet_ink.coffee_web.interfaces.SimpleServletResponse;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,7 +40,7 @@ public class MultipartFileWriter implements SimpleServlet
 	@Override
 	public void doGet(final SimpleServletRequest request, final SimpleServletResponse response)
 	{
-		response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED.getStatusCode());
+		response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED);
 	}
 
 	private void writeFilesFromParts(final List<MultiPartData> parts, final StringBuilder filesList) throws IOException
@@ -83,7 +83,7 @@ public class MultipartFileWriter implements SimpleServlet
 		}
 		catch (final IOException e)
 		{
-			response.setStatusCode(500);
+			response.setStatusCode(HTTPStatus.S500_INTERNAL_ERROR);
 		}
 	}
 
@@ -96,7 +96,7 @@ public class MultipartFileWriter implements SimpleServlet
 	public void service(final HTTPMethod method, final SimpleServletRequest request, final SimpleServletResponse response)
 	{
 		if(method != HTTPMethod.POST)
-			response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED.getStatusCode());
+			response.setStatusCode(HTTPStatus.S405_METHOD_NOT_ALLOWED);
 	}
 
 }

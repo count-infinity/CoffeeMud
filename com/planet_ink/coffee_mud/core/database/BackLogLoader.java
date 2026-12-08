@@ -22,7 +22,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -145,7 +145,7 @@ public class BackLogLoader
 			if(existingVersion == null)
 				D.update("INSERT INTO CMBKLG (CMNAME,  CMINDX, CMDATE) VALUES ('TABLE_VERSION', 0, "+setVersion.intValue()+")", 0);
 			else
-				D.update("UPDATE CMBKLG SET CMDATE="+setVersion.intValue()+" WHERE CMNAME='TABLE_VERSION' AND CMINDX=0;", 0);
+				D.update("UPDATE CMBKLG SET CMDATE="+setVersion.intValue()+" WHERE CMNAME='TABLE_VERSION' AND CMINDX=0", 0);
 			return setVersion;
 		}
 		catch(final SQLException sqle)
@@ -207,19 +207,28 @@ public class BackLogLoader
 			}
 			catch(final Exception sqle)
 			{
-				// retry for duplicate entries, but how could that even happen?!
-				Log.errOut("Retry: "+sqle.getMessage());
-				DB.DBDone(D);
-				final int counter2 = getCounter(channelName, true);
-				D=DB.DBFetchPrepared("INSERT INTO CMBKLG (CMNAME,  CMSNAM, CMINDX, CMDATE, CMDATA) "
-						+ "VALUES ('"+channelName+"', "+subNameField+", "+counter2+", "+System.currentTimeMillis()+", ?)");
-				D.setPreparedClobs(new String[]{entry});
-				D.update("",0);
+				if((sqle.getMessage() != null)&&(sqle.getMessage().toLowerCase().indexOf("incorrect string")>=0))
+				{
+					Log.errOut("BackLog",sqle.getMessage());
+					Log.errOut("Encoding error in addBackLogEntry: "+entry);
+				}
+				else
+				{
+					// retry for duplicate entries, but how could that even happen?!
+					Log.errOut("Retry: "+sqle.getMessage());
+					DB.DBDone(D);
+					final int counter2 = getCounter(channelName, true);
+					D=DB.DBFetchPrepared("INSERT INTO CMBKLG (CMNAME,  CMSNAM, CMINDX, CMDATE, CMDATA) "
+							+ "VALUES ('"+channelName+"', "+subNameField+", "+counter2+", "+System.currentTimeMillis()+", ?)");
+					D.setPreparedClobs(new String[]{entry});
+					D.update("",0);
+				}
 			}
 		}
 		catch(final Exception sqle)
 		{
-			Log.errOut("BackLog",sqle);
+			Log.errOut("BackLog",sqle.getMessage());
+			Log.errOut("Encoding error in addBackLogEntry: "+entry);
 		}
 		finally
 		{
@@ -257,7 +266,7 @@ public class BackLogLoader
 					{
 						final long ts = R.getLong("CMDATE");
 						final int index = R.getInt("CMINDX");
-						updateV.add("UPDATE CMBKLG SET CMINDX="+(index-1)+" WHERE CMNAME='"+channelName+"' AND CMINDX="+index+" AND CMDATE="+ts+";");
+						updateV.add("UPDATE CMBKLG SET CMINDX="+(index-1)+" WHERE CMNAME='"+channelName+"' AND CMINDX="+index+" AND CMDATE="+ts+"");
 					}
 					R.close();
 				}
@@ -267,7 +276,7 @@ public class BackLogLoader
 					if(R.next())
 					{
 						final long ts = R.getLong("CMDATE");
-						updateV.add("UPDATE CMBKLG SET CMDATE="+(ts-1)+" WHERE CMNAME='"+channelName+"' AND CMINDX=0;");
+						updateV.add("UPDATE CMBKLG SET CMDATE="+(ts-1)+" WHERE CMNAME='"+channelName+"' AND CMINDX=0");
 					}
 					R.close();
 				}
@@ -490,7 +499,7 @@ public class BackLogLoader
 						try
 						{
 							D=DB.DBFetch();
-							D.update("UPDATE CMBKLG SET CMSNAM=0;", 0);
+							D.update("UPDATE CMBKLG SET CMSNAM=0", 0);
 						}
 						catch(final Exception sqle)
 						{

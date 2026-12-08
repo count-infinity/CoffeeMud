@@ -19,10 +19,10 @@ import java.io.IOException;
 import java.util.*;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -433,7 +433,7 @@ public class Polls extends StdLibrary implements PollManager
 		final Vector<Poll.PollOption> options=new Vector<Poll.PollOption>();
 		P.setOptions(options);
 		final String optionsXML=data.optionsXml();
-		List<XMLLibrary.XMLTag> V2=CMLib.xml().parseAllXML(optionsXML);
+		List<XMLTag> V2=CMLib.xml().parseAllXML(optionsXML);
 		XMLTag OXV=CMLib.xml().getPieceFromPieces(V2,"OPTIONS");
 		if((OXV!=null)&&(OXV.contents()!=null)&&(OXV.contents().size()>0))
 		for(int v2=0;v2<OXV.contents().size();v2++)

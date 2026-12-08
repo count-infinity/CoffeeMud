@@ -37,7 +37,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,10 +60,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	}
 
 	// order is now significant, so they are Lists
-	private List<Achievement> 			playerAchievements	= null;
-	private List<Achievement> 			accountAchievements = null;
-	private List<Achievement> 			clanAchievements	= null;
-	private Map<Event,List<Achievement>>eventMap			= null;
+	private List<Achievement>				playerAchievements	= null;
+	private List<Achievement>				accountAchievements	= null;
+	private List<Achievement>				clanAchievements	= null;
+	private Map<Event, List<Achievement>>	eventMap			= null;
+	private final Map<String, String>		achievementFinder	= new STreeMap<String, String>();
+	private final Map<String,Achievement>	achievementMap		= new STreeMap<String, Achievement>();
 
 	private final static String achievementFilename  = "achievements.ini";
 
@@ -84,89 +86,10 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		}
 	};
 
-	@Override
-	public String evaluateAchievement(final Agent agent, final String row, final boolean addIfPossible)
+	protected List<Award> parseAwards(final String eventStr, final String rewardStr) throws CMException
 	{
-		if(row.trim().startsWith("#")||row.trim().startsWith(";")||(row.trim().length()==0))
-			return null;
-		int x=row.indexOf('=');
-		while((x>=1)&&(row.charAt(x-1)=='\\'))
-			x=row.indexOf('=',x+1);
-		if(x<0)
-			return "Error: Invalid line! Not comment, whitespace, and does not contain an = sign!";
-		final String tattoo=row.substring(0,x).toUpperCase().trim();
-		if(tattoo.length()==0)
-			return "Error: Blank achievement tattoo: "+tattoo+"!";
-		if(Character.isDigit(tattoo.charAt(0)))
-			return "Error: Invalid achievement tattoo: "+tattoo+"!";
-		final String params=row.substring(x+1).trim();
-		final String eventStr=CMParms.getParmStr(params, "EVENT", "");
-		final Event eventType = (Event)CMath.s_valueOf(Event.class, eventStr.toUpperCase().trim());
-		if(eventType == null)
-			return "Error: Blank or unknown achievement type: "+eventStr+"!";
-		final String displayStr=CMStrings.deEscape(CMParms.getParmStr(params, "DISPLAY", ""));
-		final String titleStr=CMStrings.deEscape(CMParms.getParmStr(params, "TITLE", ""));
-		final String rewardStr=CMStrings.deEscape(CMParms.getParmStr(params, "REWARDS", ""));
-		final int duration=CMParms.getParmInt(params, "DURATION", 0);
 		final String[] awardSet = CMParms.parse(rewardStr).toArray(new String[0]);
-		final Set<AchievementFlag> flags = Collections.synchronizedSet(new HashSet<AchievementFlag>());
-		final List<String> flagParts = CMParms.parse(CMParms.getParmStr(params, "FLAGS", ""));
-		for(final String fp : flagParts)
-		{
-			final AchievementFlag f = (AchievementFlag)CMath.s_valueOf(AchievementFlag.class, fp.toUpperCase().trim());
-			if(f != null)
-				flags.add(f);
-		}
-		final CompiledZMask seenMask;
-		final String seenMaskStr=CMStrings.deEscape(CMParms.getParmStr(params, "VISIBLEMASK", ""));
-		if(seenMaskStr.trim().length()>0)
-			seenMask = CMLib.masking().getPreCompiledMask(seenMaskStr);
-		else
-			seenMask = null;
-
-		final String playerMaskStr=CMStrings.deEscape(CMParms.getParmStr(params, "PLAYERMASK", ""));
-		final CompiledZMask playerMask;
-		if(playerMaskStr.trim().length()>0)
-			playerMask = CMLib.masking().getPreCompiledMask(playerMaskStr);
-		else
-			playerMask = null;
-
-		final List<Award> awardsList = new ArrayList<Award>();
-		if(titleStr.length()>0)
-		{
-			awardsList.add(new TitleAward()
-			{
-				@Override
-				public AwardType getType()
-				{
-					return AwardType.TITLE;
-				}
-
-				@Override
-				public String getTitle()
-				{
-					return titleStr;
-				}
-
-				@Override
-				public boolean isPreAwarded()
-				{
-					return false;
-				}
-
-				@Override
-				public String getDescription()
-				{
-					return L("The title: @x1",getTitle());
-				}
-
-				@Override
-				public boolean isNotAwardedOnRemort()
-				{
-					return false;
-				}
-			});
-		}
+		final List<Award> awardsList = new XVector<Award>();
 		for(int a=0;a<awardSet.length;a++)
 		{
 			if(awardSet[a].length()>0)
@@ -214,7 +137,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							@Override
 							public String getDescription()
 							{
-								return L("@x1 Experience Points",""+getAmount());
+								return L("@x1 Experience Points",CMLib.leveler().getXPAmountTerm(getAmount()));
 							}
 						});
 					}
@@ -337,27 +260,29 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							thing=thing.substring(0,y);
 						}
 						if(parms.length()==0)
-							return "Error: Invalid TATTOO award for "+eventStr+":  Missing () arguments.";
+							throw new CMException("Error: Invalid TATTOO award for "+eventStr+":  Missing () arguments.");
 						final String accttattoo;
 						final String desc;
+						final boolean isForAccount;
 						if(parms.indexOf('=')<0)
-							return "Error: Invalid TATTOO award for "+eventStr+":  Missing (ID= DESC=) arguments.";
+							throw new CMException("Error: Invalid TATTOO award for "+eventStr+":  Missing (ID= DESC=) arguments.");
 						else
 						{
 							if(CMParms.getParmStr(parms, "ID", "").length()>0)
 								accttattoo=CMStrings.deEscape(CMParms.getParmStr(parms, "ID", ""));
 							else
-								return "Error: Invalid TATTOO award for "+eventStr+":  Missing ID= argument.";
+								throw new CMException("Error: Invalid TATTOO award for "+eventStr+":  Missing ID= argument.");
 							if(CMParms.getParmStr(parms, "DESC", "").length()>0)
 								desc=CMStrings.deEscape(CMParms.getParmStr(parms, "DESC",""));
 							else
-							if(tattoo.startsWith("RACE_"))
-								desc=L("create a character of race '@x1'.",tattoo.toLowerCase().substring(5));
+							if(accttattoo.startsWith("RACE_"))
+								desc=L("create a character of race '@x1'.",accttattoo.toLowerCase().substring(5));
 							else
-							if(tattoo.startsWith("CHARCLASS_"))
-								desc=L("create a character of class '@x1'.",tattoo.toLowerCase().substring(9));
+							if(accttattoo.startsWith("CHARCLASS_"))
+								desc=L("create a character of class '@x1'.",accttattoo.toLowerCase().substring(9));
 							else
-								desc=tattoo.toLowerCase();
+								desc=accttattoo.toLowerCase();
+							isForAccount = CMParms.getParmBool(parms, "ACCOUNT", false);
 						}
 						awardsList.add(new TattooAward()
 						{
@@ -389,6 +314,105 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							public boolean isNotAwardedOnRemort()
 							{
 								return false;
+							}
+
+							@Override
+							public boolean isForAccount()
+							{
+								return isForAccount;
+							}
+						});
+					}
+					else
+					if(thing.startsWith("MOB")||thing.startsWith("ITEM"))
+					{
+						final AwardType type = thing.startsWith("MOB")?AwardType.MOB:AwardType.ITEM;
+						final int y=thing.indexOf('(');
+						String parms="";
+						if((y>0) && thing.endsWith(")"))
+						{
+							parms=thing.substring(y+1,thing.length()-1).trim();
+							thing=thing.substring(0,y);
+						}
+						if(parms.length()==0)
+							throw new CMException("Error: Invalid "+thing+" award for "+eventStr+":  Missing () arguments.");
+						final String accttattoo;
+						final String desc;
+						if(parms.indexOf('=')<0)
+							throw new CMException("Error: Invalid "+thing+" award for "+eventStr+":  Missing (ID= DESC=) arguments.");
+						else
+						{
+							if(CMParms.getParmStr(parms, "ID", "").length()>0)
+								accttattoo=CMStrings.deEscape(CMParms.getParmStr(parms, "ID", ""));
+							else
+								throw new CMException("Error: Invalid "+thing+" award for "+eventStr+":  Missing ID= argument.");
+							if(CMProps.isState(CMProps.HostState.RUNNING))
+							{
+								Physical P;
+								if(type == AwardType.ITEM)
+									P = CMLib.catalog().getCatalogItem(accttattoo);
+								else
+									P = CMLib.catalog().getCatalogMob(accttattoo);
+								if(P == null)
+									throw new CMException("Error: Invalid "+thing+" award for "+eventStr+":  Missing catalog ("+accttattoo+").");
+								desc = P.name();
+							}
+							else
+								desc = accttattoo.toLowerCase();
+						}
+						awardsList.add(new CatalogAward()
+						{
+							private final AwardType awardType = type;
+							private final String awardDesc = desc;
+							private final String awardID = accttattoo;
+							private final int awardNum = number;
+							@Override
+							public AwardType getType()
+							{
+								return awardType;
+							}
+
+							@Override
+							public String getItemName()
+							{
+								return awardID;
+							}
+
+							@Override
+							public PhysicalAgent getItem()
+							{
+								PhysicalAgent P;
+								if(type == AwardType.ITEM)
+									P = CMLib.catalog().getCatalogItem(accttattoo);
+								else
+									P = CMLib.catalog().getCatalogMob(accttattoo);
+								if(P != null)
+									P=(PhysicalAgent)P.copyOf();
+								return P;
+							}
+
+							@Override
+							public boolean isPreAwarded()
+							{
+								return false;
+							}
+
+							@Override
+							public int getAmount()
+							{
+								return awardNum;
+							}
+
+							@Override
+							public String getDescription()
+							{
+								return awardDesc;
+							}
+
+							@Override
+							public boolean isNotAwardedOnRemort()
+							{
+								return true;
 							}
 						});
 					}
@@ -627,7 +651,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								}
 
 								@Override
-								public void addCost(final CostType type, final Double value)
+								public void addCost(final CostType type, final double value)
 								{
 								}
 
@@ -753,10 +777,24 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								@Override
 								public String getDescription()
 								{
-									if(getAmount()<0)
-										return getAmount() + " " + L(CMStrings.capitalizeAndLower(getStat())+(savingThrow ? " resistance":""));
+									int amount = getAmount();
+									if((amount<0)&&(stat.equalsIgnoreCase("ARMOR")))
+										amount = -amount;
+									final String lowStat = CMStrings.capitalizeAndLower(getStat());
+									if(amount<0)
+									{
+										if(savingThrow)
+											return amount + " " + L("@x1 resistance",lowStat);
+										else
+											return amount + " " + lowStat;
+									}
 									else
-										return "+"+getAmount() + " " + L(CMStrings.capitalizeAndLower(getStat())+(savingThrow ? " resistance":""));
+									{
+										if(savingThrow)
+											return "+"+amount + " " + L("@x1 resistance",lowStat);
+										else
+											return "+"+amount + " " + lowStat;
+									}
 								}
 
 								@Override
@@ -818,7 +856,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								@Override
 								public String getDescription()
 								{
-									return "+"+getAmount() + " " + L(CMStrings.capitalizeAndLower(getStat())+(savingThrow?" resistance":""));
+									final String stat = CMStrings.capitalizeAndLower(getStat());
+									if(savingThrow)
+										return "+"+getAmount() + " " + L("@x1 resistance",stat);
+									else
+										return "+"+getAmount() + " " + stat;
 								}
 
 								@Override
@@ -898,6 +940,100 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 			}
 		}
+		return awardsList;
+	}
+
+	@Override
+	public String evaluateAchievement(final Agent agent, final String row, final boolean addIfPossible)
+	{
+		if(row.trim().startsWith("#")||row.trim().startsWith(";")||(row.trim().length()==0))
+			return null;
+		int x=row.indexOf('=');
+		while((x>=1)&&(row.charAt(x-1)=='\\'))
+			x=row.indexOf('=',x+1);
+		if(x<0)
+			return "Error: Invalid line! Not comment, whitespace, and does not contain an = sign!";
+		final String tattoo=row.substring(0,x).toUpperCase().trim();
+		if(tattoo.length()==0)
+			return "Error: Blank achievement tattoo: "+tattoo+"!";
+		if(Character.isDigit(tattoo.charAt(0)))
+			return "Error: Invalid achievement tattoo: "+tattoo+"!";
+		final String params=row.substring(x+1).trim();
+		final String eventStr=CMParms.getParmStr(params, "EVENT", "");
+		final Event eventType = (Event)CMath.s_valueOf(Event.class, eventStr.toUpperCase().trim());
+		if(eventType == null)
+			return "Error: Blank or unknown achievement type: "+eventStr+"!";
+		final String displayStr=CMStrings.deEscape(CMParms.getParmStr(params, "DISPLAY", "")).trim();
+		final String titleStr=CMStrings.deEscape(CMParms.getParmStr(params, "TITLE", ""));
+		final String rewardStr=CMStrings.deEscape(CMParms.getParmStr(params, "REWARDS", ""));
+		final int duration=CMParms.getParmInt(params, "DURATION", 0);
+		final Set<AchievementFlag> flags = Collections.synchronizedSet(new HashSet<AchievementFlag>());
+		final List<String> flagParts = CMParms.parse(CMParms.getParmStr(params, "FLAGS", ""));
+		for(final String fp : flagParts)
+		{
+			final AchievementFlag f = (AchievementFlag)CMath.s_valueOf(AchievementFlag.class, fp.toUpperCase().trim());
+			if(f != null)
+				flags.add(f);
+		}
+		final CompiledZMask seenMask;
+		final String seenMaskStr=CMStrings.deEscape(CMParms.getParmStr(params, "VISIBLEMASK", ""));
+		if(seenMaskStr.trim().length()>0)
+			seenMask = CMLib.masking().getPreCompiledMask(seenMaskStr);
+		else
+			seenMask = null;
+
+		final String playerMaskStr=CMStrings.deEscape(CMParms.getParmStr(params, "PLAYERMASK", ""));
+		final CompiledZMask playerMask;
+		if(playerMaskStr.trim().length()>0)
+			playerMask = CMLib.masking().getPreCompiledMask(playerMaskStr);
+		else
+			playerMask = null;
+
+		final List<Award> awardsList = new ArrayList<Award>();
+		if(titleStr.length()>0)
+		{
+			awardsList.add(new TitleAward()
+			{
+				@Override
+				public AwardType getType()
+				{
+					return AwardType.TITLE;
+				}
+
+				@Override
+				public String getTitle()
+				{
+					return titleStr;
+				}
+
+				@Override
+				public boolean isPreAwarded()
+				{
+					return false;
+				}
+
+				@Override
+				public String getDescription()
+				{
+					return L("The title: @x1",getTitle());
+				}
+
+				@Override
+				public boolean isNotAwardedOnRemort()
+				{
+					return false;
+				}
+			});
+		}
+		try
+		{
+			awardsList.addAll(parseAwards(eventStr, rewardStr));
+		}
+		catch(final CMException e)
+		{
+			return e.getMessage();
+		}
+
 		final Award[] rewardList = awardsList.toArray(new Award[0]);
 		Achievement A;
 		switch(eventType)
@@ -981,12 +1117,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -1004,6 +1140,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1138,12 +1280,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -1161,6 +1303,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1296,12 +1444,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -1319,6 +1467,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1459,7 +1613,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -1489,6 +1643,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1617,7 +1777,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -1642,6 +1802,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							if(tracked instanceof MOB)
 								return CMath.s_int(CMLib.coffeeMaker().getAnyGenStat((MOB)tracked, statName));
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1771,7 +1937,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -1807,6 +1973,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								return f;
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -1938,7 +2110,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -1973,6 +2145,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								return num;
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -2110,7 +2288,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -2159,6 +2337,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						}
 
 						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
+						}
+
+						@Override
 						public boolean testBump(final MOB mob, final Tattooable tracked, final int bumpNum, final Object... parms)
 						{
 							return false;
@@ -2197,7 +2381,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						return "Error: Missing AREA parameter: "+areaID+" for "+tattoo+"!";
 					if((CMLib.map().getArea(areaID)==null)
 					&&(!areaID.equals("WORLD"))
-					&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+					&&(CMProps.isState(CMProps.HostState.RUNNING)))
 						return "Error: Unknown AREA: "+areaID+" for "+tattoo+"!";
 					this.areaID=areaID;
 					return "";
@@ -2286,12 +2470,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -2309,6 +2493,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -2507,12 +2697,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -2530,6 +2720,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -2711,12 +2907,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -2734,6 +2930,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -2841,6 +3043,234 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 			};
 			break;
+		case EFFECTSHAD:
+			A=new Achievement()
+			{
+				private int			num			= 0;
+				private String[]	abilityIDs	= new String[0];
+
+				@Override
+				public Event getEvent()
+				{
+					return eventType;
+				}
+
+				@Override
+				public Agent getAgent()
+				{
+					return agent;
+				}
+
+				@Override
+				public boolean canBeSeenBy(final MOB mob)
+				{
+					return ((seenMask==null)||(CMLib.masking().maskCheck(seenMask, mob, true)));
+				}
+
+				@Override
+				public boolean canApplyTo(final Agent agent)
+				{
+					return true;
+				}
+
+				@Override
+				public String getTattoo()
+				{
+					return tattoo;
+				}
+
+				@Override
+				public String getDisplayStr()
+				{
+					return displayStr;
+				}
+
+				@Override
+				public boolean isTargetFloor()
+				{
+					return true;
+				}
+
+				@Override
+				public Award[] getRewards()
+				{
+					return rewardList;
+				}
+
+				@Override
+				public int getDuration()
+				{
+					return duration;
+				}
+
+				@Override
+				public boolean isFlag(final AchievementFlag flag)
+				{
+					return flags.contains(flag);
+				}
+
+				@Override
+				public int getTargetCount()
+				{
+					return num;
+				}
+
+				@Override
+				public String getRawParmVal(final String str)
+				{
+					return CMParms.getParmStr(params,str,"");
+				}
+
+				@Override
+				public Tracker getTracker(final String oldVal)
+				{
+					final Achievement me=this;
+					final Bitmap newBits = new Bitmap(oldVal);
+					final int newCount = newBits.onCount();
+					return new Tracker()
+					{
+						private final Bitmap	bits	= newBits;
+						private volatile int	count	= newCount;
+
+						@Override
+						public Achievement getAchievement()
+						{
+							return me;
+						}
+
+						@Override
+						public boolean isAchieved(final Tattooable tracked)
+						{
+							return getCount(tracked) >= num;
+						}
+
+						@Override
+						public int getCount(final Tattooable tracked)
+						{
+							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return bits.toHexString();
+						}
+
+						@Override
+						public boolean testBump(final MOB mob, final Tattooable tracked, final int bumpNum, final Object... parms)
+						{
+							if((playerMask!=null)&&(!CMLib.masking().maskCheck(playerMask, mob, true)))
+								return false;
+							final Ability A;
+							if(parms.length>0)
+							{
+								if(parms[0] instanceof String)
+								{
+									A=CMClass.getAbility((String)parms[0]);
+									if(A==null)
+										return false;
+								}
+								else
+								if(parms[0] instanceof Ability)
+									A=(Ability)parms[0];
+								else
+									return false;
+								final int bitNum = Arrays.binarySearch(abilityIDs, A.ID());
+								if(bitNum < 0)
+									return false;
+								if(!bits.get(bitNum))
+								{
+									count+=1;
+									bits.set(bitNum, true);
+								}
+								return true;
+							}
+							return false;
+						}
+
+						@Override
+						public Tracker copyOf()
+						{
+							try
+							{
+								return (Tracker)this.clone();
+							}
+							catch(final Exception e)
+							{
+								return this;
+							}
+						}
+					};
+				}
+
+				@Override
+				public boolean isSavableTracker()
+				{
+					return true;
+				}
+
+				@Override
+				public String parseParms(final String parms)
+				{
+					final String numStr=CMParms.getParmStr(parms, "NUM", "");
+					if(!CMath.isInteger(numStr))
+						return "Error: Missing or invalid NUM parameter: "+numStr+" for "+tattoo+"!";
+					this.num=CMath.s_int(numStr);
+					final String abilityIDMask=CMParms.getParmStr(parms, "ABILITYID", "").toUpperCase().trim();
+					if(abilityIDMask.length()==0)
+						return "Error: Missing ABILITYID parameter: "+abilityIDs+" for "+tattoo+"!";
+					final String[] strList=abilityIDMask.split(",");
+					final Set<String> abilityMaskList = new TreeSet<String>();
+					for(int i=0;i<strList.length;i++)
+					{
+						final String abilityID = strList[i].trim();
+						if(abilityID.equals("*"))
+						{
+							abilityMaskList.add(abilityID);
+							break;
+						}
+						else
+						{
+							final Ability A;
+							if(CMParms.contains(Ability.ACODE.DESCS,abilityID)
+							||CMParms.contains(Ability.DOMAIN.DESCS,abilityID))
+								A=null;
+							else
+							{
+								A=CMClass.getAbility(abilityID);
+								if(A==null)
+								{
+									if((!CMSecurity.isDisabled(DisFlag.LANGUAGES))
+									||(!CMClass.isLanguage(abilityID)))
+										return "Error: Unknown ABILITYID: "+abilityID+" for "+tattoo+"!";
+									else
+										return "";
+								}
+							}
+							if(A!=null)
+								abilityMaskList.add(A.ID());
+							else
+								abilityMaskList.add(abilityID.toUpperCase());
+						}
+					}
+					if(abilityMaskList.size()==0)
+						return "Error: Unknown crafting ABILITYIDs: "+abilityIDs+" for "+tattoo+"!";
+					final List<String> finalAbilityList = new LinkedList<String>();
+					for(final Enumeration<Ability> a=CMClass.abilities();a.hasMoreElements();)
+					{
+						final Ability A = a.nextElement();
+						if(abilityMaskList.contains("*")
+							||abilityMaskList.contains(A.ID())
+							||(abilityMaskList.contains(Ability.ACODE.DESCS.get(A.classificationCode()&Ability.ALL_ACODES)))
+							||(abilityMaskList.contains(Ability.DOMAIN.DESCS.get((A.classificationCode()&Ability.ALL_DOMAINS)>>5))))
+								finalAbilityList.add(A.ID());
+					}
+					finalAbilityList.sort(CaselessTreeMap.comparatorCaseSensitive);
+					abilityIDs = finalAbilityList.toArray(new String[finalAbilityList.size()]);
+					return "";
+				}
+			};
+			break;
 		case SOCIALUSE:
 			A=new Achievement()
 			{
@@ -2920,12 +3350,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -2943,6 +3373,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3124,12 +3560,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -3147,6 +3583,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3310,12 +3752,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -3333,6 +3775,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3495,7 +3943,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -3534,6 +3982,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 									count++;
 							}
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3660,7 +4114,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -3693,6 +4147,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								return count;
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3738,7 +4198,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							final Room R=CMLib.map().getRoom(s);
 							if(R==null)
 							{
-								if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+								if(CMProps.isState(CMProps.HostState.RUNNING))
 									return "Error: Missing or invalid ROOMID: "+s+" for "+tattoo+"!";
 								else
 									roomIDs.add(s);
@@ -3754,6 +4214,8 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 			};
 			break;
 		case CLASSLEVELSGAINED:
+		case CLASSLEVELUP:
+		case CLASSLEVELDOWN:
 			A=new Achievement()
 			{
 				private int				num			= -1;
@@ -3832,12 +4294,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -3848,7 +4310,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						@Override
 						public boolean isAchieved(final Tattooable tracked)
 						{
-							return (num>=0) && (getCount(tracked) > num);
+							if(tracked instanceof MOB)
+								return (num>=0) && (getCount(tracked) > num);
+							return (num>=0) && (getCount(tracked) >= num);
 						}
 
 						@Override
@@ -3863,6 +4327,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 							}
 							else
 								return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -3922,6 +4392,8 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		case RETIRE:
 		case REMORT:
 		case LEVELSGAINED:
+		case LEVELUP:
+		case LEVELDOWN:
 			A=new Achievement()
 			{
 				private int				num			= -1;
@@ -3999,12 +4471,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -4022,6 +4494,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4147,7 +4625,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -4214,6 +4692,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								}
 							}
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4374,12 +4858,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -4397,6 +4881,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4521,12 +5011,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -4544,6 +5034,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4676,12 +5172,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -4699,6 +5195,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4831,12 +5333,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -4854,6 +5356,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -4982,12 +5490,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -5005,6 +5513,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5126,12 +5640,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -5149,6 +5663,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5279,7 +5799,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -5336,6 +5856,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 									return num;
 							}
 							return 1;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5455,12 +5981,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -5478,6 +6004,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5623,7 +6155,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -5671,6 +6203,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								}
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5799,12 +6337,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -5822,6 +6360,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -5972,12 +6516,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -5995,6 +6539,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -6126,12 +6676,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -6149,6 +6699,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -6302,12 +6858,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 						private volatile long recentVisit = 0;
 
 						@Override
@@ -6326,6 +6882,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -6521,12 +7083,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 						private volatile long recentVisit = 0;
 
 						@Override
@@ -6546,6 +7108,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -6716,12 +7284,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -6739,6 +7307,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -6895,12 +7469,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -6918,6 +7492,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -7069,7 +7649,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -7119,6 +7699,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								}
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -7245,12 +7831,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
 					{
-						private volatile int count = oldCount;
+						private volatile int count = CMath.s_int(oldVal);
 
 						@Override
 						public Achievement getAchievement()
@@ -7268,6 +7854,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 						public int getCount(final Tattooable tracked)
 						{
 							return count;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -7402,7 +7994,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				}
 
 				@Override
-				public Tracker getTracker(final int oldCount)
+				public Tracker getTracker(final String oldVal)
 				{
 					final Achievement me=this;
 					return new Tracker()
@@ -7427,6 +8019,12 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								return ((Clan)tracked).getClanLevel();
 							}
 							return 0;
+						}
+
+						@Override
+						public String getCountParms(final Tattooable tracked)
+						{
+							return Integer.toString(getCount(tracked));
 						}
 
 						@Override
@@ -7527,6 +8125,14 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				eventMap.put(A.getEvent(), eventList);
 			}
 			eventList.add(A);
+			final String upperDisp = A.getDisplayStr().toUpperCase().trim();
+			final String uID = A.getTattoo().toUpperCase().trim();
+			achievementFinder.put(upperDisp, uID);
+			if(upperDisp.indexOf('\'')>=0)
+				achievementFinder.put(upperDisp.replace('`', '\''), uID);
+			if(upperDisp.indexOf('`')>=0)
+				achievementFinder.put(upperDisp.replace('\'', '`'), uID);
+			achievementMap.put(uID, A);
 		}
 		return null;
 	}
@@ -7573,6 +8179,34 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		}
 	}
 
+	protected void sendAchievementMsg(final MOB mob, final String apc, final Event E, final Achievement A, final int bumpNum)
+	{
+		final Room R = mob.location();
+		if(R != null)
+		{
+			final String bumpStr=bumpNum>0?("+"+bumpNum):(""+bumpNum);
+			final CMMsg msg=CMClass.getMsg(mob, R, null, CMMsg.NO_EFFECT,null,
+					CMMsg.MASK_ALWAYS|CMMsg.TYP_ACHIEVE,apc+":"+E.name()+":"+bumpStr+":"+A.getTattoo(),
+					CMMsg.NO_EFFECT, null);
+			msg.setValue(bumpNum);
+			R.send(mob, msg);
+		}
+	}
+
+	protected void sendAchievementEventMsg(final MOB mob, final Event E, final int bumpNum)
+	{
+		final Room R = mob.location();
+		if(R != null)
+		{
+			final String bumpStr=bumpNum>0?("+"+bumpNum):(""+bumpNum);
+			final CMMsg msg=CMClass.getMsg(mob, R, null, CMMsg.NO_EFFECT,null,
+					CMMsg.MASK_ALWAYS|CMMsg.TYP_ACHIEVE,"E:"+E.name()+":"+bumpStr,
+					CMMsg.NO_EFFECT, null);
+			msg.setValue(bumpNum);
+			R.send(mob, msg);
+		}
+	}
+
 	protected void possiblyBumpPlayerAchievement(final MOB mob, final Achievement A, final PlayerStats pStats, final Event E, final int bumpNum, final Object... parms)
 	{
 		if(mob.findTattoo(A.getTattoo())==null)
@@ -7582,8 +8216,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 			{
 				if(T.isAchieved(mob))
 				{
+					sendAchievementMsg(mob,"P",E,A,bumpNum);
 					giveAwards(A,pStats,mob,mob,AchievementLoadFlag.NORMAL);
 				}
+				else
+					sendAchievementMsg(mob,"p",E,A,bumpNum);
 			}
 		}
 	}
@@ -7599,8 +8236,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				{
 					if(T.isAchieved(mob))
 					{
+						sendAchievementMsg(mob,"A",E,A,bumpNum);
 						giveAwards(A,account,account,mob,AchievementLoadFlag.NORMAL);
 					}
+					else
+						sendAchievementMsg(mob,"a",E,A,bumpNum);
 				}
 			}
 		}
@@ -7621,8 +8261,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 					{
 						if(T.isAchieved(C))
 						{
+							sendAchievementMsg(mob,"C",E,A,bumpNum);
 							giveAwards(A,C,C,mob,AchievementLoadFlag.NORMAL);
 						}
+						else
+							sendAchievementMsg(mob,"c",E,A,bumpNum);
 					}
 				}
 			}
@@ -7637,8 +8280,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 					{
 						if(T.isAchieved(C))
 						{
+							sendAchievementMsg(mob,"C",E,A,bumpNum);
 							giveAwards(A,C,C,mob,AchievementLoadFlag.NORMAL);
 						}
+						else
+							sendAchievementMsg(mob,"c",E,A,bumpNum);
 					}
 				}
 			}
@@ -7668,17 +8314,49 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	}
 
 	@Override
+	public boolean grantAchievement(final MOB mob, final Achievement A)
+	{
+		if((mob == null)||(A==null))
+			return false;
+		final PlayerStats pStats = mob.playerStats();
+		final PlayerAccount account = (pStats==null)?null:pStats.getAccount();
+		switch(A.getAgent())
+		{
+		case PLAYER:
+			if(pStats == null)
+				return false;
+			return this.evaluatePlayerAchievement(A, pStats, mob, true);
+		case ACCOUNT:
+			if(account == null)
+				return false;
+			return this.evaluateAccountAchievement(A, account, mob, true);
+		case CLAN:
+		{
+			boolean done = false;
+			for(final Pair<Clan,Integer> c : mob.clans())
+			{
+				final Clan C=c.first;
+				done = this.evaluateClanAchievement(A,  C, null, true) || done;
+			}
+			return done;
+		}
+		}
+		return false;
+	}
+
+	@Override
 	public void possiblyBumpAchievement(final MOB mob, final Event E, final int bumpNum, final Object... parms)
 	{
 		if((mob != null)
 		&&(E!=null)
 		&&(mob.isPlayer())
-		&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		&&(CMProps.isState(CMProps.HostState.RUNNING)))
 		{
 			ensureAchievementsLoaded();
 			final PlayerStats pStats = mob.playerStats();
 			if(pStats != null)
 			{
+				sendAchievementEventMsg(mob,E,bumpNum);
 				if(eventMap.containsKey(E))
 				{
 					final PlayerAccount account = pStats.getAccount();
@@ -7773,7 +8451,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		if((mob != null)
 		&&(E!=null)
 		&&(mob.isPlayer())
-		&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		&&(CMProps.isState(CMProps.HostState.RUNNING)))
 		{
 			ensureAchievementsLoaded();
 			final PlayerStats pStats = mob.playerStats();
@@ -7803,10 +8481,25 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		return achievements;
 	}
 
-	protected void giveAwards(final MOB mob, final Clan forClan, final Award[] awardSet, final AchievementLoadFlag flag)
+	@Override
+	public String giveAwards(final MOB mob, final String rewardStr)
+	{
+		final List<Award> awards;
+		try
+		{
+			awards = parseAwards("AWARD", rewardStr);
+		}
+		catch(final CMException e)
+		{
+			return "Error giving awards: "+e.getMessage();
+		}
+		return giveAwards(mob, null, awards.toArray(new Award[0]), AchievementLoadFlag.NORMAL);
+	}
+
+	protected String giveAwards(final MOB mob, final Clan forClan, final Award[] awardSet, final AchievementLoadFlag flag)
 	{
 		if(mob == null)
-			return;
+			return "";
 		final PlayerStats pStats = mob.playerStats();
 		final StringBuilder awardMessage = new StringBuilder("");
 		for(final Award award : awardSet)
@@ -7971,6 +8664,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 					if(pStats instanceof PlayerAccount)
 						((PlayerAccount)taward).addTattoo(tattooStr);
 					else
+					if(taward.isForAccount() && (pStats.getAccount()!=null))
+						pStats.getAccount().addTattoo(tattooStr);
+					else
 						mob.addTattoo(tattooStr);
 					awardMessage.append(L("^HYou are awarded: @x1!\n\r^?",taward.getDescription()));
 				}
@@ -7983,14 +8679,48 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				CMLib.leveler().postExperience(mob, "ACHIEVE:"+ID(), null, null, aaward.getAmount(), false);
 				break;
 			}
+			case ITEM:
+			{
+				final CatalogAward aaward=(CatalogAward)award;
+				if(aaward.getAmount() == 1)
+					awardMessage.append(L("^HYou are awarded @x1!\n\r^?\n\r",aaward.getItemName()));
+				else
+				{
+					awardMessage.append(L("^HYou are awarded @x1 @x2s!\n\r^?\n\r",""+aaward.getAmount(),
+							CMLib.english().removeArticleLead(aaward.getItemName())));
+				}
+				for(int i=0;i<aaward.getAmount();i++)
+					mob.addItem((Item)aaward.getItem());
+				break;
+			}
+			case MOB:
+			{
+				final CatalogAward aaward=(CatalogAward)award;
+				if(aaward.getAmount() == 1)
+					awardMessage.append(L("^HYou are awarded @x1!\n\r^?\n\r",aaward.getItemName()));
+				else
+				{
+					awardMessage.append(L("^HYou are awarded @x1 @x2s!\n\r^?\n\r",""+aaward.getAmount(),
+							CMLib.english().removeArticleLead(aaward.getItemName())));
+				}
+				for(int i=0;i<aaward.getAmount();i++)
+				{
+					final MOB M = (MOB)aaward.getItem();
+					if(M != null)
+					{
+						M.bringToLife(mob.location(), true);
+						M.setFollowing(mob);
+					}
+				}
+				break;
+			}
 			default:
 				break;
 
 			}
 		}
-		if(awardMessage.length()>0)
-			mob.tell(awardMessage.toString());
 		grantAbilitiesAndExpertises(mob);
+		return awardMessage.toString();
 	}
 
 	protected void giveAwards(final Clan clan, final Award[] awardSet, final AchievementLoadFlag flag)
@@ -8108,6 +8838,10 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				CMLib.clans().clanAnnounce(cM,L("Your @x2 @x3 has been granted '@x1'.",""+taward.getDescription(),clan.getGovernmentName(),clan.name()));
 				break;
 			}
+			case MOB:
+			case ITEM:
+				// awarded elsewhere, not directly to clan
+				break;
 			default:
 				break;
 			}
@@ -8333,11 +9067,17 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 					if(pStats instanceof PlayerAccount)
 						canRemove = ((PlayerAccount)pStats).findTattoo(tattooStr) != null;
 					else
+					if(taward.isForAccount() && (pStats.getAccount()!=null))
+						canRemove = pStats.getAccount().findTattoo(tattooStr) != null;
+					else
 						canRemove = mob.findTattoo(tattooStr) != null;
 					if(canRemove && (!alsoAwardedElsewhere))
 					{
 						if(pStats instanceof PlayerAccount)
 							((PlayerAccount)pStats).delTattoo(tattooStr);
+						else
+						if(taward.isForAccount() && (pStats.getAccount()!=null))
+							pStats.getAccount().delTattoo(tattooStr);
 						else
 							mob.delTattoo(tattooStr);
 						awardMessage.append(L("^HYou have lost: @x1!\n\r^?",taward.getDescription()));
@@ -8361,6 +9101,16 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				break;
 			}
 			case CURRENCY:
+			{
+				// is never un-awarded
+				break;
+			}
+			case ITEM:
+			{
+				// is never un-awarded
+				break;
+			}
+			case MOB:
 			{
 				// is never un-awarded
 				break;
@@ -8400,7 +9150,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				else
 					name = mob.name();
 				for(int i=0;i<channels.size();i++)
-					CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has completed the '@x2' @x3 achievement!",name,A.getDisplayStr(),A.getAgent().name().toLowerCase()),true);
+					CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has completed the '@x2' @x3 achievement!",name,A.getDisplayStr(),A.getAgent().name().toLowerCase()),true,mob);
 			}
 			final Award[] awardSet = A.getRewards();
 			if((A.getAgent() == Agent.CLAN)
@@ -8433,7 +9183,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 			}
 			if(A.getAgent() == Agent.PLAYER)
 			{
-				giveAwards(mob,null,awardSet,flag);
+				final String awardMessage = giveAwards(mob,null,awardSet,flag);
+				if(awardMessage.length()>0)
+					mob.tell(awardMessage.toString());
 			}
 			return true;
 		}
@@ -8443,12 +9195,8 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	@Override
 	public Achievement getAchievement(final String tattoo)
 	{
-		for(final Enumeration<Achievement> a = achievements(null); a.hasMoreElements();)
-		{
-			final Achievement A=a.nextElement();
-			if(A.getTattoo().equalsIgnoreCase(tattoo))
-				return A;
-		}
+		if(tattoo != null)
+			return achievementMap.get(tattoo.toUpperCase().trim());
 		return null;
 	}
 
@@ -8581,7 +9329,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				if(CMath.isMathExpression(value))
 					str.append(value).append(" ");
 				else
-					str.append("\"").append(CMStrings.escape(value)).append("\" ");
+					str.append("\"").append(CMStrings.escapeDQuotes(value)).append("\" ");
 			}
 		}
 		return str.toString();
@@ -8603,11 +9351,11 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				if(!map.autoGain())
 					parms.append(" AUTOGAIN=FALSE");
 				if((map.extraMask().length()>0)&&(map.extraMask().length()>0))
-					parms.append(" MASK="+CMStrings.escape("\""+CMStrings.escape(map.extraMask()))+"\"");
+					parms.append(" MASK="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(map.extraMask()))+"\"");
 				if((map.defaultParm().length()>0)&&(map.defaultParm().length()>0))
-					parms.append(" PARMS="+CMStrings.escape("\""+CMStrings.escape(map.defaultParm()))+"\"");
+					parms.append(" PARMS="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(map.defaultParm()))+"\"");
 				if((map.originalSkillPreReqList()!=null)&&(map.originalSkillPreReqList().length()>0))
-					parms.append(" PREREQS="+CMStrings.escape("\""+CMStrings.escape(map.originalSkillPreReqList()))+"\"");
+					parms.append(" PREREQS="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(map.originalSkillPreReqList()))+"\"");
 				if(parms.toString().trim().length()>0)
 				{
 					awardStr.append(" \"")
@@ -8654,7 +9402,16 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				break;
 			case TATTOO:
 				awardStr.append("1 TATTOO(ID="+((TattooAward)award).getTattoo())
-						.append(" ").append("DESC="+CMStrings.escape("\""+CMStrings.escape(((TattooAward)award).getDescription())+"\")"));
+						.append(((TattooAward)award).isForAccount()?" ACCOUNT=TRUE":"")
+						.append(" ").append("DESC="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(award.getDescription())+"\")"));
+				break;
+			case MOB:
+				awardStr.append(" ").append(((CatalogAward)award).getAmount())
+						.append(" ").append("MOB(ID="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(((CatalogAward)award).getItemName())+"\")"));
+				break;
+			case ITEM:
+				awardStr.append(" ").append(((CatalogAward)award).getAmount())
+						.append(" ").append("ITEM(ID="+CMStrings.escapeDQuotes("\""+CMStrings.escapeDQuotes(((CatalogAward)award).getItemName())+"\")"));
 				break;
 			default:
 				break;
@@ -8972,28 +9729,30 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		Resources.removeResource(loadAchievementFilename);
 	}
 
-	private boolean evaluatePlayerAchievement(final Achievement A, final PlayerStats pStats, final MOB mob)
+	private boolean evaluatePlayerAchievement(final Achievement A, final PlayerStats pStats, final MOB mob, final boolean autoGrant)
 	{
 		if(mob.findTattoo(A.getTattoo())==null)
 		{
 			final Tracker T=pStats.getAchievementTracker(A, mob, mob);
-			if(T.isAchieved(mob))
+			if(T.isAchieved(mob)||autoGrant)
 			{
+				this.sendAchievementMsg(mob, "P", A.getEvent(), A, 0);
 				return giveAwards(A, pStats, mob, mob,AchievementLoadFlag.NORMAL);
 			}
 		}
 		return false;
 	}
 
-	private boolean evaluateAccountAchievement(final Achievement A, final PlayerAccount account, final MOB mob)
+	private boolean evaluateAccountAchievement(final Achievement A, final PlayerAccount account, final MOB mob, final boolean autoGrant)
 	{
 		if(account != null)
 		{
 			if(account.findTattoo(A.getTattoo())==null)
 			{
 				final Tracker T=account.getAchievementTracker(A, mob, mob);
-				if(T.isAchieved(mob))
+				if(T.isAchieved(mob)||autoGrant)
 				{
+					this.sendAchievementMsg(mob, "A", A.getEvent(), A, 0);
 					return giveAwards(A, account, account, mob,AchievementLoadFlag.NORMAL);
 				}
 			}
@@ -9001,17 +9760,18 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		return false;
 	}
 
-	private boolean evaluateClanAchievement(final Achievement A, final Clan C, MOB mob)
+	private boolean evaluateClanAchievement(final Achievement A, final Clan C, MOB mob, final boolean autoGrant)
 	{
 		if(C != null)
 		{
 			if(C.findTattoo(A.getTattoo())==null)
 			{
 				final Tracker T=C.getAchievementTracker(A, C, mob);
-				if(T.isAchieved(C))
+				if(T.isAchieved(C)||autoGrant)
 				{
 					if(mob == null)
 						mob = CMLib.players().getLoadPlayer(C.getResponsibleMemberName());
+					this.sendAchievementMsg(mob, "C", A.getEvent(), A, 0);
 					return giveAwards(A, C, C, mob, AchievementLoadFlag.NORMAL);
 				}
 			}
@@ -9022,7 +9782,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	@Override
 	public boolean evaluatePlayerAchievements(final MOB mob)
 	{
-		if((mob==null)||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		if((mob==null)||(!CMProps.isState(CMProps.HostState.RUNNING)))
 			return false;
 		final PlayerStats P=mob.playerStats();
 		if(P==null)
@@ -9031,7 +9791,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		for(final Enumeration<Achievement> a=achievements(Agent.PLAYER);a.hasMoreElements();)
 		{
 			final Achievement A=a.nextElement();
-			if(evaluatePlayerAchievement(A, P, mob))
+			if(evaluatePlayerAchievement(A, P, mob,false))
 				somethingDone = true;
 		}
 		return somethingDone;
@@ -9040,7 +9800,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	@Override
 	public boolean evaluateAccountAchievements(final MOB mob)
 	{
-		if((mob==null)||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		if((mob==null)||(!CMProps.isState(CMProps.HostState.RUNNING)))
 			return false;
 		final PlayerStats P=mob.playerStats();
 		if(P==null)
@@ -9052,7 +9812,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		for(final Enumeration<Achievement> a=achievements(Agent.ACCOUNT);a.hasMoreElements();)
 		{
 			final Achievement A=a.nextElement();
-			if(evaluateAccountAchievement(A, C, mob))
+			if(evaluateAccountAchievement(A, C, mob,false))
 				somethingDone = true;
 		}
 		return somethingDone;
@@ -9061,7 +9821,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	@Override
 	public boolean evaluateClanAchievements()
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return false;
 		boolean somethingDone=false;
 		for(final Enumeration<Clan> c=CMLib.clans().clans();c.hasMoreElements();)
@@ -9070,7 +9830,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 			for(final Enumeration<Achievement> a=achievements(Agent.CLAN);a.hasMoreElements();)
 			{
 				final Achievement A=a.nextElement();
-				if(evaluateClanAchievement(A, C, null)) // the mob is loaded later, if necc
+				if(evaluateClanAchievement(A, C, null,false)) // the mob is loaded later, if necc
 					somethingDone = true;
 			}
 		}
@@ -9096,6 +9856,8 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		playerAchievements=new SLinkedList<Achievement>();
 		clanAchievements=new SLinkedList<Achievement>();
 		eventMap=new TreeMap<Event,List<Achievement>>();
+		achievementFinder.clear();
+		achievementMap.clear();
 		final String achievementFilename = getAchievementFilename();
 		final List<String> V=Resources.getFileLineVector(Resources.getRawFileResource(achievementFilename,true));
 		Resources.removeResource(achievementFilename);
@@ -9238,7 +10000,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 				final Achievement A=getAchievement(t.nextElement().getTattooName());
 				if((A != null)&&(A.getAgent()==Agent.PLAYER))
 				{
-					giveAwards(mob, null, A.getRewards(), flag);
+					final String awardMessage = giveAwards(mob, null, A.getRewards(), flag);
+					if(awardMessage.length()>0)
+						mob.tell(awardMessage.toString());
 					somethingDone=true;
 				}
 			}
@@ -9275,7 +10039,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 								mob.addTattoo(A.getTattoo());
 							somethingDone=true;
 						}
-						giveAwards(mob, null, A.getRewards(), flag);
+						final String awardMessage = giveAwards(mob, null, A.getRewards(), flag);
+						if(awardMessage.length()>0)
+							mob.tell(awardMessage.toString());
 					}
 				}
 			}
@@ -9311,7 +10077,9 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 									mob.addTattoo(A.getTattoo());
 								somethingDone=true;
 							}
-							giveAwards(mob, clan, A.getRewards(), flag);
+							final String awardMessage = giveAwards(mob, clan, A.getRewards(), flag);
+							if(awardMessage.length()>0)
+								mob.tell(awardMessage.toString());
 						}
 					}
 				}
@@ -9364,7 +10132,7 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 			str.append("\n\r^H").append(CMStrings.padRight(L("Char. Achievement  :"),cols)).append("^N ").append(A.getTattoo());
 		str.append("\n\r^H").append(CMStrings.padRight(    L("Description        :"),cols)).append("^N ").append(A.getDisplayStr());
 		str.append("\n\r^H").append(CMStrings.padRight( 	   L("Achievement Type   :"),cols)).append("^N ");
-		str.append(L(A.getEvent().displayName()));
+		str.append(A.getEvent().displayName()); // already L(
 		if(A.getRewards().length>0)
 		{
 			if(A.getAgent() == Agent.ACCOUNT)
@@ -9386,33 +10154,36 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 	}
 
 	@Override
-	public String findAchievementID(String ID, final boolean exact)
+	public String findAchievementID(final String ID, final boolean exact)
 	{
 		if(ID==null)
 			return null;
-		ID = ID.replace('`','\'');
-		final Achievement A=this.getAchievement(ID.toUpperCase());
-		if(A!=null)
-			return ID.toUpperCase();
-		for(final Enumeration<Achievement> a=achievements(null); a.hasMoreElements();)
+		String UID=ID.toUpperCase().trim();
+		Achievement A = getAchievement(UID);
+		if(A == null)
 		{
-			final Achievement A2 = a.nextElement();
-			if(A2.getDisplayStr().equalsIgnoreCase(ID))
-				return A2.getDisplayStr().toUpperCase();
+			final String UID2 = achievementFinder.get(UID);
+			if(UID2 != null)
+			{
+				UID=UID2;
+				A=getAchievement(UID2);
+			}
 		}
+		if(A!=null)
+			return UID;
 		if(exact)
 			return null;
 		for(final Enumeration<Achievement> a=achievements(null); a.hasMoreElements();)
 		{
 			final Achievement A2 = a.nextElement();
-			if(A2.getTattoo().toUpperCase().startsWith(ID.toUpperCase()))
+			if(A2.getTattoo().toUpperCase().startsWith(UID))
 				return A2.getTattoo().toUpperCase();
 		}
 		for(final Enumeration<Achievement> a=achievements(null); a.hasMoreElements();)
 		{
 			final Achievement A2 = a.nextElement();
 			if(A2.getDisplayStr().toLowerCase().startsWith(ID.toLowerCase()))
-				return A2.getDisplayStr().toUpperCase();
+				return A2.getTattoo().toUpperCase();
 		}
 		return null;
 	}
@@ -9443,6 +10214,8 @@ public class Achievements extends StdLibrary implements AchievementLibrary
 		playerAchievements=null;
 		clanAchievements=null;
 		eventMap=null;
+		achievementFinder.clear();
+		achievementMap.clear();
 		return super.shutdown();
 	}
 }

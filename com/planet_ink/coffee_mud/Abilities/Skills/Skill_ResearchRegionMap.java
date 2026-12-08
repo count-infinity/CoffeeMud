@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -51,13 +51,12 @@ public class Skill_ResearchRegionMap extends StdSkill
 	{
 		return localizedName;
 	}
-
-	protected String	displayText	= L("(Researching)");
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Researching)");
 
 	@Override
 	public String displayText()
 	{
-		return displayText;
+		return DEFAULT_DISPLAY_TEXT;
 	}
 
 	@Override
@@ -126,9 +125,21 @@ public class Skill_ResearchRegionMap extends StdSkill
 	protected String what = "";
 	protected int ticksToRemain = 0;
 	protected int numBooksInRoom = 1;
-	protected final Room[] targetRoom=new Room[1];
+	protected Room[] targetRoom=new Room[1];
 
 	protected final LimitedTreeSet<String> recent=new LimitedTreeSet<String>(TimeManager.MILI_HOUR,50,false);
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Skill_ResearchRegionMap)
+		{
+			Skill_ResearchRegionMap A=(Skill_ResearchRegionMap)parentA;
+			checkSet = (A.checkSet == null) ? null : new XVector<Room>(A.checkSet);
+			targetRoom = new Room[] {A.targetRoom[0]};
+		}
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -144,6 +155,12 @@ public class Skill_ResearchRegionMap extends StdSkill
 		final Physical affected = this.affected;
 		if(affected instanceof MOB)
 			numBooksInLibrary((MOB)affected); // sets the appropriate variables
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Region Topic/colh=Region).. ])";
 	}
 
 	protected TrackingLibrary.TrackingFlags getTrackingFlags()

@@ -1,11 +1,12 @@
 package com.planet_ink.coffee_mud.core.collections;
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /*
-	Copyright 2016-2024 Bo Zimmerman
+	Copyright 2016-2026 Bo Zimmerman
 
 	Licensed under the Apache License, Version 2.0 (the "License");
 	you may not use this file except in compliance with the License.
@@ -21,10 +22,10 @@ import java.util.concurrent.atomic.AtomicLong;
 */
 public class WeakArrayList<T> extends AbstractList<T>
 {
-	private final ArrayList<WeakReference<T>>	list;
-	private final AtomicBoolean					needsCleaning	= new AtomicBoolean(false);
-	private final AtomicLong					lastCleaning	= new AtomicLong(0);
-	private static final long					cleanIntervalMs	= 30000;
+	protected final ArrayList<WeakReference<T>>	list;
+	protected final AtomicBoolean				needsCleaning	= new AtomicBoolean(false);
+	protected final AtomicLong					lastCleaning	= new AtomicLong(0);
+	protected static final long					cleanIntervalMs	= 30000;
 
 	public WeakArrayList()
 	{
@@ -50,7 +51,16 @@ public class WeakArrayList<T> extends AbstractList<T>
 	{
 		if(this.needsCleaning.get() && ((System.currentTimeMillis() - this.lastCleaning.get()) > cleanIntervalMs))
 			cleanReleased();
-		return super.remove(element);
+		for (int i = 0; i < list.size(); i++)
+		{
+			final WeakReference<T> W = list.get(i);
+			if ((W != null) && (W.get() == element))
+			{
+				list.remove(i);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -58,7 +68,10 @@ public class WeakArrayList<T> extends AbstractList<T>
 	{
 		if(this.needsCleaning.get() && ((System.currentTimeMillis() - this.lastCleaning.get()) > cleanIntervalMs))
 			cleanReleased();
-		return super.remove(index);
+		final WeakReference<T> W=list.remove(index);
+		if(W==null)
+			return null;
+		return W.get();
 	}
 
 	@Override
@@ -69,6 +82,7 @@ public class WeakArrayList<T> extends AbstractList<T>
 		list.add(index, new WeakReference<T>(element));
 	}
 
+	@SuppressWarnings("unchecked")
 	@Override
 	public synchronized Iterator<T> iterator()
 	{
@@ -93,7 +107,7 @@ public class WeakArrayList<T> extends AbstractList<T>
 		return list.get(index).get();
 	}
 
-	private synchronized void cleanReleased()
+	protected synchronized void cleanReleased()
 	{
 		for (final Iterator<WeakReference<T>> it = list.iterator(); it.hasNext();)
 		{
@@ -105,16 +119,19 @@ public class WeakArrayList<T> extends AbstractList<T>
 		this.lastCleaning.set(System.currentTimeMillis());
 	}
 
-	private final Filterer<T> WeakFilterer = new Filterer<T>()
+	@SuppressWarnings("rawtypes")
+	protected final static Filterer WeakFilterer = new Filterer()
 	{
 		@Override
-		public boolean passesFilter(final T obj)
+		public boolean passesFilter(final Object obj)
 		{
+			if(obj instanceof Reference)
+				return ((Reference)obj).get() != null;
 			return (obj != null);
 		}
 	};
 
-	private final Converter<WeakReference<T>, T> WeakConverter = new Converter<WeakReference<T>, T>()
+	protected final Converter<WeakReference<T>, T> WeakConverter = new Converter<WeakReference<T>, T>()
 	{
 		@Override
 		public T convert(final WeakReference<T> obj)

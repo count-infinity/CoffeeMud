@@ -12,14 +12,16 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.CMChannel;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.ChannelFlag;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ChannelsLibrary.ChannelMsg;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -240,17 +242,11 @@ public interface ChannelsLibrary extends CMLibrary
 
 	/**
 	 * Returns all the CMChannel objects for any channels flagged
-	 * as being mapped to IMC2.
-	 * @return all the CMChannel objects for IMC2
+	 * as being mapped to the given external service.
+	 * @param proto which intermud service to fetch channels for
+	 * @return all the CMChannel objects for the protocol only
 	 */
-	public List<CMChannel> getIMC2ChannelsList();
-
-	/**
-	 * Returns all the CMChannel objects for any channels flagged
-	 * as being mapped to I3.
-	 * @return all the CMChannel objects for I3
-	 */
-	public List<CMChannel> getI3ChannelsList();
+	public List<CMChannel> getIMudChannelsList(InterProto proto);
 
 	/**
 	 * Returns an array of all the names of all the channels.
@@ -315,7 +311,7 @@ public interface ChannelsLibrary extends CMLibrary
 	 * Sends the given channel message from the given sender to the given session on the
 	 * given channelNumbered channel.
 	 * @see ChannelsLibrary#getNumChannels()
-	 * @see ChannelsLibrary#createAndSendChannelMessage(MOB, String, String, boolean)
+	 * @see ChannelsLibrary#createAndSendChannelMessage(MOB, String, String, boolean, boolean)
 	 * @param ses the session to send the channel message to
 	 * @param areareq true if the sender and session must be in the same area, false otherwise
 	 * @param channelNumber the channel index number of the message
@@ -333,23 +329,23 @@ public interface ChannelsLibrary extends CMLibrary
 	 * @param channelName the name of the channel to send the message on
 	 * @param message the string message to send on the channel
 	 * @param systemMsg true to format as a system message, false for a normal chat message
+	 * @param skipIMud true to skip sending the message anywhere but locally
 	 */
-	public void createAndSendChannelMessage(MOB mob, String channelName, String message, boolean systemMsg);
+	public void createAndSendChannelMessage(MOB mob, String channelName, String message, boolean systemMsg, final boolean skipIMud);
 
 	/**
 	 * Creates a new channel object.
 	 * @see ChannelsLibrary.CMChannel
 	 * @see ChannelsLibrary.ChannelFlag
 	 * @param name the channel name
-	 * @param i3Name empty string, or the mapped name of the i3 channel
-	 * @param imc2Name empty string, or the mapped name of the imc2 channel
+	 * @param imudNames empty map, or map of service protocols to remote channel names
 	 * @param mask the zapper mask for who may read the channel
 	 * @param flags the channel flags to set for the given channel
 	 * @param colorOverrideANSI empty string for default, or the color code for this channel
 	 * @param colorOverrideWords empty string for default, or the color code for this channel
 	 * @return the newly created channel object
 	 */
-	public CMChannel createNewChannel(final String name, final String i3Name, final String imc2Name,
+	public CMChannel createNewChannel(final String name, final Map<InterProto,String> imudNames,
 									  final String mask, final Set<ChannelFlag> flags,
 									  final String colorOverrideANSI, final String colorOverrideWords);
 
@@ -380,6 +376,20 @@ public interface ChannelsLibrary extends CMLibrary
 		public String imc2Name();
 
 		/**
+		 * An empty string, or the name of the grapevine channel that
+		 * this channel is mapped to.
+		 * @return the name of the grapevine channel or ""
+		 */
+		public String grapevineName();
+
+		/**
+		 * An empty string, or the name of the discord channel that
+		 * this channel is mapped to.
+		 * @return the name of the discord channel or ""
+		 */
+		public String discordName();
+
+		/**
 		 * The zapper mask to filter in those who may read this
 		 * channel.
 		 * @see MaskingLibrary
@@ -405,6 +415,7 @@ public interface ChannelsLibrary extends CMLibrary
 
 		/**
 		 * The channel flags for this channel.
+		 * TODO: This should be a map, and contain all the other stuff
 		 * @see ChannelsLibrary.ChannelFlag
 		 * @return channel flags for this channel.
 		 */
@@ -500,6 +511,11 @@ public interface ChannelsLibrary extends CMLibrary
 		FACTIONANNOUNCEMENTS,
 		PROFICIENT,
 		CALENDAR,
-		SAMEHOST
+		SAMEHOST,
+		NOMOUTH,
+		DISCORD,
+		I3,
+		IMC2,
+		GRAPEVINE
 	}
 }

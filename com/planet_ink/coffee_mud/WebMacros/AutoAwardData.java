@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class AutoAwardData extends StdWebMacro
 
 		if(parms.containsKey("EDIT"))
 		{
-			final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(M==null)
 				return "[authentication error]";
 			if(!CMSecurity.isAllowed(M,M.location(),CMSecurity.SecFlag.AUTOAWARDS))
@@ -97,7 +97,7 @@ public class AutoAwardData extends StdWebMacro
 		else
 		if(parms.containsKey("DELETE"))
 		{
-			final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+			final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 			if(M==null)
 				return "[authentication error]";
 			if(!CMSecurity.isAllowed(M,M.location(),CMSecurity.SecFlag.AUTOAWARDS))
@@ -200,10 +200,12 @@ public class AutoAwardData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+SP.first+"\" SELECTED>"+SP.first);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("AFFECTBEHAVS_AFFECT"+(i1+1)));
 				str.append("</TD><TD WIDTH=50%>");
 				final String parmstr=SP.second;
 				final String theparm=CMStrings.replaceAll(parmstr,"\"","&quot;");
-				str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=AFFECTBEHAVS_ADATA"+(i1+1)+" VALUE=\""+theparm+"\">");
+				str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=AFFECTBEHAVS_ADATA"+(i1+1)+" VALUE=\""+theparm+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("AFFECTBEHAVS_AFFECT"+(i1+1))+" ONKEYUP=\"EditABAdata(this);\" ONCHANGE=\"EditABAdata(this);\">");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=50%>");
@@ -225,7 +227,8 @@ public class AutoAwardData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=50%>");
-			str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=AFFECTBEHAVS_ADATA"+(properties.size()+1)+" VALUE=\"\">");
+			str.append("\n\r<INPUT TYPE=TEXT SIZE=30 NAME=AFFECTBEHAVS_ADATA"+(properties.size()+1)+" VALUE=\"\""
+					+AbilityParmsCheck.parmsEditorAttrs("AFFECTBEHAVS_AFFECT"+(properties.size()+1))+" ONKEYUP=\"EditABAdata(this);\" ONCHANGE=\"EditABAdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}

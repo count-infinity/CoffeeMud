@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -91,6 +91,17 @@ public class Fighter_RearGuard extends FighterSkill
 
 	protected volatile Room lastCaravanRoom = null;
 	protected volatile long lastAttack = 0;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Fighter_RearGuard)
+		{
+			Fighter_RearGuard A=(Fighter_RearGuard)parentA;
+			rearGuards = (A.rearGuards == null)? null :new SHashtable<MOB,Integer>(A.rearGuards);
+		}
+	}
 
 	protected final static TrackingLibrary.TrackingFlags flags = CMLib.tracking().newFlags()
 												.plus(TrackingLibrary.TrackingFlag.PASSABLE);

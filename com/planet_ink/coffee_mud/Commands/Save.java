@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -162,13 +162,28 @@ public class Save extends StdCommand
 				mob.tell(L("You are not allowed to save players."));
 				return false;
 			}
-			for(final Session S : CMLib.sessions().allIterable())
+			if(firstCommand.equals("ALL"))
 			{
-				final MOB M=S.mob();
-				if(M!=null)
+				for(final Enumeration<MOB> m = CMLib.players().players(); m.hasMoreElements();)
 				{
-					CMLib.database().DBUpdatePlayer(M);
-					CMLib.database().DBUpdateFollowers(M);
+					final MOB M = m.nextElement();
+					if(M != null)
+					{
+						CMLib.database().DBUpdatePlayer(M);
+						CMLib.database().DBUpdateFollowers(M);
+					}
+				}
+			}
+			else
+			{
+				for(final Session S : CMLib.sessions().allIterable())
+				{
+					final MOB M=S.mob();
+					if(M!=null)
+					{
+						CMLib.database().DBUpdatePlayer(M);
+						CMLib.database().DBUpdateFollowers(M);
+					}
 				}
 			}
 			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("A feeling of permanency envelopes everyone.\n\r"));
@@ -369,27 +384,21 @@ public class Save extends StdCommand
 				mob.tell(L("No user named @x1",lastCommand));
 				return false;
 			}
-			CMLib.database().DBUpdatePlayer(M);
-			if(CMLib.flags().isInTheGame(M,true))
-				CMLib.database().DBUpdateFollowers(M);
+			CMLib.players().savePlayer(M);
 			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("A feeling of permanency envelopes '@x1'.\n\r",M.name()));
 		}
 		else
 		if(CMLib.players().getPlayer(firstCommand)!=null) //omg stay this t-group
 		{
 			final MOB M=CMLib.players().getPlayer(firstCommand);
-			CMLib.database().DBUpdatePlayer(M);
-			if(CMLib.flags().isInTheGame(M,true))
-				CMLib.database().DBUpdateFollowers(M);
+			CMLib.players().savePlayer(M);
 			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("A feeling of permanency envelopes '@x1'.\n\r",M.name()));
 		}
 		else
 		if(CMLib.players().getPlayer(lastCommand)!=null) //omg stay this t-group
 		{
 			final MOB M=CMLib.players().getPlayer(lastCommand);
-			CMLib.database().DBUpdatePlayer(M);
-			if(CMLib.flags().isInTheGame(M,true))
-				CMLib.database().DBUpdateFollowers(M);
+			CMLib.players().savePlayer(M);
 			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("A feeling of permanency envelopes '@x1'.\n\r",M.name()));
 		}
 		else

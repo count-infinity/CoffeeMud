@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -123,7 +123,7 @@ public class Chant_SpeedAging extends Chant
 		if((target instanceof Item)
 		||((target instanceof MOB)
 			&&(((MOB)target).isMonster())
-			&&(CMLib.flags().isAnimalIntelligence((MOB)target))
+			&&(CMLib.flags().isAnAnimal((MOB)target))
 			&&(CMLib.law().doesHavePriviledgesHere(mob, mob.location()))))
 		{
 			type=CMath.unsetb(type,CMMsg.MASK_MALICIOUS);
@@ -144,7 +144,7 @@ public class Chant_SpeedAging extends Chant
 					if(target instanceof Food)
 					{
 						mob.tell(L("@x1 rots away!",target.name(mob)));
-						((Item)target).destroy();
+						target.destroy();
 					}
 					else
 					if(target instanceof Item)
@@ -161,7 +161,7 @@ public class Chant_SpeedAging extends Chant
 								mob.location().showHappens(CMMsg.MSG_OK_VISUAL,L("@x1 rots away!",target.name()));
 								if(target instanceof Container)
 									((Container)target).emptyPlease(false);
-								((Item)target).destroy();
+								target.destroy();
 								break;
 							}
 						default:
@@ -199,7 +199,13 @@ public class Chant_SpeedAging extends Chant
 							years++;
 							M.playerStats().getBirthday()[PlayerStats.BIRTHDEX_MONTH]=monthsInYear+M.playerStats().getBirthday()[PlayerStats.BIRTHDEX_MONTH];
 						}
-						M.baseCharStats().setStat(CharStats.STAT_AGE,M.baseCharStats().getStat(CharStats.STAT_AGE)+years);
+						final Room R = M.location();
+						final CMMsg msg2 = CMClass.getMsg(M, null, this, CMMsg.MASK_ALWAYS|CMMsg.TYP_AGE, CMMsg.NO_EFFECT, CMMsg.NO_EFFECT, null);
+						if((R!=null)&&R.okMessage(M, msg2))
+						{
+							R.send(M, msg2);
+							M.baseCharStats().setStat(CharStats.STAT_AGE,M.baseCharStats().getStat(CharStats.STAT_AGE)+years);
+						}
 					}
 					M.recoverPhyStats();
 					M.recoverCharStats();
@@ -208,24 +214,31 @@ public class Chant_SpeedAging extends Chant
 				if(A!=null)
 				{
 					final long start=CMath.s_long(A.text());
-					long age=System.currentTimeMillis()-start;
-					final long millisPerMudday=CMProps.getIntVar(CMProps.Int.TICKSPERMUDDAY)*CMProps.getTickMillis();
-					if(age<millisPerMudday)
-						age=millisPerMudday;
-					final long millisPerMonth=CMLib.time().globalClock().getDaysInMonth() * millisPerMudday;
-					final long millisPerYear=CMLib.time().globalClock().getMonthsInYear() * millisPerMonth;
-					long ageBy=age/(10-(super.getXLEVELLevel(mob)/3));
-					if(ageBy<millisPerMonth)
-						ageBy=millisPerMonth+1;
+					if((start>=0)&&(start < Short.MAX_VALUE))
+						A.setMiscText(""+(start+1+(super.getXLEVELLevel(mob)/3)));
 					else
-					if(ageBy<millisPerYear)
-						ageBy=millisPerYear+1;
-					A.setMiscText(""+(start-ageBy));
+					{
+						long age=System.currentTimeMillis()-start;
+						final long millisPerMudday=CMProps.getIntVar(CMProps.Int.TICKSPERMUDDAY)*CMProps.getTickMillis();
+						if(age<millisPerMudday)
+							age=millisPerMudday;
+						final long millisPerMonth=CMLib.time().homeClock(mob).getDaysInMonth() * millisPerMudday;
+						final long millisPerYear=CMLib.time().homeClock(mob).getMonthsInYear() * millisPerMonth;
+						long ageBy=age/(10-(super.getXLEVELLevel(mob)/3));
+						if(ageBy<millisPerMonth)
+							ageBy=millisPerMonth+1;
+						else
+						if(ageBy<millisPerYear)
+							ageBy=millisPerYear+1;
+						A.setMiscText(""+(start-ageBy));
+					}
 					if(target instanceof MOB)
 						mob.location().show((MOB)target,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> age(s) a bit."));
 					else
 						mob.location().showHappens(CMMsg.MSG_OK_VISUAL,L("@x1 ages a bit.",target.name()));
 					target.recoverPhyStats();
+					if(target instanceof MOB)
+						((MOB)target).recoverCharStats();
 				}
 				else
 					return beneficialWordsFizzle(mob,target,L("<S-NAME> chant(s) to <T-NAMESELF>, but the magic fades."));

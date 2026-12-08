@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,6 +80,23 @@ public class Prop_QuestGiver extends Property
 	{
 		super.setMiscText(newMiscText);
 		trigger = -1;
+	}
+
+	private final static String[] TRIGGERS = new String[] {
+		"GET","DEATH", "SPEAK", "LEAVE", "ENTER", "PUTIN", "WEAR", "WIELD", "READ", "LOOK"
+	};
+
+	@Override
+	public String miscTextFormat()
+	{
+		String triggers = CMParms.combineWith(Arrays.asList(TRIGGERS),',');
+		return "(("
+			+"(QUEST=(\")[STRING(prompt=Quest/colh=Quest)...](\"))/"
+			+"(MESSAGE=(\")[STRING(prompt=Message/colh=Msg)...](\"))/"
+			+"(DETAILS=(\")[CONFIRM(prompt=Details/colh=Det)](\"))/"
+			+"(OPTIONAL=(\")[CONFIRM(prompt=Optional/colh=Opt)](\"))/"
+			+"(TRIGGER=(\")[CHOICES(choices="+triggers+"/prompt=Trigger/colh=Trigger)](\"))"
+			+")...)";
 	}
 
 	protected int getTrigger()

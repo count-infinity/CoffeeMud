@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Items.Basic;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Readable;
 import com.planet_ink.coffee_mud.core.interfaces.EachApplicable.ApplyAffectPhyStats;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -41,8 +42,10 @@ public class StdItem implements Item
 		return "StdItem";
 	}
 
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("a nondescript item sits here doing nothing.");
+
 	protected String	_name				= "an ordinary item";
-	protected String	displayText			= L("a nondescript item sits here doing nothing.");
+	protected String	displayText			= DEFAULT_DISPLAY_TEXT;
 	protected Object	description			= null;
 	protected int		myUses				= Integer.MAX_VALUE;
 	protected long		myWornCode			= Wearable.IN_INVENTORY;
@@ -70,6 +73,7 @@ public class StdItem implements Item
 	protected SVector<Ability>			affects		= null;
 	protected SVector<Behavior>			behaviors	= null;
 	protected SVector<ScriptingEngine>	scripts		= null;
+	protected STreeSet<String>			tags		= null;
 
 	@SuppressWarnings("rawtypes")
 	protected ApplyAffectPhyStats		affectPhyStats	= new ApplyAffectPhyStats(this);
@@ -261,6 +265,9 @@ public class StdItem implements Item
 		affects=null;
 		behaviors=null;
 		scripts=null;
+		tags=null;
+		for (final Enumeration<String> t = I.tags(); t.hasMoreElements();)
+			addTag(t.nextElement());
 		for(final Enumeration<Behavior> e=I.behaviors();e.hasMoreElements();)
 		{
 			final Behavior B=e.nextElement();
@@ -533,10 +540,11 @@ public class StdItem implements Item
 	public boolean canWear(final MOB mob, final long where)
 	{
 		if(where==0)
-			return (whereCantWear(mob)==0);
+			return whereCantWear(mob)==0;
 		if((rawProperLocationBitmap()&where)!=where)
 			return false;
-
+		if(rawLogicalAnd())
+			return whereCantWear(mob)==0;
 		return mob.freeWearPositions(where,(short)0,(short)0)>0;
 	}
 
@@ -630,9 +638,13 @@ public class StdItem implements Item
 				if(CMLib.flags().isInDark(affected))
 					affectableStats.setDisposition(affectableStats.disposition()-PhyStats.IS_DARK);
 			}
-			if((amWearingAt(Wearable.WORN_MOUTH))&&(affected instanceof MOB))
+			if((amWearingAt(Wearable.WORN_MOUTH))
+			&&(affected instanceof MOB)
+			&&((((MOB)affected).charStats().getBodyPart(Race.BODY_MOUTH)<2)
+				||((MOB)affected).freeWearPositions(WORN_MOUTH, (short)0,(short)0)==0))
 			{
-				if(!(this instanceof Light))
+				if((!(this instanceof Light))
+				&&((!(this instanceof Armor))||(((Armor)this).getClothingLayer()>-10)))
 					affectableStats.setSensesMask(affectableStats.sensesMask()|PhyStats.CAN_NOT_SPEAK);
 				if((this instanceof Armor)&&(!CMath.bset(((Armor)this).getClothingLayer(),Armor.LAYERMASK_SEETHROUGH)))
 					affectableStats.setSensesMask(affectableStats.sensesMask()|PhyStats.CAN_NOT_TASTE);
@@ -840,7 +852,7 @@ public class StdItem implements Item
 	@Override
 	public String secretIdentity()
 	{
-		if((secretIdentity!=null)&&(secretIdentity.length()>0))
+		if((secretIdentity!=null)&&(secretIdentity.length()>0)&&(!(this instanceof RawMaterial)))
 			return secretIdentity+"\n\rLevel: "+phyStats().level()+tackOns();
 		return description()+"\n\rLevel: "+phyStats().level()+tackOns();
 	}
@@ -865,7 +877,10 @@ public class StdItem implements Item
 	@Override
 	public void setDisplayText(final String newDisplayText)
 	{
-		displayText=newDisplayText;
+		if(newDisplayText == null)
+			displayText="";
+		else
+			displayText=newDisplayText;
 	}
 
 	@Override
@@ -952,17 +967,19 @@ public class StdItem implements Item
 	{
 		if(!canWear(mob,wearWhere))
 		{
-			long cantWearAt=whereCantWear(mob);
-			if(wearWhere!=0)
-				cantWearAt = cantWearAt & wearWhere;
+			final long wearMask = (wearWhere == 0) ? (long)~0 : wearWhere;
+			long cantWearAt=whereCantWear(mob) & wearMask;
 			Item alreadyWearing=(cantWearAt==0)?null:mob.fetchFirstWornItem(cantWearAt);
 			final Wearable.CODES codes = Wearable.CODES.instance();
 			if(alreadyWearing!=null)
 			{
+				final short layer=(this instanceof Armor)?((Armor)this).getClothingLayer():0;
+				final short layer2=(alreadyWearing instanceof Armor)?((Armor)alreadyWearing).getClothingLayer():0;
 				if((cantWearAt!=Wearable.WORN_HELD)&&(cantWearAt!=Wearable.WORN_WIELD))
 				{
 					final boolean amWearingOther = !alreadyWearing.amWearingAt(Item.IN_INVENTORY);
-					if(!CMLib.commands().postRemove(mob,alreadyWearing,quiet))
+					if((layer != layer2)
+					||(!CMLib.commands().postRemove(mob,alreadyWearing,quiet)))
 					{
 						mob.tell(L("You are already wearing @x1 on your @x2.",alreadyWearing.name(),codes.name(cantWearAt)));
 						return false;
@@ -978,21 +995,27 @@ public class StdItem implements Item
 				}
 				else
 				{
-					final short layer=(this instanceof Armor)?((Armor)this).getClothingLayer():0;
-					final short layer2=(alreadyWearing instanceof Armor)?((Armor)alreadyWearing).getClothingLayer():0;
-					if((rawProperLocationBitmap() == alreadyWearing.rawProperLocationBitmap())
-					&&(rawLogicalAnd())
-					&&(alreadyWearing.rawLogicalAnd())
-					&&(layer == layer2)
+					if((layer == layer2)
 					&&(CMLib.commands().postRemove(mob,alreadyWearing,quiet)))
-						return true;
+					{
+						if((wornLogicalAnd) && ((cantWearAt = (whereCantWear(mob) & wearMask)) != 0))
+						{
+							alreadyWearing=(cantWearAt==0)?null:mob.fetchFirstWornItem(cantWearAt);
+							if((alreadyWearing != null)
+							&&(CMLib.commands().postRemove(mob,alreadyWearing,quiet)))
+								return true;
+						}
+						else
+							return true;
+					}
+					final String wearName = (alreadyWearing != null) ? alreadyWearing.name(mob) : L("something");
 					if(cantWearAt==Wearable.WORN_HELD)
-						mob.tell(L("You are already holding @x1.",alreadyWearing.name()));
+						mob.tell(L("You are already holding @x1.",wearName));
 					else
 					if(cantWearAt==Wearable.WORN_WIELD)
-						mob.tell(L("You are already wielding @x1.",alreadyWearing.name()));
+						mob.tell(L("You are already wielding @x1.",wearName));
 					else
-						mob.tell(L("You are already wearing @x1 on your @x2.",alreadyWearing.name(),codes.name(cantWearAt)));
+						mob.tell(L("You are already wearing @x1 on your @x2.",wearName,codes.name(cantWearAt)));
 					return false;
 				}
 			}
@@ -1000,10 +1023,16 @@ public class StdItem implements Item
 			if(wearWhere!=0)
 			{
 				final StringBuilder locs=new StringBuilder("");
+				int tooMany=0;
 				for(int i=0;i<codes.total();i++)
 				{
-					if((codes.get(i)&wearWhere)>0)
-						locs.append(", " + codes.name(i));
+					if((codes.get(i)&wearMask)>0)
+					{
+						if(++tooMany>4)
+							locs.setLength(0);
+						else
+							locs.append(", " + codes.name(i));
+					}
 				}
 				if(locs.length()==0)
 					mob.tell(L("You can't wear that there."));
@@ -1271,7 +1300,7 @@ public class StdItem implements Item
 				mob.tell(L("@x1 looks too advanced for you.",name(msg.source())));
 				return false;
 			}
-			return canWearComplete(mob,(msg.value()<=0)?0:((long)(1<<msg.value())/2),msg.othersMessage()==null);
+			return canWearComplete(mob,(msg.value()<=0)?0:((1L<<msg.value())/2),msg.othersMessage()==null);
 		case CMMsg.TYP_WIELD:
 			if((!fitsOn(Wearable.WORN_WIELD))||(properWornBitmap==0))
 			{
@@ -1499,6 +1528,8 @@ public class StdItem implements Item
 			final Ability A=fetchEffect("Burning");
 			if((A!=null)&&(!CMath.bset(A.abilityCode(), 2048))) // yes, magic numbers suck
 				return true;
+			if(this instanceof LightSource)
+				return true;
 			break;
 		}
 		case CMMsg.TYP_CAUSESINK:
@@ -1551,7 +1582,7 @@ public class StdItem implements Item
 						mob.tell(L("Write what on @x1?",name()));
 					return false;
 				}
-				if(readableText().startsWith("FILE="))
+				if(readableText().startsWith(Readable.FILE_PREFIX))
 				{
 					mob.tell(L("There's no more room to write on @x1.",name()));
 					return false;
@@ -1572,7 +1603,7 @@ public class StdItem implements Item
 						mob.tell(L("Write what on @x1?",name()));
 					return false;
 				}
-				if(readableText().startsWith("FILE="))
+				if(readableText().startsWith(Readable.FILE_PREFIX))
 				{
 					mob.tell(L("There's no more room to write on @x1.",name()));
 					return false;
@@ -1584,6 +1615,10 @@ public class StdItem implements Item
 			else
 				mob.tell(L("You can't write on @x1.",name()));
 			return false;
+		case CMMsg.TYP_NEEDRELOAD:
+			if(this instanceof AmmunitionWeapon)
+				return true;
+			break;
 		default:
 			break;
 		}
@@ -1842,6 +1877,47 @@ public class StdItem implements Item
 	}
 
 	@Override
+	public void addTag(final String tag)
+	{
+		if(tags == null)
+			tags = new STreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+		if(!tags.contains(tag))
+		{
+			tags.add(tag);
+			CMLib.map().addObjectTag(tag, this);
+		}
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+		if(tags == null)
+			return;
+		if(tags.contains(tag))
+		{
+			tags.remove(tag);
+			CMLib.map().delObjectTag(tag, this);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if (tags == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<String>(tags.iterator());
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if (tags == null)
+			return false;
+		return tags.contains(tag);
+	}
+
+	@Override
 	public void addNonUninvokableEffect(final Ability to)
 	{
 		if(to==null)
@@ -1954,7 +2030,7 @@ public class StdItem implements Item
 		{
 			return affects.elementAt(index);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -2044,7 +2120,7 @@ public class StdItem implements Item
 		{
 			return behaviors.elementAt(index);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -2258,7 +2334,7 @@ public class StdItem implements Item
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	protected String I(final String str)

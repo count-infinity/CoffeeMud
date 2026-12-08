@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -116,7 +116,7 @@ public class Recollecting extends CommonSkill
 			final Item I=i.nextElement();
 			if((I != null)
 			&&(I.isReadable())
-			&&(this.getBrand(I).equals(mob.Name())||isMyProperty)
+			&&(CMLib.ableParms().getCraftingBrand(I).equalsIgnoreCase(mob.Name())||isMyProperty)
 			&&((I.material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_PAPER)
 			&&(!(I instanceof Scroll)))
 				list.add(I);
@@ -164,7 +164,7 @@ public class Recollecting extends CommonSkill
 										if(foundI.container()!=null)
 											founds.add(L("on page @x1 of @x2 in @x3",""+(i+1),foundI.name(mob),foundI.ultimateContainer(null).name(mob)));
 										else
-											founds.add(L("on page @x1 or @x2",""+(i+1),foundI.name(mob)));
+											founds.add(L("on page @x1 of @x2",""+(i+1),foundI.name(mob)));
 									}
 								}
 							}
@@ -218,7 +218,7 @@ public class Recollecting extends CommonSkill
 		success=false;
 		if(this.getApplicableItems(mob).size()==0)
 		{
-			commonTelL(mob,"There are no writings here!");
+			commonFaiL(mob,commands,"There are no writings here!");
 			return false;
 		}
 		if(commands.size()==0)

@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,6 +60,7 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 	private String			maskS		= "";
 	private String			message		= "";
 	private CompiledZMask	mask		= null;
+	protected String[]		event		= new String[0];
 
 	@Override
 	public long flags()
@@ -74,6 +75,19 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"([CHECK(name=NOFOLLOW/prompt=NoFollow/colh=NoFol)])/"
+			+"([CHECK(name=NOSNEAK/prompt=NoSneak/colh=NoSnek)])/"
+			+"([CHECK(name=ACTUAL/prompt=Actual/colh=Actual)])/"
+			+"((\")MESSAGE=[STRING(prompt=Message/colh=Msg)...](\"))/"
+			+"((\")EVENT=[CHOICES(choices=BLOCK,ACCUSE/name=Event/colh=Envt)]((,[STRING(prompt=Args/colh=arg)..,])...)(\"))"
+			+")...)"
+			+"([ZAPPERMASK(prompt=Mask Bit/colh=Mask).. ])";
+	}
+
+	@Override
 	public void setMiscText(final String txt)
 	{
 		noFollow=false;
@@ -81,49 +95,46 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 		mask=null;
 		maskS=txt;
 		message="";
+		event=new String[0];
 		final Vector<String> parms=CMParms.parse(txt.toUpperCase());
 		String s;
-		final List<String> maskV = new ArrayList<String>();
-		boolean lastWasMask=false;
-		for(int i=0;i<parms.size();i++)
+		int i=0;
+		for(i=0;i<parms.size();i++)
 		{
 			s=parms.get(i);
 			if("NOFOLLOW".startsWith(s))
-			{
 				noFollow=true;
-				lastWasMask=false;
-			}
 			else
 			if(s.startsWith("NOSNEAK"))
-			{
 				noSneak=true;
-				lastWasMask=false;
-			}
 			else
 			if(s.startsWith("ACTUAL"))
-			{
 				actual=true;
-				lastWasMask=false;
-			}
 			else
 			if((s.startsWith("MESSAGE"))
 			&&(s.substring(7).trim().startsWith("=")))
 			{
 				final Vector<String> ulparms=CMParms.parse(txt);
 				message=ulparms.get(i).substring(7).trim().substring(1);
-				lastWasMask=false;
 			}
 			else
-			if(s.startsWith("+")||s.startsWith("-"))
+			if((s.startsWith("EVENT"))
+			&&(s.substring(4).trim().startsWith("=")))
 			{
-				maskV.add(s);
-				lastWasMask=true;
+				final Vector<String> ulparms=CMParms.parse(txt);
+				final String eventStr = ulparms.get(i).substring(4).trim().substring(1);
+				if(eventStr.trim().length()>0)
+				{
+					event = CMParms.parseCommas(eventStr, true).toArray(event);
+					if(event.length>0)
+						event[0] = event[0].toUpperCase().trim();
+				}
 			}
 			else
-			if(lastWasMask)
-				maskV.add(s);
+				break;
 		}
-		maskS=CMParms.combineQuoted(maskV,0).trim();
+		
+		maskS=CMParms.combineQuoted(parms,i).trim();
 		if(maskS.length()>0)
 			mask=CMLib.masking().getPreCompiledMask(maskS);
 		super.setMiscText(txt);
@@ -133,6 +144,23 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 	public String accountForYourself()
 	{
 		return "Entry restricted as follows: "+CMLib.masking().maskDesc(maskS);
+	}
+
+	protected boolean executeEvent(final CMMsg msg)
+	{
+		if((this.event==null)||(this.event.length==0)||("BLOCK".startsWith(event[0])))
+			return false; // normal zap (cancel message)
+		if("ACCUSE".startsWith(event[0]))
+		{
+			final LegalBehavior B =CMLib.law().getLegalBehavior(msg.source().location());
+			final Area A = CMLib.law().getLegalObject(msg.source().location());
+			if((A!=null)&&(B!=null))
+			{
+				B.accuse(A, msg.source(), null, Arrays.copyOfRange(event, 1, event.length));
+				return true;
+			}
+		}
+		return false; // normal zap (cancel message)
 	}
 
 	@Override
@@ -226,7 +254,7 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 						return super.okMessage(myHost,msg);
 				}
 				msg.source().tell((message.length()==0)?L("You can not go that way."):message);
-				return false;
+				return executeEvent(msg);
 			}
 			else
 			if(((msg.target() instanceof Rideable)&&(msg.amITarget(affected))
@@ -257,7 +285,7 @@ public class Prop_ReqEntry extends Property implements TriggeredAffect, Deity.De
 								return super.okMessage(myHost,msg);
 						}
 						msg.source().tell((message.length()==0)?L("You are not permitted in there."):message);
-						return false;
+						return executeEvent(msg);
 					}
 				default:
 					break;

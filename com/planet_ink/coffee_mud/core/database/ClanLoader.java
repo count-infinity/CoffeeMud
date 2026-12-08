@@ -12,6 +12,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,7 +22,7 @@ import java.util.*;
 
 /**
  * Portions Copyright (c) 2003 Jeremy Vyska
- * Portions Copyright (c) 2004-2024 Bo Zimmerman
+ * Portions Copyright 2005-2026 Bo Zimmerman
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -83,13 +84,16 @@ public class ClanLoader
 							final String roomXML=text.substring(0,roomX+2);
 							text=text.substring(roomX+2);
 							newItem.setMiscText(text);
-							final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(roomXML);
+							final List<XMLTag> xml=CMLib.xml().parseAllXML(roomXML);
 							if((xml!=null)&&(xml.size()>0))
 							{
 								final String roomID=xml.get(0).parms().get("ID");
 								final long expirationDate=CMath.s_long(xml.get(0).parms().get("EXPIRE"));
 								if(roomID.startsWith("SPACE.") && (newItem instanceof SpaceObject))
-									CMLib.space().addObjectToSpace((SpaceObject)newItem,CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true)));
+								{
+									CMLib.space().addObjectToSpace((SpaceObject)newItem,
+											new Coord3D(CMParms.toLongArray(CMParms.parseCommas(roomID.substring(6), true))));
+								}
 								else
 								{
 									final Room itemR=CMLib.map().getRoom(roomID);
@@ -237,7 +241,8 @@ public class ClanLoader
 				final Item cont=thisItem.ultimateContainer(null);
 				final String sql=getDBItemUpdateString(C,thisItem);
 				final String roomID=((cont.owner()==null)&&(thisItem instanceof SpaceObject)&&(CMLib.space().isObjectInSpace((SpaceObject)thisItem)))?
-						("SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates())):CMLib.map().getExtendedRoomID((Room)cont.owner());
+						("SPACE."+CMParms.toListString(((SpaceObject)thisItem).coordinates().toLongs())):
+							CMLib.map().getExtendedRoomID((Room)cont.owner());
 				final String text="<ROOM ID=\""+roomID+"\" EXPIRE="+thisItem.expirationDate()+" />"+thisItem.text();
 				strings.add(new DBPreparedBatchEntry(sql,text));
 				done.add(""+thisItem);

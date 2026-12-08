@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -120,6 +120,8 @@ public class Skill_Stonecunning extends StdSkill
 			msg.append(trapCheck(R));
 		for(int d=0;d<Directions.NUM_DIRECTIONS();d++)
 		{
+			if(!R.isRoomInDirCached(d))
+				continue;
 			final Exit E=R.getExitInDir(d);
 			final Room R2=R.getRoomInDir(d);
 			if((R2!=null)

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.SlaveryLibrary;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,6 +42,12 @@ public class Spell_Geas extends Spell
 		return "Spell_Geas";
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Geas instructions/colh=Instructions).. ])";
+	}
+
 	private final static String localizedName = CMLib.lang().L("Geas");
 
 	@Override
@@ -53,7 +59,7 @@ public class Spell_Geas extends Spell
 	@Override
 	public String displayText()
 	{
-		return L("(Geas to "+text()+")");
+		return L("(Geas to @x1)",text());
 	}
 
 	@Override
@@ -100,7 +106,8 @@ public class Spell_Geas extends Spell
 			if((mob.isMonster())
 			&&(!mob.amDead())
 			&&(mob.location()!=null)
-			&&(mob.location()!=mob.getStartRoom()))
+			&&(mob.location()!=mob.getStartRoom())
+			&&(CMLib.flags().canMove(mob)))
 				CMLib.tracking().wanderAway(mob,true,true);
 		}
 	}

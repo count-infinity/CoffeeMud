@@ -19,7 +19,7 @@ import java.sql.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -484,7 +484,7 @@ public class JournalLoader
 	public List<JournalEntry> makeJournalEntryList(final String journalID, final ResultSet R, long limit) throws SQLException
 	{
 		final List<String> ids = new ArrayList<String>();
-		while(R.next() && (--limit>=0))
+		while(R.next() && ((limit==0)||(--limit>=0)))
 			ids.add(R.getString("CMJKEY"));
 		R.close();
 		final String lastEntry = (ids.size()==0) ? "" : ids.get(ids.size()-1);

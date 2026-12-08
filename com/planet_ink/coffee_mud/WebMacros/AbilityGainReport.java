@@ -18,7 +18,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -43,7 +43,7 @@ public class AbilityGainReport extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 		String className=httpReq.getUrlParameter("CLASS");
 		if(className==null)
@@ -53,7 +53,7 @@ public class AbilityGainReport extends StdWebMacro
 		final Hashtable<String,long[]> profSpent=new Hashtable<String,long[]>();
 		for(final String playerName : players)
 		{
-			final MOB player=CMLib.players().getLoadPlayer(playerName);
+			final MOB player=CMLib.players().getLoadPlayer(playerName); //TODO: seems wasteful for a report, at least clean up
 			for(int a=0;a<player.numAbilities();a++)
 			{
 				final Ability A=player.fetchAbility(a);

@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,7 +49,7 @@ public class GenResource extends GenItem implements RawMaterial
 		setDisplayText("a pile of resources sits here.");
 		setDescription("");
 		setMaterial(RawMaterial.RESOURCE_IRON);
-		basePhyStats().setWeight(0);
+		basePhyStats().setWeight(1);
 		recoverPhyStats();
 	}
 
@@ -89,7 +89,7 @@ public class GenResource extends GenItem implements RawMaterial
 	}
 
 	@Override
-	public boolean rebundle()
+	public boolean autoBundle()
 	{
 		return CMLib.materials().rebundle(this);
 	}
@@ -98,6 +98,19 @@ public class GenResource extends GenItem implements RawMaterial
 	public void quickDestroy()
 	{
 		CMLib.materials().quickDestroy(this);
+	}
+
+	@Override
+	public int getBundleSize()
+	{
+		return basePhyStats().weight();
+	}
+
+	@Override
+	public void setBundleSize(final int size)
+	{
+		basePhyStats().setWeight(size);
+		recoverPhyStats();
 	}
 
 	private final static String[] MYCODES={"DOMAINSRC","RSUBTYPE"};

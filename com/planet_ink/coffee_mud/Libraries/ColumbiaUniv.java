@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.Map.Entry;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,13 +78,13 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 		final int expCost=CMath.s_int(costs[3]);
 		//int timeCost=CMath.s_int(costs[0]);
 		if(practices>0)
-			def.addCost(CostType.PRACTICE, Double.valueOf(practices));
+			def.addCost(CostType.PRACTICE, practices);
 		if(trains>0)
-			def.addCost(CostType.TRAIN, Double.valueOf(trains));
+			def.addCost(CostType.TRAIN, trains);
 		if(qpCost>0)
-			def.addCost(CostType.QP, Double.valueOf(qpCost));
+			def.addCost(CostType.QP, qpCost);
 		if(expCost>0)
-			def.addCost(CostType.XP, Double.valueOf(expCost));
+			def.addCost(CostType.XP, expCost);
 		//if(timeCost>0) def.addCost(CostType.PRACTICE, Double.valueOf(practices));
 		completeEduMap.put(def.ID(),def);
 		baseEduSetLists.clear();
@@ -386,7 +386,10 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 	@Override
 	public int getExpertiseLevelCached(final MOB mob, final String abilityID, final ExpertiseLibrary.XType code)
 	{
-		if((mob==null)||(code==null)||(abilityID==null)||(abilityID.length()==0))
+		if((mob==null)
+		||(code==null)
+		||(abilityID==null)
+		||(abilityID.length()==0))
 			return 0;
 		int expertiseLvl=0;
 		final int[][] usageCache=mob.getAbilityUsageCache(abilityID);
@@ -1091,8 +1094,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 		final Room R=studentM.location();
 		if((sess==null)
 		||(R==null)
-		||((!teacherM.isPlayer())
-			&&((teacherM.amFollowing()==null)||(!teacherM.amUltimatelyFollowing().isPlayer()))))
+		||((!teacherM.isPlayer())&&(!teacherM.getGroupLeader().isPlayer())))
 		{
 			final boolean success=postTeach(teacherM,studentM,teachableO);
 			if(callBack != null)
@@ -1105,7 +1107,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 			name=((Ability)teachableO).Name();
 		else
 		if(teachableO instanceof ExpertiseLibrary.ExpertiseDefinition)
-			name=((ExpertiseLibrary.ExpertiseDefinition)teachableO).name();
+			name=teachableO.name();
 		else
 			name=L("Something");
 
@@ -1272,7 +1274,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 			{
 				if((this.compiledListMask==null)&&(uncompiledListMask.length()>0))
 				{
-					compiledListMask=CMLib.masking().maskCompile(uncompiledListMask);
+					compiledListMask=CMLib.masking().getPreCompiledMask(uncompiledListMask);
 					CMLib.ableMapper().addPreRequisites(ID,new Vector<String>(),uncompiledListMask.trim());
 				}
 				return this.compiledListMask;
@@ -1283,7 +1285,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 			{
 				if((this.compiledFinalMask==null)&&(uncompiledFinalMask.length()>0))
 				{
-					this.compiledFinalMask=CMLib.masking().maskCompile(uncompiledFinalMask);
+					this.compiledFinalMask=CMLib.masking().getPreCompiledMask(uncompiledFinalMask);
 					CMLib.ableMapper().addPreRequisites(ID,new Vector<String>(),uncompiledFinalMask.trim());
 				}
 				return this.compiledFinalMask;
@@ -1335,7 +1337,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 					uncompiledFinalMask=mask;
 				else
 					uncompiledFinalMask+=mask;
-				compiledFinalMask=CMLib.masking().maskCompile(uncompiledFinalMask);
+				compiledFinalMask=CMLib.masking().getPreCompiledMask(uncompiledFinalMask);
 				CMLib.ableMapper().addPreRequisites(ID,new Vector<String>(),uncompiledFinalMask.trim());
 			}
 
@@ -1359,7 +1361,7 @@ public class ColumbiaUniv extends StdLibrary implements ExpertiseLibrary
 			}
 
 			@Override
-			public void addCost(final CostType type, final Double value)
+			public void addCost(final CostType type, final double value)
 			{
 				costs.add(CMLib.utensils().createCostManager(type,value));
 			}

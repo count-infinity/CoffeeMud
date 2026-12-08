@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -76,9 +76,8 @@ public class SlaveTrading extends CommonSkill
 	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
-		commands.add(0,"SELL");
 		Environmental shopM= null;
-		if(commands.size()>2)
+		if(commands.size()>1)
 		{
 			final String what=commands.get(commands.size()-1);
 			shopM=mob.location().fetchInhabitant(what);
@@ -90,7 +89,7 @@ public class SlaveTrading extends CommonSkill
 					commonTelL(mob,"You can't trade with yourself.");
 					return false;
 				}
-				if(!((MOB)shopM).isPlayer())
+				if(!((MOB)shopM).isPlayer() && (CMLib.coffeeShops().getShopKeeper(shopM)==null))
 				{
 					commonTelL(mob,"You can't trade with @x1.",shopM.Name());
 					return false;
@@ -98,10 +97,13 @@ public class SlaveTrading extends CommonSkill
 			}
 		}
 		if(shopM==null)
+		{
+			commands.add(0,"SELL");
 			shopM=CMLib.english().parseShopkeeper(mob,commands,"to", "Sell whom to whom?");
+		}
 		if(shopM==null)
 			return false;
-		if(commands.size()==0)
+		if(commands.size()<=0)
 		{
 			commonTelL(mob,"Sell whom?");
 			return false;
@@ -111,29 +113,29 @@ public class SlaveTrading extends CommonSkill
 		final MOB slaveM=getVisibleRoomTarget(mob,str);
 		if(slaveM==null)
 		{
-			commonTelL(mob,"You don't see anyone called '@x1' here.",str);
+			commonFaiL(mob,commands,"You don't see anyone called '@x1' here.",str);
 			return false;
 		}
 
 		if(!CMLib.flags().canBeSeenBy(slaveM,mob))
 		{
-			commonTelL(mob,"You don't see anyone called '@x1' here.",str);
+			commonFaiL(mob,commands,"You don't see anyone called '@x1' here.",str);
 			return false;
 		}
 		if(!slaveM.isMonster())
 		{
-			commonTelL(mob,slaveM,null,"You can't sell <T-NAME> as a slave.");
+			commonFaiL(mob,commands,slaveM,null,"You can't sell <T-NAME> as a slave.");
 			return false;
 		}
 		if(CMLib.flags().isAnimalIntelligence(slaveM))
 		{
-			commonTelL(mob,slaveM,null,"You can't sell <T-NAME> as a slave.  Animals are not slaves.");
+			commonFaiL(mob,commands,slaveM,null,"You can't sell <T-NAME> as a slave.  Animals are not slaves.");
 			return false;
 		}
 
 		if(!CMLib.flags().isASlave(slaveM, mob))
 		{
-			commonTelL(mob,slaveM,null,"<T-NAME> do(es)n't seem to be your slave.");
+			commonFaiL(mob,commands,slaveM,null,"<T-NAME> do(es)n't seem to be your slave.");
 			return false;
 		}
 

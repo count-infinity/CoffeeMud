@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,28 +72,28 @@ public class Tell extends StdCommand
 		commands.remove(0);
 
 		if(commands.get(0).equalsIgnoreCase("last")
-		   &&(CMath.isNumber(CMParms.combine(commands,1)))
-		   &&(mob.playerStats()!=null))
+		&&(CMath.isNumber(CMParms.combine(commands,1)))
+		&&(mob.playerStats()!=null))
 		{
-			final java.util.List<PlayerStats.TellMsg> V=mob.playerStats().getTellStack();
+			final java.util.List<PlayerStats.TellMsg> tellStack=mob.playerStats().getTellStack();
 			final long now=System.currentTimeMillis();
-			if((V.size()==0)
+			if((tellStack.size()==0)
 			||(CMath.bset(metaFlags,MUDCmdProcessor.METAFLAG_AS))
 			||(CMath.bset(metaFlags,MUDCmdProcessor.METAFLAG_POSSESSED)))
 				CMLib.commands().postCommandFail(mob,origCmds,L("No telling."));
 			else
 			{
 				int num=CMath.s_int(CMParms.combine(commands,1));
-				if(num>V.size())
-					num=V.size();
+				if(num>tellStack.size())
+					num=tellStack.size();
 				final Session S=mob.session();
 				try
 				{
 					if(S!=null)
 						S.snoopSuspension(1);
-					for(int i=V.size()-num;i<V.size();i++)
+					for(int i=tellStack.size()-num;i<tellStack.size();i++)
 					{
-						final TellMsg T=V.get(i);
+						final TellMsg T=tellStack.get(i);
 						long elapsedTime=now-T.time();
 						elapsedTime=Math.round(elapsedTime/1000L)*1000L;
 						if(elapsedTime<0)
@@ -111,7 +111,7 @@ public class Tell extends StdCommand
 						S.snoopSuspension(-1);
 				}
 			}
-			return false;
+			return true;
 		}
 
 		MOB targetM=null;
@@ -163,8 +163,8 @@ public class Tell extends StdCommand
 			{
 				final String mudName=targetName.substring(targetName.indexOf('@')+1);
 				targetName=targetName.substring(0,targetName.indexOf('@'));
-				if(CMLib.intermud().i3online()||CMLib.intermud().imc2online())
-					CMLib.intermud().i3tell(mob,targetName,mudName,combinedCommands);
+				if(CMLib.intermud().isAnyNonCM1Online())
+					CMLib.intermud().imudTell(mob,targetName,mudName,combinedCommands);
 				else
 					CMLib.commands().postCommandFail(mob,origCmds,L("Intermud is unavailable."));
 				return false;
@@ -182,26 +182,29 @@ public class Tell extends StdCommand
 			return false;
 		}
 
-		final Session ts=targetM.session();
+		final Session targetSession=targetM.session();
 		try
 		{
-			if(ts!=null)
-				ts.snoopSuspension(1);
+			if(targetSession!=null)
+				targetSession.snoopSuspension(1);
 			CMLib.commands().postSay(mob,targetM,combinedCommands,true,true);
 		}
 		finally
 		{
-			if(ts!=null)
-				ts.snoopSuspension(-1);
+			if(targetSession!=null)
+				targetSession.snoopSuspension(-1);
 		}
 
-		if((targetM.session()!=null)
-		&&(targetM.session().isAfk()))
+		if((targetSession!=null)
+		&&(targetSession.isAfk()))
 		{
 			if(CMLib.flags().isCloaked(targetM))
 				CMLib.commands().postCommandFail(mob,origCmds,L("That person doesn't appear to be online."));
 			else
-				mob.tell(targetM.session().getAfkMessage());
+			{
+				mob.tell(targetSession.getAfkMessage());
+				return true;
+			}
 		}
 		return false;
 	}
@@ -216,8 +219,7 @@ public class Tell extends StdCommand
 		{
 			final String targetName=(String)args[0];
 			final String message=(String)args[1];
-			this.execute(mob, new XVector<String>(this.access[0],targetName,message), metaFlags);
-			return Boolean.TRUE;
+			return Boolean.valueOf(execute(mob, new XVector<String>(this.access[0],targetName,message), metaFlags));
 		}
 		else
 		if(index == 1)

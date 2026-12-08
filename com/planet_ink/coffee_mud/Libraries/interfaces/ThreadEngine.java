@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -344,6 +344,12 @@ public interface ThreadEngine extends CMLibrary, Runnable
 	public void clearDebri(Room room, LocalType typeCode);
 
 	/**
+	 * Returns a stack trace of filenames
+	 * @return a stack trace of filenames
+	 */
+	public String getFileStackTrace();
+
+	/**
 	 * Retreives special internal information from
 	 * the thread engine of the callers thread
 	 * group, mostly for the web server.
@@ -426,6 +432,11 @@ public interface ThreadEngine extends CMLibrary, Runnable
 	 * @return "". or the value
 	 */
 	public String getSystemReport(String itemCode);
+
+	/**
+	 * Resets all the time counter totals
+	 */
+	public void resetReportTotals();
 
 	/**
 	 * A bit out of date, this returns the status of the

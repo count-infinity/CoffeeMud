@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -69,6 +69,13 @@ public class Prop_NoTeleportOut extends Property
 		super.setMiscText(newMiscText);
 		exceptionRooms=CMParms.parseCommas(CMParms.getParmStr(newMiscText.toLowerCase(), "EXCEPTIONS", ""), true);
 		interAreaOK=CMParms.getParmBool(newMiscText, "INTERAREAOK", true);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((EXCEPTIONS=(\")([ROOM_ID(prompt=Exception RoomID/colh=XRoom)..(,/\")]..,)(\"))"
+			+ "/(INTERAREAOK=[CONFIRM(prompt=Inter area ok/colh=InterAreaOk)]))...";
 	}
 
 	@Override

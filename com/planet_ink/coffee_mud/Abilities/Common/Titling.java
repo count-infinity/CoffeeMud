@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -62,7 +62,7 @@ public class Titling extends CommonSkill
 		return Ability.ACODE_COMMON_SKILL | Ability.DOMAIN_CALLIGRAPHY;
 	}
 
-	public static final String CATALOG_PREFIX = " This is a catalog of type `";
+	public static final String CATALOG_PREFIX = CMLib.lang().L(" This is a catalog of type `");
 
 	protected Item		found	= null;
 	protected String	writing	= "";
@@ -128,7 +128,7 @@ public class Titling extends CommonSkill
 
 	public String doCatalog(String old, final String newCatalog)
 	{
-		final String catalogPrefix=L(CATALOG_PREFIX);
+		final String catalogPrefix=CATALOG_PREFIX;
 		final int x=old.indexOf(catalogPrefix);
 		if(x > 0)
 		{
@@ -237,7 +237,7 @@ public class Titling extends CommonSkill
 		{
 			commonTelL(mob,"You must specify what you want to entitle, and what you want the title to be.  Use a title of `remove` to remove "
 					+ "a previous title.  You can also designate a category for the word by making the last word of the title one of "
-					+ "these: "+CMParms.toListString(CATALOGS.getNames())+".");
+					+ "these: @x1.",CMParms.toListString(CATALOGS.getNames()));
 			return false;
 		}
 		Item target=mob.fetchItem(null,Wearable.FILTER_UNWORNONLY,commands.get(0));
@@ -246,7 +246,7 @@ public class Titling extends CommonSkill
 		if((target!=null)&&(CMLib.flags().canBeSeenBy(target,mob)))
 		{
 			/*
-			final Set<MOB> followers=mob.getGroupMembers(new TreeSet<MOB>());
+			final Set<MOB> followers=mob.getGroupMembers(new XTreeSet<MOB>());
 			boolean ok=false;
 			for(final MOB M : followers)
 			{
@@ -255,7 +255,7 @@ public class Titling extends CommonSkill
 			}
 			if(!ok)
 			{
-				commonTelL(mob,"You aren't allowed to work on '@x1'.",(commands.get(0)));
+				commonFaiL(mob,commands,"You aren't allowed to work on '@x1'.",(commands.get(0)));
 				return false;
 			}
 			*/
@@ -264,7 +264,7 @@ public class Titling extends CommonSkill
 			target=null;
 		if(target==null)
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",(commands.get(0)));
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",(commands.get(0)));
 			return false;
 		}
 		commands.remove(commands.get(0));
@@ -283,7 +283,7 @@ public class Titling extends CommonSkill
 		final Ability write=mob.fetchAbility("Skill_Write");
 		if(write==null)
 		{
-			commonTelL(mob,"You must know how to write to entitle.");
+			commonFaiL(mob,commands,"You must know how to write to entitle.");
 			return false;
 		}
 
@@ -292,12 +292,12 @@ public class Titling extends CommonSkill
 		&&(target.material()!=RawMaterial.RESOURCE_SILK)
 		&&(target.material()!=RawMaterial.RESOURCE_HIDE))
 		{
-			commonTelL(mob,"You can't give a title to something like that.");
+			commonFaiL(mob,commands,"You can't give a title to something like that.");
 			return false;
 		}
 		if(!CMLib.flags().isReadable(target))
 		{
-			commonTelL(mob,"That's not even readable!");
+			commonFaiL(mob,commands,"That's not even readable!");
 			return false;
 		}
 
@@ -305,30 +305,30 @@ public class Titling extends CommonSkill
 		 *String brand = getBrand(target);
 		if((brand==null)||(brand.length()==0))
 		{
-			commonTelL(mob,"You aren't permitted to entitle that.");
+			commonFaiL(mob,commands,"You aren't permitted to entitle that.");
 			return false;
 		}
 		 */
 		if(!target.isGeneric())
 		{
-			commonTelL(mob,"You aren't able to give that a title.");
+			commonFaiL(mob,commands,"You aren't able to give that a title.");
 			return false;
 		}
 
 		if(BookNaming.isAlreadyNamed(target.Name()))
 		{
-			commonTelL(mob,"That already has a name.");
+			commonFaiL(mob,commands,"That already has a name.");
 			return false;
 		}
 		if(target.fetchEffect("Copyright")!=null)
 		{
-			commonTelL(mob,"This book is copyrighted, and can't be renamed.");
+			commonFaiL(mob,commands,"This book is copyrighted, and can't be renamed.");
 			return false;
 		}
 
 		if(CMParms.combine(commands, 0).length()>60)
 		{
-			commonTelL(mob,"That title is too long.");
+			commonFaiL(mob,commands,"That title is too long.");
 			return false;
 		}
 
@@ -342,7 +342,7 @@ public class Titling extends CommonSkill
 		found=target;
 		if((!proficiencyCheck(mob,0,auto))||(!write.proficiencyCheck(mob,0,auto)))
 			writing="";
-		final int duration=getDuration(30,mob,1,3);
+		final int duration=getDuration(30-(super.getXLEVELLevel(mob)/2),mob,1,3);
 		final CMMsg msg=CMClass.getMsg(mob,target,this,getActivityMessageType(),L("<S-NAME> start(s) titling <T-NAME>."));
 		if(mob.location().okMessage(mob,msg))
 		{

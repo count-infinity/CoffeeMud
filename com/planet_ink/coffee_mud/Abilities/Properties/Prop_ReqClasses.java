@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -65,6 +65,16 @@ public class Prop_ReqClasses extends Property implements TriggeredAffect
 	public int triggerMask()
 	{
 		return TriggeredAffect.TRIGGER_ENTER;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"([CHECK(name=NOFOLLOW/prompt=NoFollow/colh=NoFol)])/"
+			+"([CHECK(name=NOSNEAK/prompt=NoSneak/colh=NoSnek)])/"
+			+"((\")((+)/(-))(([CHOICES(choices=ALL/prompt=All/colh=All)])/([CHAR_CLASS_NAME(prompt=Class Name/colh=Class)]))(\"))"
+			+")...)";
 	}
 
 	@Override

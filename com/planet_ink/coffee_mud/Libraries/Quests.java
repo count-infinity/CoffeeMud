@@ -19,10 +19,8 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 
-import org.mozilla.javascript.*;
-
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,6 +78,7 @@ public class Quests extends StdLibrary implements QuestManager
 		}
 		catch (final Exception e)
 		{
+			// intentional
 		}
 		return null;
 	}
@@ -132,7 +131,7 @@ public class Quests extends StdLibrary implements QuestManager
 	@Override
 	public boolean shutdown()
 	{
-		for(int i=numQuests();i>=0;i--)
+		for(int i=numQuests()-1;i>=0;i--)
 		{
 			final Quest Q=fetchQuest(i);
 			delQuest(Q);
@@ -189,14 +188,15 @@ public class Quests extends StdLibrary implements QuestManager
 			if(Q==null)
 			{
 				throw new CMException(
-					"A quest named 'holidays', with the script definition '"+holidayDefinition+"' has not been created.  Enter the following to create this quest:\n\r"
-					  +"CREATE QUEST "+holidayDefinition+"\n\r"
-					  +"SAVE QUESTS");
+					L("A quest named 'holidays', with the script definition '@x1' has not been created.  Enter the following to create this quest:\n\r"
+					  +"CREATE QUEST @x1\n\r"
+					  +"SAVE QUESTS",holidayDefinition));
 			}
 		}
 		final CMFile F=new CMFile(Resources.makeFileResourceName(holidayFilename),null);
 		if((!F.exists())||(!F.canRead())||(!F.canWrite()))
-			throw new CMException("The file '"+Resources.makeFileResourceName(holidayFilename)+"' does not exist, and is required for this feature.");
+			throw new CMException(
+					L("The file '@x1' does not exist, and is required for this feature.",Resources.makeFileResourceName(holidayFilename)));
 		final List<String> V=Resources.getFileLineVector(F.text());
 		final List<String> steps=parseQuestSteps(V,0,true);
 		return steps;
@@ -233,6 +233,7 @@ public class Quests extends StdLibrary implements QuestManager
 				List<String> dateLine=null;
 				List<String> duraLine=null;
 				List<String> muddayLine=null;
+				TimeClock C = null;
 				for(int v=0;v<cmds.size();v++)
 				{
 					line=cmds.get(v);
@@ -243,10 +244,18 @@ public class Quests extends StdLibrary implements QuestManager
 						||(var.equals("AREA")&&(areaLine == null)))
 						{
 							areaLine = line;
-							if((line.size()>1)&&(line.get(0).equalsIgnoreCase("ANY")))
+							if((line.size()>1)
+							&&(line.get(0).equalsIgnoreCase("ANY")))
 							{
 								line.remove(0);
 								areaLine = new XArrayList<String>(CMParms.combineQuoted(line, 0));
+							}
+							else
+							for(final String areaName : areaLine)
+							{
+								final Area A = CMLib.map().getArea(areaName);
+								if(A != null)
+									C = A.getTimeObj();
 							}
 						}
 						if (var.equals("NAME"))
@@ -278,7 +287,9 @@ public class Quests extends StdLibrary implements QuestManager
 						entry.to("ALL");
 					if(muddayLine != null)
 					{
-						entry.dateStr(""+parseMudDay(CMParms.combine(muddayLine, 2)));
+						if(C == null)
+							C=CMLib.time().globalClock();
+						entry.dateStr(""+parseHolidayMudDay(C, CMParms.combine(muddayLine, 2)));
 						entry.update(entry.date());
 					}
 					if(dateLine != null)
@@ -324,7 +335,7 @@ public class Quests extends StdLibrary implements QuestManager
 		return distance;
 	}
 
-	protected long parseMudDay(final String str)
+	protected long parseHolidayMudDay(final TimeClock clock, final String str)
 	{
 		int x=str.indexOf('-');
 		if(x<0)
@@ -333,8 +344,8 @@ public class Quests extends StdLibrary implements QuestManager
 			return 0;
 		final int mudmonth=CMath.s_parseIntExpression(str.substring(0,x));
 		final int mudday=CMath.s_parseIntExpression(str.substring(x+1));
-		final TimeClock C=(TimeClock)CMLib.time().globalClock().copyOf();
-		final TimeClock NOW=CMLib.time().globalClock();
+		final TimeClock NOW=clock;
+		final TimeClock C=(TimeClock)clock.copyOf();
 		C.setMonth(mudmonth);
 		C.setDayOfMonth(mudday);
 		C.setHourOfDay(0);
@@ -406,6 +417,41 @@ public class Quests extends StdLibrary implements QuestManager
 			break;
 		}
 	}
+	
+	protected List<String> findHolidayNames(final List<String> steps, boolean normalize)
+	{
+		List<String> names = new Vector<String>(1);
+		Vector<String> lineV=null;
+		String line=null;
+		String var=null;
+		String cmd=null;
+		String step=null;
+		for(int v=0;v<steps.size();v++)
+		{
+			step=steps.get(v);
+			final List<String> stepV=Resources.getFileLineVector(new StringBuffer(step));
+			names.add("");
+			for(int v1=0;v1<stepV.size();v1++)
+			{
+				line=stepV.get(v1);
+				lineV=CMParms.parse(line);
+				if(lineV.size()>1)
+				{
+					cmd=lineV.elementAt(0).toUpperCase();
+					var=lineV.elementAt(1).toUpperCase();
+					if(cmd.equals("SET")&&(var.equalsIgnoreCase("NAME")))
+					{
+						if(normalize)
+							names.set(v,CMParms.combine(lineV,2).toLowerCase().trim());
+						else
+							names.set(v,CMParms.combine(lineV,2));
+						break;
+					}
+				}
+			}
+		}
+		return names;
+	}
 
 	@Override
 	public String createHoliday(final String named, final String areaName, final boolean save)
@@ -421,32 +467,9 @@ public class Quests extends StdLibrary implements QuestManager
 		}
 		if(fetchQuest(named)!=null)
 			return "A quest called '"+named+"' already exists.  Better to pick a new name.";
-		Vector<String> lineV=null;
-		String line=null;
-		String var=null;
-		String cmd=null;
-		String step=null;
-		for(int v=0;v<steps.size();v++)
-		{
-			step=steps.get(v);
-			final List<String> stepV=Resources.getFileLineVector(new StringBuffer(step));
-			for(int v1=0;v1<stepV.size();v1++)
-			{
-				line=stepV.get(v1);
-				lineV=CMParms.parse(line);
-				if(lineV.size()>1)
-				{
-					cmd=lineV.elementAt(0).toUpperCase();
-					var=lineV.elementAt(1).toUpperCase();
-					if(cmd.equals("SET")&&(var.equalsIgnoreCase("NAME")))
-					{
-						final String str=CMParms.combine(lineV,2);
-						if(str.equalsIgnoreCase(named))
-							return "A quest called '"+named+"' already exists.  Better to pick a new name or modify the existing one.";
-					}
-				}
-			}
-		}
+		List<String> names = findHolidayNames(steps, true);
+		if(names.contains(named.toLowerCase().trim()))
+			return "A quest called '"+named+"' already exists.  Better to pick a new name or modify the existing one.";
 		if(save)
 		{
 			final CMFile F=new CMFile(Resources.makeFileResourceName(holidayFilename),null);
@@ -527,31 +550,18 @@ public class Quests extends StdLibrary implements QuestManager
 		if((index<0)||(index>=steps.size()))
 			return "";
 
-		Vector<String> lineV=null;
-		String line=null;
-		String var=null;
-		String cmd=null;
-		String step=null;
-		step=steps.get(index);
-		final List<String> stepV=Resources.getFileLineVector(new StringBuffer(step));
-		for(int v1=0;v1<stepV.size();v1++)
-		{
-			line=stepV.get(v1);
-			lineV=CMParms.parse(line);
-			if(lineV.size()>1)
-			{
-				cmd=lineV.elementAt(0).toUpperCase();
-				var=lineV.elementAt(1).toUpperCase();
-				if(cmd.equals("SET")&&(var.equalsIgnoreCase("NAME")))
-					return CMParms.combine(lineV,2);
-			}
-		}
+		String step=steps.get(index);
+		final List<String> names = this.findHolidayNames(new XArrayList<String>(step),false);
+		if(names.size()>0)
+			return names.get(0);
 		return "";
 	}
 
 	@Override
 	public int getHolidayIndex(final String named)
 	{
+		if((named == null)||(named.trim().length()==0))
+			return -1;
 		final List<String> steps;
 		try
 		{
@@ -562,33 +572,8 @@ public class Quests extends StdLibrary implements QuestManager
 			return -1;
 		}
 
-		Vector<String> lineV=null;
-		String line=null;
-		String var=null;
-		String cmd=null;
-		String step=null;
-		for(int v=1;v<steps.size();v++)
-		{
-			step=steps.get(v);
-			final List<String> stepV=Resources.getFileLineVector(new StringBuffer(step));
-			for(int v1=0;v1<stepV.size();v1++)
-			{
-				line=stepV.get(v1);
-				lineV=CMParms.parse(line);
-				if(lineV.size()>1)
-				{
-					cmd=lineV.elementAt(0).toUpperCase();
-					var=lineV.elementAt(1).toUpperCase();
-					if(cmd.equals("SET")&&(var.equalsIgnoreCase("NAME")))
-					{
-						final String str=CMParms.combine(lineV,2);
-						if(str.equalsIgnoreCase(named))
-							return v;
-					}
-				}
-			}
-		}
-		return -1;
+		List<String> names = this.findHolidayNames(steps, true);
+		return names.indexOf(named.toLowerCase().trim());
 	}
 
 	public int startLineIndex(final List<String> V, String start)
@@ -714,7 +699,7 @@ public class Quests extends StdLibrary implements QuestManager
 		}
 		catch(final CMException e)
 		{
-			mob.tell(L(e.getMessage()));
+			mob.tell(e.getMessage());
 			return;
 		}
 		if((holidayNumber<=0)||(holidayNumber>=steps.size()))
@@ -1377,7 +1362,7 @@ public class Quests extends StdLibrary implements QuestManager
 					if(v1==V.size())
 					{
 						if((mob.session()!=null)&&(!mob.session().isStopped())
-						&&(mob.session().confirm(L("Add another thing to say (y/N)"),L("NO"))))
+						&&(mob.session().confirm(L("Add another thing to say (y/N)"),("NO"))))
 						{
 							V.add("9say this");
 							v1-=1;

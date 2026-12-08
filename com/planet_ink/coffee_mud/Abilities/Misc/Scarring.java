@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -262,6 +262,20 @@ public class Scarring extends StdAbility implements LimbDamage, HealthCondition
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder choices = new StringBuilder("FACE,LEFT FACE,RIGHT FACE,EYEBROW,LEFT EYEBROW,RIGHT EYEBROW");
+		final AbilityParameters.AbilityParmEditor bodyEditor = CMLib.ableParms().getEditors().get("BODY_PART");
+		if(bodyEditor != null)
+		{
+			final PairList<String,String> bodyChoices = bodyEditor.choices();
+			for(int i = 0; i < bodyChoices.size(); i++)
+				choices.append(',').append(bodyChoices.get(i).first);
+		}
+		return "([CHOICES(choices="+choices.toString()+"/prompt=Scarred limb/colh=Limb)..;](;))...";
+	}
+
+	@Override
 	public void setMiscText(final String text)
 	{
 		if(text.toUpperCase().startsWith("+"))
@@ -309,7 +323,15 @@ public class Scarring extends StdAbility implements LimbDamage, HealthCondition
 						scarredParts[c]--;
 						final long wearLoc = Race.BODY_WEARVECTOR[code.intValue()];
 						final Tattoo T=(Tattoo)CMClass.getCommon("Defaulttattoo");
-						T.set(Wearable.CODES.NAME(wearLoc)+": "+L("a scarred "+(left?"left ":(right?"right ":""))+getProperPartName(c).toLowerCase()));
+						String what;
+						if(left)
+							what = L("A scarred left @x1",getProperPartName(c).toLowerCase());
+						else
+						if(right)
+							what = L("A scarred right @x1",getProperPartName(c).toLowerCase());
+						else
+							what = L("A scarred @x1",getProperPartName(c).toLowerCase());
+						T.set(Wearable.CODES.NAME(wearLoc)+": "+what);
 						scarredLimbs.put(s, T); // preserve left/right
 					}
 				}
@@ -338,9 +360,9 @@ public class Scarring extends StdAbility implements LimbDamage, HealthCondition
 		switch(bodyPartCode)
 		{
 		case Race.BODY_HEAD:
-			return "face";
+			return L("face");
 		case Race.BODY_EYE:
-			return "eyebrow";
+			return L("eyebrow");
 		default:
 			if((bodyPartCode<0)||( bodyPartCode>=Race.BODYPARTSTR.length))
 				return null;

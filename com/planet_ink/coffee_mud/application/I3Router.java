@@ -5,22 +5,22 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.entities.Channel;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.entities.NameServer;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.entities.RNameServer;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3RouterThread;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.router.MudPeer;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.router.RouterPeer;
+import com.planet_ink.coffee_mud.Libraries.intermud.i3.server.ServerSecurityException;
 import com.planet_ink.coffee_mud.core.CMLib;
 import com.planet_ink.coffee_mud.core.CMProps;
 import com.planet_ink.coffee_mud.core.CMSecurity;
 import com.planet_ink.coffee_mud.core.CMStrings;
 import com.planet_ink.coffee_mud.core.CMath;
 import com.planet_ink.coffee_mud.core.Log;
-import com.planet_ink.coffee_mud.core.intermud.i3.entities.Channel;
-import com.planet_ink.coffee_mud.core.intermud.i3.entities.NameServer;
-import com.planet_ink.coffee_mud.core.intermud.i3.entities.RNameServer;
-import com.planet_ink.coffee_mud.core.intermud.i3.router.I3RouterThread;
-import com.planet_ink.coffee_mud.core.intermud.i3.router.MudPeer;
-import com.planet_ink.coffee_mud.core.intermud.i3.router.RouterPeer;
-import com.planet_ink.coffee_mud.core.intermud.i3.server.ServerSecurityException;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -34,8 +34,35 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
+/**
+ * This is the main class for the I3 router application. It can be run from the
+ * command line, and will start up an I3 router with the given parameters. It
+ * also provides an interactive command line interface for managing the router.
+ *
+ * Required parameters: --name <router name> : The name of this router. --ip <ip
+ * address> : The IP address to bind to. --port <port> : The port number to
+ * listen on. --password <number> : The router password (0 - 999999).
+ *
+ * Optional parameters: --debug=1 : Turn on debug messages. --daemon=1 : Run in
+ * daemon mode (no interactive prompt).
+ *
+ * Example usage: java -cp . com.planet_ink.coffee_mud.application.I3Router
+ * --name MyRouter --ip --port 12345 --password 123456 --debug=1 --daemon=1
+ *
+ * Most of the meat of the router is done in the I3RouterThread class, which
+ * is down in the Libraries.intermud.i3.router package.
+ *
+ * @author Bo Zimmerman
+ * @version 1.0.0
+ */
 public class I3Router
 {
+	/**
+	 * Get the parameter value from the command line arguments.
+	 * @param args the command line arguments
+	 * @param parmid the parameter id to look for
+	 * @return the parameter value, or null if not found
+	 */
 	public static String getArgParm(final String[] args, final String parmid)
 	{
 		for(int i = 0;i<args.length;i++)
@@ -59,6 +86,12 @@ public class I3Router
 		return null;
 	}
 
+	/**
+	 * Initialize the thread group for the router.
+	 *
+	 * @param daemon if &gt; 0, run in daemon mode
+	 * @param debug if &gt; 0, turn on debug messages
+	 */
 	public static void initThreadGroup(final int daemon, final int debug)
 	{
 		final Log log = Log.newInstance();
@@ -87,7 +120,11 @@ public class I3Router
 		}
 	}
 
-
+	/**
+	 * The main method for the I3 router application.
+	 *
+	 * @param args the command line arguments
+	 */
 	public static void main(final String[] args)
 	{
 		final String name = getArgParm(args,"--name");
@@ -115,7 +152,7 @@ public class I3Router
 				try
 				{
 					initThreadGroup(daemon, debug);
-					com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.start(name, ip, port, password);
+					com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.start(name, ip, port, password);
 				}
 				catch(final Exception e)
 				{
@@ -128,7 +165,7 @@ public class I3Router
 			try
 			{
 				Thread.sleep(1000);
-				while(com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouter().running)
+				while(com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouter().running)
 				{
 					Thread.sleep(1000);
 				}
@@ -139,7 +176,7 @@ public class I3Router
 			}
 			finally
 			{
-				com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.shutdown();
+				com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.shutdown();
 			}
 			System.exit(0);
 		}
@@ -151,7 +188,7 @@ public class I3Router
 			boolean running=true;
 			while(running)
 			{
-				final I3RouterThread router = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouter();
+				final I3RouterThread router = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouter();
 				if(s.equalsIgnoreCase("?"))
 				{
 					System.out.println("Menu: ");
@@ -184,8 +221,8 @@ public class I3Router
 							rp.connect();
 							if(rp.isConnected())
 							{
-								com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.addObject(rp);
-								com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouter().initializePeer(rp);
+								com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.addObject(rp);
+								com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouter().initializePeer(rp);
 								System.out.println("Added peer '"+ns.name+"'");
 							}
 							else
@@ -202,7 +239,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("peer "))
 					{
 						s=s.substring(5).trim();
-						final RouterPeer[] peers = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouterPeers();
+						final RouterPeer[] peers = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouterPeers();
 						RouterPeer peer = null;
 						for(int i=0;i<peers.length;i++)
 							if(peers[i].name.equals(s))
@@ -211,7 +248,7 @@ public class I3Router
 							System.err.println("Peer '"+s+"' does not exist.");
 						else
 						{
-							com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.destroyObjectForever(peer);
+							com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.destroyObjectForever(peer);
 							System.err.println("Peer '"+s+"'has been destroyed.");
 						}
 					}
@@ -219,7 +256,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("mud "))
 					{
 						s=s.substring(4).trim();
-						final MudPeer[] muds = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getMudPeers();
+						final MudPeer[] muds = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getMudPeers();
 						MudPeer mud = null;
 						for(int i=0;i<muds.length;i++)
 							if(muds[i].mud_name.equals(s))
@@ -228,7 +265,7 @@ public class I3Router
 							System.err.println("Mud '"+s+"' does not exist.");
 						else
 						{
-							com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.destroyObjectForever(mud);
+							com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.destroyObjectForever(mud);
 							System.err.println("Mud '"+s+"'has been destroyed.");
 						}
 					}
@@ -236,12 +273,12 @@ public class I3Router
 					if(s.toLowerCase().startsWith("channel "))
 					{
 						s=s.substring(8).trim();
-						final Channel chan = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.findChannel(s);
+						final Channel chan = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.findChannel(s);
 						if(chan == null)
 							System.err.println("Chan '"+s+"' does not exist.");
 						else
 						{
-							com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.destroyObjectForever(chan);
+							com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.destroyObjectForever(chan);
 							System.err.println("Chan '"+s+"'has been destroyed.");
 						}
 					}
@@ -255,7 +292,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("peer "))
 					{
 						s=s.substring(5).trim();
-						final RouterPeer[] peers = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouterPeers();
+						final RouterPeer[] peers = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouterPeers();
 						RouterPeer peer = null;
 						for(int i=0;i<peers.length;i++)
 							if(peers[i].name.equals(s))
@@ -275,7 +312,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("mud "))
 					{
 						s=s.substring(4).trim();
-						final MudPeer[] muds = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getMudPeers();
+						final MudPeer[] muds = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getMudPeers();
 						MudPeer mud = null;
 						for(int i=0;i<muds.length;i++)
 							if(muds[i].mud_name.equals(s))
@@ -289,7 +326,7 @@ public class I3Router
 						{
 							mud.close();
 							mud.state=0;
-							com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.sendMudChange(mud);
+							com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.sendMudChange(mud);
 							System.err.println("Mud '"+s+"'has been booted.");
 						}
 					}
@@ -302,7 +339,7 @@ public class I3Router
 					s=s.substring(5).trim();
 					if(s.equalsIgnoreCase("peers"))
 					{
-						final RouterPeer[] peers = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouterPeers();
+						final RouterPeer[] peers = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouterPeers();
 						for(final RouterPeer peer : peers)
 							System.out.println(
 									CMStrings.padRight(peer.name, 20)+" "+
@@ -316,7 +353,7 @@ public class I3Router
 					else
 					if(s.equalsIgnoreCase("channels"))
 					{
-						final Channel[] channels = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getChannels();
+						final Channel[] channels = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getChannels();
 						for(final Channel peer : channels)
 							System.out.println(
 									CMStrings.padRight(peer.channel, 20)+" "+
@@ -327,7 +364,7 @@ public class I3Router
 					else
 					if(s.equalsIgnoreCase("muds"))
 					{
-						final MudPeer[] muds = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getMudPeers();
+						final MudPeer[] muds = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getMudPeers();
 						for(final MudPeer peer : muds)
 							System.out.println(
 									CMStrings.padRight(peer.mud_name, 20)+" "+
@@ -347,7 +384,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("peer "))
 					{
 						s=s.substring(5).trim();
-						final RouterPeer[] peers = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getRouterPeers();
+						final RouterPeer[] peers = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getRouterPeers();
 						RouterPeer peer = null;
 						for(int i=0;i<peers.length;i++)
 							if(peers[i].name.equals(s))
@@ -369,7 +406,7 @@ public class I3Router
 					else
 					if(s.toLowerCase().startsWith("channels"))
 					{
-						final Channel chan = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.findChannel(s);
+						final Channel chan = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.findChannel(s);
 						if(chan == null)
 							System.err.println("Channel '"+s+"' does not exist.");
 						else
@@ -384,7 +421,7 @@ public class I3Router
 					if(s.toLowerCase().startsWith("mud "))
 					{
 						s=s.substring(4).trim();
-						final MudPeer[] muds = com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.getMudPeers();
+						final MudPeer[] muds = com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.getMudPeers();
 						MudPeer mud = null;
 						for(int i=0;i<muds.length;i++)
 							if(muds[i].mud_name.equals(s))
@@ -425,7 +462,7 @@ public class I3Router
 				if(running)
 					s = br.readLine();
 			}
-			com.planet_ink.coffee_mud.core.intermud.i3.router.I3Router.shutdown();
+			com.planet_ink.coffee_mud.Libraries.intermud.i3.router.I3Router.shutdown();
 			System.out.println("Bye-bye");
 			System.exit(0);
 		}

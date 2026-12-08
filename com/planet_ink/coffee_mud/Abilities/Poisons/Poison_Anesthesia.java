@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,13 +80,13 @@ public class Poison_Anesthesia extends Poison
 	@Override
 	protected String POISON_DONE()
 	{
-		return "The numbing feeling runs its course.";
+		return L("The numbing feeling runs its course.");
 	}
 
 	@Override
 	protected String POISON_START()
 	{
-		return "^G<S-NAME> seem(s) numb.^?";
+		return L("^G<S-NAME> seem(s) numb.^?");
 	}
 
 	@Override
@@ -98,13 +98,13 @@ public class Poison_Anesthesia extends Poison
 	@Override
 	protected String POISON_CAST()
 	{
-		return "^F^<FIGHT^><S-NAME> anesthetize(s) <T-NAMESELF>!^</FIGHT^>^?";
+		return L("^F^<FIGHT^><S-NAME> anesthetize(s) <T-NAMESELF>!^</FIGHT^>^?");
 	}
 
 	@Override
 	protected String POISON_FAIL()
 	{
-		return "<S-NAME> attempt(s) to anesthetize <T-NAMESELF>, but fail(s).";
+		return L("<S-NAME> attempt(s) to anesthetize <T-NAMESELF>, but fail(s).");
 	}
 
 	@Override
@@ -116,7 +116,8 @@ public class Poison_Anesthesia extends Poison
 	@Override
 	public void affectCharStats(final MOB affected, final CharStats affectableStats)
 	{
-		affectableStats.setStat(CharStats.STAT_CONSTITUTION,affectableStats.getStat(CharStats.STAT_CONSTITUTION)+1);
+		super.affectCharStats(affected, affectableStats);
+		affectableStats.setStat(CharStats.STAT_CONSTITUTION,affectableStats.getStat(CharStats.STAT_CONSTITUTION)+(int)Math.round(rank));
 	}
 
 	protected String randomHurt(final char lastC)
@@ -125,43 +126,43 @@ public class Poison_Anesthesia extends Poison
 		switch(CMLib.dice().roll(1, 10,0))
 		{
 		default:
-			word = "affect(s)";
+			word = L("affect(s)");
 			break;
 		case 2:
-			word = "pressure(s)";
+			word = L("pressure(s)");
 			break;
 		case 3:
-			word = "slightly move(s)";
+			word = L("slightly move(s)");
 			break;
 		case 4:
-			word = "touch(es)";
+			word = L("touch(es)");
 			break;
 		case 5:
-			word = "something(s)";
+			word = L("something(s)");
 			break;
 		case 6:
-			word = "damage(s)";
+			word = L("damage(s)");
 			break;
 		case 7:
-			word = "compromise(s)";
+			word = L("compromise(s)");
 			break;
 		case 8:
-			word = "push(es)";
+			word = L("push(es)");
 			break;
 		case 9:
-			word = "do(es)";
+			word = L("do(es)");
 			break;
 		case 10:
-			word = "affect(s)";
+			word = L("affect(s)");
 			break;
 		}
 		if(lastC=='s')
-			return L(CMStrings.deleteAllofAny(word,PARENS));
+			return CMStrings.deleteAllofAny(word,PARENS);
 		else
 		if(lastC=='-')
-			return L(CMStrings.deleteAllofAny(word,PARENS));
+			return CMStrings.deleteAllofAny(word,PARENS);
 		else
-			return L(word);
+			return word;
 	}
 
 	@Override

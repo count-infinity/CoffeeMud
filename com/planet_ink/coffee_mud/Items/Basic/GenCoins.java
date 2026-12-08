@@ -19,7 +19,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -125,6 +125,18 @@ public class GenCoins extends GenItem implements Coins
 	}
 
 	@Override
+	public int getBundleSize()
+	{
+		return (int)getNumberOfCoins();
+	}
+
+	@Override
+	public void setBundleSize(final int size)
+	{
+		setNumberOfCoins(size);
+	}
+
+	@Override
 	public double getDenomination()
 	{
 		return denomination;
@@ -220,7 +232,7 @@ public class GenCoins extends GenItem implements Coins
 	}
 
 	@Override
-	public boolean putCoinsBack()
+	public boolean autoBundle()
 	{
 		if(amDestroyed())
 			return false;

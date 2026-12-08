@@ -15,14 +15,14 @@
             if(confirm('Create a new title?'))
             {
                 var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=150,width=450,alwaysRaised=yes,dependent=yes";
-                w=window.open("autotitle.cmvp?AUTH=@Authenticate?AUTH@&AUTOTITLE=",
+                w=window.open("autotitle.cmvp?AUTOTITLE=",
                     "Title",strFeatures, false);
             }
         }
         function Title(autotitleid,action)
         {
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=200,width=450,alwaysRaised=yes,dependent=yes";
-            w=window.open("autotitle.cmvp?AUTH=@Authenticate?AUTH@&AUTOTITLE="+autotitleid+action,
+            w=window.open("autotitle.cmvp?AUTOTITLE="+autotitleid+action,
                 "Title",strFeatures, false);
         }
         function NewAward()
@@ -30,14 +30,14 @@
             if(confirm('Create a new award?'))
             {
                 var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=350,width=750,alwaysRaised=yes,dependent=yes";
-                w=window.open("autoaward.cmvp?AUTH=@Authenticate?AUTH@&AUTOAWARD=",
+                w=window.open("autoaward.cmvp?AUTOAWARD=",
                     "Award",strFeatures, false);
             }
         }
         function Award(autoawardid,action)
         {
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=350,width=750,alwaysRaised=yes,dependent=yes";
-            w=window.open("autoaward.cmvp?AUTH=@Authenticate?AUTH@&AUTOAWARD="+autoawardid+action,
+            w=window.open("autoaward.cmvp?AUTOAWARD="+autoawardid+action,
                 "Award",strFeatures, false);
         }
         function NewAchievement(agent)
@@ -45,14 +45,14 @@
             if(confirm('Create a new achievement?'))
             {
                 var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=650,alwaysRaised=yes,dependent=yes";
-                w=window.open("achievement.cmvp?AUTH=@Authenticate?AUTH@&AGENT="+agent+"&ACHIEVEMENT=",
+                w=window.open("achievement.cmvp?AGENT="+agent+"&ACHIEVEMENT=",
                     "Achievement",strFeatures, false);
             }
         }
         function Achievement(achievementid,agent)
         {
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=650,alwaysRaised=yes,dependent=yes";
-            w=window.open("achievement.cmvp?AUTH=@Authenticate?AUTH@&ACHIEVEMENT="+achievementid+"&AGENT="+agent,
+            w=window.open("achievement.cmvp?ACHIEVEMENT="+achievementid+"&AGENT="+agent,
                 "Achievement",strFeatures, false);
         }
         function Clicked(action)
@@ -137,7 +137,7 @@
 	    @endif@
     @endif@
     <TABLE WIDTH=100% BORDER=1>
-    <TR><TD WIDTH=100% COLSPAN=@RequestParameter?COLS@ BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Achievements/Titles/Awards Manager</H2></FONT></TD></TR>
+    <TR><TD WIDTH=100% COLSPAN=@RequestParameter?COLS@ BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Achievements/Titles/Awards Manager</H2></FONT></TD></TR>
     @if?CheckReqParm?MODE=@
         <TR>
         <TD BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK>Achievements</FONT></TD>
@@ -151,10 +151,9 @@
         <TR>
         <TD WIDTH=100% COLSPAN=@RequestParameter?COLS@>
             <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="autotitles.cmvp">
-            <INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
             <INPUT TYPE=HIDDEN NAME=MODE VALUE="@RequestParameter?MODE@">
             <TABLE WIDTH=100% BORDER=1>
-            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Player Achievements Manager</H2></FONT></TD></TR>
+            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Player Achievements Manager</H2></FONT></TD></TR>
             <TR>
             <TD WIDTH=20%><B><FONT COLOR=YELLOW>Tattoo/ID</FONT></b></TD>
             <TD WIDTH=10%><B><FONT COLOR=YELLOW>Type</FONT></b></TD>
@@ -168,8 +167,8 @@
             @loop@
             @AchievementNext@
                 <TR>
-                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','PLAYER')"><FONT COLOR=WHITE><B>@AchievementID@</B></FONT></a></TD>
-                <TD><FONT COLOR=WHITE><B>@AchievementData?EVENT@</B></FONT></TD>
+                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','PLAYER')"><FONT COLOR="#FFFF8F"><U><B>@AchievementID@</B></U></FONT></a></TD>
+                <TD><FONT COLOR=WHITE SIZE=-1><B>@AchievementData?EVENT@</B></FONT></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?DISPLAY@</B></FONT></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?COUNT@</B></FONT></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?TITLE&FRIENDLY@ @AchievementData?REWARDS@</B></FONT></TD>
@@ -183,7 +182,7 @@
 	            </TD>
 	            </TR>
             @if?IsAccountSystem@
-	            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Account Achievements Manager</H2></FONT></TD></TR>
+	            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Account Achievements Manager</H2></FONT></TD></TR>
 	            <TR>
 	            <TD WIDTH=20%><B><FONT COLOR=YELLOW>Tattoo/ID</FONT></b></TD>
 	            <TD WIDTH=10%><B><FONT COLOR=YELLOW>Type</FONT></b></TD>
@@ -197,7 +196,7 @@
 	            @loop@
 	            @AchievementNext@
 	                <TR>
-	                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','ACCOUNT')"><FONT COLOR=WHITE><B>@AchievementID@</B></FONT></a></TD>
+	                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','ACCOUNT')"><FONT COLOR="#FFFF8F"><U><B>@AchievementID@</B></U></FONT></a></TD>
 	                <TD><FONT COLOR=WHITE><B>@AchievementData?EVENT@</B></FONT></TD>
 	                <TD><FONT COLOR=WHITE><B>@AchievementData?DISPLAY@</B></FONT></TD>
 	                <TD><FONT COLOR=WHITE><B>@AchievementData?COUNT@</B></FONT></TD>
@@ -212,7 +211,7 @@
 	            </TD>
 	            </TR>
             @endif@
-            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Clan Achievements Manager</H2></FONT></TD></TR>
+            <TR><TD WIDTH=100% COLSPAN=7 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Clan Achievements Manager</H2></FONT></TD></TR>
             <TR>
             <TD WIDTH=20%><B><FONT COLOR=YELLOW>Tattoo/ID</FONT></b></TD>
             <TD WIDTH=10%><B><FONT COLOR=YELLOW>Type</FONT></b></TD>
@@ -226,7 +225,7 @@
             @loop@
             @AchievementNext@
                 <TR>
-                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','CLAN')"><FONT COLOR=WHITE><B>@AchievementID@</B></FONT></a></TD>
+                <TD><a href="javascript:Achievement('@AchievementID?ENCODED@','CLAN')"><FONT COLOR="#FFFF8F"><U><B>@AchievementID@</B></U></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?EVENT@</B></FONT></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?DISPLAY@</B></FONT></TD>
                 <TD><FONT COLOR=WHITE><B>@AchievementData?COUNT@</B></FONT></TD>
@@ -257,10 +256,9 @@
         <TR>
         <TD WIDTH=100% COLSPAN=@RequestParameter?COLS@>
             <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="autotitles.cmvp">
-            <INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
             <INPUT TYPE=HIDDEN NAME=MODE VALUE="@RequestParameter?MODE@">
             <TABLE WIDTH=100% BORDER=1>
-            <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Title Manager</H2></FONT></TD></TR>
+            <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Title Manager</H2></FONT></TD></TR>
             <TR>
             <TD WIDTH=35%><B><FONT COLOR=YELLOW>ID</FONT></b></TD>
             <TD WIDTH=5%><B><FONT COLOR=YELLOW>Max</FONT></b></TD>
@@ -270,7 +268,7 @@
             @loop@
             @AutoTitleNext?ALL@
                 <TR>
-                <TD><a href="javascript:Title('@AutoTitleID?ENCODED@','')"><FONT COLOR=WHITE><B>@AutoTitleID@</B></FONT></a></TD>
+                <TD><a href="javascript:Title('@AutoTitleID?ENCODED@','')"><FONT COLOR="#FFFF8F"><U><B>@AutoTitleID@</B></U></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AutoTitleData?MAX@</B></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AutoTitleData?MASK@</B></FONT></a></TD>
                 </TR>
@@ -298,10 +296,9 @@
         <TR>
         <TD WIDTH=100% COLSPAN=@RequestParameter?COLS@>
             <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="autoawards.cmvp">
-            <INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
             <INPUT TYPE=HIDDEN NAME=MODE VALUE="@RequestParameter?MODE@">
             <TABLE WIDTH=100% BORDER=1>
-            <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Awards Manager</H2></FONT></TD></TR>
+            <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Awards Manager</H2></FONT></TD></TR>
             <TR>
             <TD WIDTH=5%><B><FONT COLOR=YELLOW>ID</FONT></b></TD>
             <TD WIDTH=20%><B><FONT COLOR=YELLOW>Player Mask</FONT></b></TD>
@@ -312,7 +309,7 @@
             @loop@
                 @AutoAwardNext?ALL@
                 <TR>
-                <TD><a href="javascript:Award('@AutoAwardID?ENCODED@','')"><FONT COLOR=WHITE><B>@AutoAwardID@</B></FONT></a></TD>
+                <TD><a href="javascript:Award('@AutoAwardID?ENCODED@','')"><FONT COLOR="#FFFF8F"><U><B>@AutoAwardID@</B></U></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AutoAwardData?PMASK@</B></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AutoAwardData?DMASK@</B></FONT></a></TD>
                 <TD><FONT COLOR=WHITE><B>@AutoAwardData?PROPDESC@</B></FONT></a></TD>

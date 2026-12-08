@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -132,6 +132,15 @@ public class Skill_HireCrewmember extends StdSkill
 	protected String	shipName	= "";
 	protected CrewType	type		= null;
 	protected Behavior	sailor		= null;
+
+	@Override
+	public String miscTextFormat()
+	{
+		StringBuilder choices = new StringBuilder("");
+		for(CrewType T : CrewType.values())
+			choices.append(choices.length()==0?"":",").append(T.name());
+		return "([STRING(prompt=Name/colh=Name)..;](;[CHOICES(choices="+choices.toString()+"/prompt=Type/colh=Type)]))";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -472,7 +481,7 @@ public class Skill_HireCrewmember extends StdSkill
 							{
 								final String on = I.Name();
 								final int x=on.indexOf(' ');
-								I.setName(on.substring(0,x)+" ^wwhite^N"+on.substring(x));
+								I.setName(L("@x1 ^wwhite^N@x2",on.substring(0,x),on.substring(x)));
 								I.setDisplayText(CMStrings.replaceAll(I.displayText(), on, I.Name()));
 							}
 						}
@@ -499,7 +508,7 @@ public class Skill_HireCrewmember extends StdSkill
 							{
 								final String on = I.Name();
 								final int x=on.indexOf(' ');
-								I.setName(on.substring(0,x)+" ^bblue^N"+on.substring(x));
+								I.setName(L("@x1 ^bblue^N@x2",on.substring(0,x),on.substring(x)));
 								I.setDisplayText(CMStrings.replaceAll(I.displayText(), on, I.Name()));
 							}
 							break;
@@ -666,6 +675,7 @@ public class Skill_HireCrewmember extends StdSkill
 			targetM.basePhyStats().setSpeed(CMLib.leveler().getLevelMOBSpeed(targetM));
 			//targetM.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience","0")); -- could be dangerous not having this, but 5-10 levels lower, so...
 			targetM.addTattoo("SYSTEM_SUMMONED");
+			targetM.addTattoo("SUMMONED_BY:"+mob.name());
 			targetM.recoverCharStats();
 			targetM.recoverPhyStats();
 			targetM.recoverMaxState();

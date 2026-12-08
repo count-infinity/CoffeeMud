@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -103,10 +103,10 @@ public class GoatDoe extends Goat implements Drink
 			if(container.owner()!=null)
 			{
 				if(container.owner() instanceof MOB)
-					((MOB)container.owner()).addItem(I);
+					container.owner().addItem(I);
 				else
 				if(container.owner() instanceof Room)
-					((Room)container.owner()).addItem(I,ItemPossessor.Expire.Resource);
+					container.owner().addItem(I,ItemPossessor.Expire.Resource);
 			}
 		}
 	}
@@ -128,6 +128,16 @@ public class GoatDoe extends Goat implements Drink
 	{
 		return Integer.MAX_VALUE - 1000;
 	}
+
+	@Override
+	public String liquidTypeName()
+	{
+		return RawMaterial.CODES.NAME(liquidType()).toLowerCase();
+	}
+
+	@Override
+	public void setLiquidTypeName(final String name)
+	{}
 
 	@Override
 	public int liquidType()

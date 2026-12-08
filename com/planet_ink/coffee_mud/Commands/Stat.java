@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.Commands;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -21,7 +22,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -100,32 +101,6 @@ public class Stat  extends Skills
 			}
 		}
 		return target;
-	}
-
-	public String doSenses(final int senseMask)
-	{
-		final StringBuilder str=new StringBuilder("");
-		for(int i=0;i<PhyStats.CAN_SEE_DESCS.length;i++)
-		{
-			if(CMath.isSet(senseMask, i))
-				str.append(PhyStats.CAN_SEE_DESCS[i].replace(' ','_')).append(" ");
-		}
-		if(str.length()==0)
-			str.append("NONE ");
-		return str.toString().trim();
-	}
-
-	public String doDisposition(final int dispositionMask)
-	{
-		final StringBuilder str=new StringBuilder("");
-		for(int i=0;i<PhyStats.IS_DESCS.length;i++)
-		{
-			if(CMath.isSet(dispositionMask, i))
-				str.append(PhyStats.IS_DESCS[i].replace(' ','_')).append(" ");
-		}
-		if(str.length()==0)
-			str.append("NONE ");
-		return str.toString().trim();
 	}
 
 	public boolean showTableStats(final MOB mob, final int days, final int scale, String rest)
@@ -955,7 +930,7 @@ public class Stat  extends Skills
 				final List<Integer> V=new ArrayList<Integer>();
 				final int mask=Ability.ALL_ACODES;
 				V.add(Integer.valueOf(ableTypes));
-				str=getAbilities(mob,target,V,mask,false,-1);
+				str=getAbilities(mob,target,V,mask,false,null);
 			}
 			else
 			if(ableTypes==ABLETYPE_EQUIPMENT)
@@ -1421,35 +1396,55 @@ public class Stat  extends Skills
 		throws java.io.IOException
 	{
 		commands.remove(0);
+		final Set<String> allowedCharStats = new HashSet<String>();
+		if((!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.STAT))
+		&&(CMSecurity.isDisabled(DisFlag.FULLSTATS))
+		&&(CMProps.getListFileStringList(CMProps.ListFile.LMT_STATS).length>0))
+			allowedCharStats.addAll(Arrays.asList(CMProps.getListFileStringList(CMProps.ListFile.LMT_STATS)));
 		if(((commands.size()>0)&&commands.get(0).equals("?"))
 		||((commands.size()==0)&&(!(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.STAT)))))
 		{
 			final StringBuilder msg = new StringBuilder("STAT allows the following options: \n\r");
-			for(final String stat : mob.curState().getStatCodes())
-				msg.append(stat).append(", ");
-			for(final String stat : mob.curState().getStatCodes())
-				msg.append("MAX"+stat).append(", ");
-			for(final String stat : mob.charStats().getStatCodes())
-				msg.append(stat).append(", ");
-			for(final String stat : mob.charStats().getStatCodes())
-				msg.append("BASE"+stat).append(", ");
-			for(final String stat : mob.phyStats().getStatCodes())
-				msg.append(stat).append(", ");
-			msg.append("STINK, XP, XPTNL, XPFNL, QUESTPOINTS, TRAINS, PRACTICES, HEALTH, RESISTS, ATTRIBUTES");
-			for(final Enumeration<Faction> f=CMLib.factions().factions();f.hasMoreElements();)
+			if(allowedCharStats.size()>0)
 			{
-				final Faction F=f.nextElement();
-				if((F!=null)&&(F.showInScore()))
-					msg.append(", "+F.name().toUpperCase().replace(' ','_'));
+				for(final String stat : allowedCharStats)
+					msg.append(stat).append(", ");
 			}
-			if(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.STAT))
+			else
 			{
-				msg.append(L(", [MOB/PLAYER NAME], [NUMBER] [DAYS/WEEKS/MONTHS], "));
-				for (final String[] element : ABLETYPE_DESCS)
-					msg.append(element[0]+", ");
-				msg.append(CMParms.toListString(Ability.ACODE.DESCS));
+				final List<String> all = new ArrayList<String>();
+				all.addAll(Arrays.asList(mob.curState().getStatCodes()));
+				for(final String stat : mob.curState().getStatCodes())
+					all.add("MAX"+stat);
+				all.addAll(Arrays.asList(mob.charStats().getStatCodes()));
+				for(final String stat : mob.charStats().getStatCodes())
+					all.add("BASE"+stat);
+				all.addAll(Arrays.asList(mob.phyStats().getStatCodes()));
+				all.addAll(Arrays.asList(new String[] {
+					"STINK", "XP", "XPTNL", "XPFNL", "QUESTPOINTS", "TRAINS", 
+					"PRACTICES", "HEALTH", "RESISTS", "ATTRIBUTES", "FOLLOWERS"
+				}));
+				for(final Enumeration<Faction> f=CMLib.factions().factions();f.hasMoreElements();)
+				{
+					final Faction F=f.nextElement();
+					if((F!=null)&&(F.showInScore()))
+						all.add(F.name().toUpperCase().replace(' ','_'));
+				}
+				if(CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.STAT))
+				{
+					all.addAll(Arrays.asList(new String[] {"[MOB/PLAYER NAME]", "[NUMBER] [DAYS/WEEKS/MONTHS]"}));
+					for (final String[] element : ABLETYPE_DESCS)
+						all.add(element[0]);
+					all.addAll(Ability.ACODE.DESCS);
+				}
+				for(final String stat : all)
+					msg.append(stat).append(", ");
 			}
-			mob.tell(msg.toString());
+			final String msgStr = msg.toString().trim();
+			if(msgStr.endsWith(","))
+				mob.tell(msgStr.substring(0,msgStr.length()-1));
+			else
+				mob.tell(msgStr);
 			return false;
 		}
 		final StringBuilder str=new StringBuilder("");
@@ -1525,7 +1520,7 @@ public class Stat  extends Skills
 						str.setLength(0);
 						str.append(CMStrings.padRight(""+C.getClanLevel(),7)).append(": ").append(L("Clan Level")).append("\n\r");
 						for(final Clan.Trophy t : Clan.Trophy.values())
-							str.append(CMStrings.padRight(""+C.getTrophyData(t),7)).append(": ").append(L(t.codeString)).append("\n\r");
+							str.append(CMStrings.padRight(""+C.getTrophyData(t),7)).append(": ").append(t.codeString()).append("\n\r");
 						mob.tell(str.toString());
 						return true;
 					}
@@ -1713,10 +1708,31 @@ public class Stat  extends Skills
 			}
 			for(int i=0;i<commands.size()-1;i++)
 				commands.set(i,CMStrings.replaceAll(commands.get(i).toString()," ",""));
+
 			for(int i=0;i<commands.size();i++)
 			{
 				final String thisStat=commands.get(i).toString().toUpperCase().trim();
+				if(allowedCharStats.size()>0)
+				{
+					if(!allowedCharStats.contains(thisStat))
+					{
+						str.append(" *UNKNOWN:"+thisStat+"* ");
+						continue;
+					}
+				}
 				boolean found=false;
+				if(thisStat.equals("MAXHUNGER"))
+				{
+					str.append(M.maxState().maxHunger(M.baseWeight())).append(" ");
+					found=true;
+				}
+				else
+				if(thisStat.equals("MAXTHIRST"))
+				{
+					str.append(M.maxState().maxThirst(M.baseWeight())).append(" ");
+					found=true;
+				}
+				else
 				if(thisStat.equals("XP"))
 				{
 					str.append(M.getExperience()).append(" ");
@@ -1794,6 +1810,22 @@ public class Stat  extends Skills
 					str.append(M.getExpNextLevel()).append(" ");
 					found=true;
 				}
+				else
+				if(thisStat.equals("XPSTATS"))
+				{
+					str.append(M.getExpPrevLevel()).append(" < ");
+					str.append(M.getExperience()).append(" > ");
+					str.append(M.getExpNextLevel()).append(" = ");
+					str.append(M.getExpNeededLevel()).append(" (");
+					str.append(M.getExpNeededDelevel()).append(")");
+					found=true;
+				}
+				else
+				if(thisStat.equals("MAXHUNGER"))
+				{
+					str.append(M.maxState().maxHunger(M.baseWeight()));
+					found=true;
+				}
 				if(!found)
 				{
 					for(final String stat : M.curState().getStatCodes())
@@ -1830,7 +1862,7 @@ public class Stat  extends Skills
 						if(stat.equals(thisStat.substring(4)))
 						{
 							final CharStats base=(CharStats)M.baseCharStats().copyOf();
-							//M.baseCharStats().getMyRace().affectCharStats(M, base);
+							M.baseCharStats().getMyRace().affectCharStats(M, base);
 							str.append(base.getStat(stat)).append(" ");
 							found=true;
 							break;
@@ -1859,10 +1891,10 @@ public class Stat  extends Skills
 						if(stat.equals(thisStat))
 						{
 							if(stat.equals("SENSES"))
-								str.append(doSenses(CMath.s_int(M.phyStats().getStat(stat))));
+								str.append(CMLib.flags().getMaskedCanSeeList(CMath.s_int(M.phyStats().getStat(stat))));
 							else
 							if(stat.equals("DISPOSITION"))
-								str.append(doDisposition(CMath.s_int(M.phyStats().getStat(stat))));
+								str.append(CMLib.flags().getMaskedDispositionIsList(CMath.s_int(M.phyStats().getStat(stat))));
 							else
 								str.append(M.phyStats().getStat(stat)).append(" ");
 							found=true;
@@ -1952,10 +1984,10 @@ public class Stat  extends Skills
 						if(stat.startsWith(thisStat))
 						{
 							if(stat.equals("SENSES"))
-								str.append(doSenses(CMath.s_int(M.phyStats().getStat(stat))));
+								str.append(CMLib.flags().getMaskedCanSeeList(CMath.s_int(M.phyStats().getStat(stat))));
 							else
 							if(stat.equals("DISPOSITION"))
-								str.append(doDisposition(CMath.s_int(M.phyStats().getStat(stat))));
+								str.append(CMLib.flags().getMaskedDispositionIsList(CMath.s_int(M.phyStats().getStat(stat))));
 							else
 								str.append(M.phyStats().getStat(stat)).append(" ");
 							found=true;

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -73,10 +73,10 @@ public class CubicGate extends StdItem implements MiscMagic
 		setDescription(L("This three-inch cube is of some unearthly metal. "
 				+ "Each face is engraved in alien-looking sigils, as well "
 				+ "as an incrementing number of pips (dots), from one to @x1.",
-				(elib == null)?(""+planes.size()):L(elib.makeNumberWords(planes.size(), 0))));
+				(elib == null)?(""+planes.size()):elib.makeNumberWords(planes.size(), 0)));
 		allWords.clear();
 		for(int x=1;x<=planes.size();x++)
-			allWords.add((elib == null)?(""+x):L(elib.makeNumberWords(x, 0)));
+			allWords.add((elib == null)?(""+x):elib.makeNumberWords(x, 0));
 		final String word = (allWords.size()>0)?allWords.get(allWords.size()-1):L("zero");
 		secretIdentity=L("A cubic gate.  Hold, and say 'one' to '@x1' to activate.", word);
 	}

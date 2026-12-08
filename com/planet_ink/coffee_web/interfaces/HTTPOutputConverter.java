@@ -4,11 +4,10 @@ import java.io.File;
 import java.nio.ByteBuffer;
 
 import com.planet_ink.coffee_web.http.HTTPException;
-import com.planet_ink.coffee_web.http.HTTPStatus;
 import com.planet_ink.coffee_web.util.CWConfig;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -42,10 +41,10 @@ public interface HTTPOutputConverter
 	 * @param config the http configuration
 	 * @param request the http request bring processed
 	 * @param pageFile the file whose data is being converted
-	 * @param status the status of the request (so far)
+	 * @param response any alterations to the response headers/status
 	 * @param buffer the input buffer
 	 * @return the output buffer
 	 * @throws HTTPException a generated http error to pass to the user
 	 */
-	public ByteBuffer convertOutput(CWConfig config, HTTPRequest request, File pageFile, HTTPStatus status, ByteBuffer buffer) throws HTTPException;
+	public ByteBuffer convertOutput(CWConfig config, HTTPRequest request, File pageFile, HTTPResponse response, ByteBuffer buffer) throws HTTPException;
 }

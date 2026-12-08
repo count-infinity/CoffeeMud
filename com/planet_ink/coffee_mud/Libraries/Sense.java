@@ -13,6 +13,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.Faction.Align;
 import com.planet_ink.coffee_mud.Common.interfaces.Faction.FData;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
+import com.planet_ink.coffee_mud.Items.interfaces.ClanItem.ClanItemType;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
@@ -23,7 +24,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -275,6 +276,22 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	}
 
 	@Override
+	public boolean isWriteable(Item I)
+	{
+		if(!isReadable(I))
+			return false;
+		if((((I.material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_PAPER))
+		||(I.material()==RawMaterial.RESOURCE_HIDE)
+		||(I.material()==RawMaterial.RESOURCE_HEMP)
+		||(I.material()==RawMaterial.RESOURCE_SILK))
+			return true;
+		if((I instanceof ClanItem)
+		&&(((ClanItem)I).getClanItemType()==ClanItemType.SIGNPOST))
+			return true;
+		return false;
+	}
+
+	@Override
 	public boolean isGettable(final Item I)
 	{
 		return (I != null) && ((I.phyStats().sensesMask() & PhyStats.SENSE_ITEMNOTGET) == 0);
@@ -353,6 +370,13 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 			&&(P instanceof Item)
 			&&(((Item)P).owner() instanceof Room)
 			&&((P.phyStats().sensesMask() & PhyStats.SENSE_HIDDENINPLAINSIGHT) >0);
+	}
+
+	@Override
+	public boolean isKeptOverDeath(final Physical P)
+	{
+		return ((P instanceof Item)
+			  &&((P.phyStats().sensesMask() & PhyStats.SENSE_ITEMDEATHKEEPER)>0));
 	}
 
 	@Override
@@ -717,6 +741,23 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 			}
 		}
 		return null;
+	}
+
+	@Override
+	public int getAgeYears(final Physical P)
+	{
+		if(P == null)
+			return -1;
+		if(P instanceof MOB)
+		{
+			final MOB M=(MOB)P;
+			if(M.charStats().getStat(CharStats.STAT_AGE)>0)
+				return M.charStats().getStat(CharStats.STAT_AGE);
+		}
+		final Ability A=P.fetchEffect("Age");
+		if(A!=null)
+			return CMath.s_int(A.getStat("AGEYEARS"));
+		return -1;
 	}
 
 	@Override
@@ -1235,10 +1276,9 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 			{
 				if(locR == null)
 					return "*"+M.name()+" is nowhere!";
-				final MOB ultFol = M.amUltimatelyFollowing();
 				if(!locR.isInhabitant(M)
 				&&(!M.isPlayer())
-				&&((ultFol==null)||(!ultFol.isPlayer())))
+				&&((M.amFollowing()==M)||(!M.getGroupLeader().isPlayer())))
 					return "*"+M.name()+" is not where he is: "+CMLib.map().getExtendedRoomID(locR);
 				final String roomReport =validCheck(locR);
 				if(roomReport != null)
@@ -1275,7 +1315,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 				final MOB M=(MOB)owner;
 				if((!M.isPlayer())
 				&& (!CMLib.threads().isTicking(M, -1))
-				&& ((M.amUltimatelyFollowing()==null)||(!M.amUltimatelyFollowing().isPlayer())))
+				&& ((M.amFollowing()==null)||(!M.getGroupLeader().isPlayer())))
 					return I.name()+" on non-ticking mob: "+M.name()+", in: "+CMLib.map().getExtendedRoomID(M.location());
 				final String mobReport = validCheck(M);
 				if(mobReport != null)
@@ -1637,7 +1677,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 			final Rider rider=(Rider)P;
 			final Rideable ride=rider.riding();
 			if((ride instanceof Boardable)
-			&&(((Boardable)ride).Name().equals(rider.Name())))
+			&&(ride.Name().equals(rider.Name())))
 				return getDirType(ride);
 		}
 		if(P instanceof Room)
@@ -1742,7 +1782,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 			return false;
 		if(isFlying(P))
 			return true;
-		if(P instanceof Rider)
+		if((P instanceof Rider)&&(P != ((Rider)P).riding()))
 			return isInFlight(((Rider)P).riding());
 		return false;
 	}
@@ -1751,6 +1791,13 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	public boolean isAnimalIntelligence(final MOB M)
 	{
 		return (M!=null)&&(M.charStats().getStat(CharStats.STAT_INTELLIGENCE)<2);
+	}
+
+	@Override
+	public boolean isAnAnimal(final MOB M)
+	{
+		return isAnimalIntelligence(M) && M.charStats().getMyRace().canBreedWith(M.charStats().getMyRace(), false);
+
 	}
 
 	@Override
@@ -1765,7 +1812,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	{
 		if(P!=null)
 		{
-			if((P instanceof Boardable)&&(!((Boardable)P).amDestroyed()))
+			if((P instanceof Boardable)&&(!P.amDestroyed()))
 				return true;
 			for(final Enumeration<Behavior> e=P.behaviors();e.hasMoreElements();)
 			{
@@ -2010,6 +2057,31 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		return false;
 	}
 
+
+	@Override
+	public boolean isDrivableRoom(final Room R)
+	{
+		if(R==null)
+			return false;
+		switch(R.domainType())
+		{
+		case Room.DOMAIN_OUTDOORS_SEAPORT:
+		case Room.DOMAIN_OUTDOORS_SPACEPORT:
+		case Room.DOMAIN_INDOORS_CAVE_SEAPORT:
+		case Room.DOMAIN_INDOORS_SEAPORT:
+		case Room.DOMAIN_OUTDOORS_CITY:
+		case Room.DOMAIN_OUTDOORS_PLAINS:
+			return true;
+		case Room.DOMAIN_INDOORS_CAVE:
+			return R.basePhyStats().weight()>3;
+		case Room.DOMAIN_INDOORS_STONE: // underground city street
+			return R.basePhyStats().weight()<=2
+				&& R.basePhyStats().weight()>0
+				&& R.basePhyStats().height()>=5;
+		}
+		return false;
+	}
+
 	@Override
 	public boolean isWateryRoom(final Room R)
 	{
@@ -2129,6 +2201,8 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	@Override
 	public boolean isInTheGame(final MOB M, final boolean reqInhabitation)
 	{
+		if(M==null)
+			return false;
 		final Room R;
 		synchronized(M)
 		{
@@ -2142,6 +2216,8 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	@Override
 	public boolean isInTheGame(final Item I, final boolean reqInhabitation)
 	{
+		if(I==null)
+			return false;
 		final ItemPossessor iP;
 		synchronized(I)
 		{
@@ -2155,7 +2231,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		if(iP instanceof Room)
 		{
 			return ((!I.amDestroyed())
-					&&((!reqInhabitation)||(((Room)iP).isContent(I))));
+					&&((!reqInhabitation)||(iP.isContent(I))));
 		}
 		return false;
 	}
@@ -2170,6 +2246,19 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	public boolean isInTheGame(final Area E, final boolean reqInhabitation)
 	{
 		return CMLib.map().getArea(E.Name())==E;
+	}
+
+	@Override
+	public boolean isActivityAllowedHere(final CMObject E, Room R)
+	{
+		if((R == null)&&(E instanceof Environmental))
+			R = CMLib.map().roomLocation((Environmental)E);
+		if((R != null) && ((R.basePhyStats().sensesMask()&PhyStats.SENSE_ROOMSYNC)>0))
+			return false;
+		final Area A = (R!=null)?R.getArea():CMLib.map().areaLocation(E);
+		if((A!=null)&&(A.getAreaState()!=Area.State.ACTIVE))
+			return false;
+		return true;
 	}
 
 	@Override
@@ -2224,26 +2313,35 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		return false;
 	}
 
-	public boolean isAgingThing(final Physical P)
-	{
-		if(P==null)
-			return false;
-		final Ability A=P.fetchEffect("Age");
-		if((A!=null)&&(CMath.isInteger(A.text())&&(CMath.s_long(A.text())>Short.MAX_VALUE)))
-			return true;
-		return false;
-	}
-
 	@Override
-	public boolean isChild(final Environmental E)
+	public boolean isAgedChild(final Environmental E)
 	{
-		return isBaby(E)||((E instanceof MOB)&&(((MOB)E).isMonster())&&(isAgingThing((MOB)E)));
+		if(E instanceof Item)
+			return isBaby(E);
+		else
+		if(E instanceof MOB)
+		{
+			final Ability A=((MOB)E).fetchEffect("Age");
+			if(A != null)
+			{
+				final int cat = CMath.s_int(A.getStat("AGECAT"));
+				return cat <= Race.AGE_CHILD;
+			}
+		}
+		return false;
 	}
 
 	@Override
 	public boolean isBaby(final Environmental E)
 	{
-		return ((E instanceof CagedAnimal)&&(isAgingThing((CagedAnimal)E)));
+		if(E instanceof CagedAnimal)
+		{
+			final CagedAnimal I = (CagedAnimal)E;
+			final Ability A=I.fetchEffect("Age");
+			if((A != null)&&(((CMath.s_long(A.text())>Short.MAX_VALUE))))
+				return true;
+		}
+		return false;
 	}
 
 	@Override
@@ -2266,6 +2364,36 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	}
 
 	@Override
+	public String getDispositionVerbList(final long disposition, final String delimiter)
+	{
+		final StringBuffer buf=new StringBuffer("");
+		for(final Disposition d : Disposition.values())
+			if(CMath.bset(disposition,d.getMask()))
+				buf.append(d.getVerb()+delimiter);
+		return buf.toString();
+	}
+
+	@Override
+	public String getSensesVerbList(final long senses, final String delimiter)
+	{
+		final StringBuffer buf=new StringBuffer("");
+		for(final Senses s : Senses.values())
+			if(CMath.isSet(senses,s.getMask()))
+				buf.append(s.getVerb()+delimiter);
+		return buf.toString();
+	}
+
+	@Override
+	public String getSensesDescList(final long senses, final String delimiter)
+	{
+		final StringBuffer buf=new StringBuffer("");
+		for(final Senses s : Senses.values())
+			if(CMath.isSet(senses,s.getMask()))
+				buf.append(s.getDesc()+delimiter);
+		return buf.toString();
+	}
+
+	@Override
 	public String getDispositionDescList(final Physical obj, final boolean useVerbs)
 	{
 		if(obj == null)
@@ -2273,11 +2401,7 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		final int disposition = obj.phyStats().disposition();
 		final StringBuffer buf=new StringBuffer("");
 		if(useVerbs)
-		{
-			for(int i=0;i<PhyStats.IS_VERBS.length;i++)
-				if(CMath.isSet(disposition,i))
-					buf.append(PhyStats.IS_VERBS[i]+", ");
-		}
+			buf.append(getDispositionVerbList(disposition, ", "));
 		else
 		for(int i=0;i<PhyStats.IS_CODES.length;i++)
 		{
@@ -2299,15 +2423,15 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		final StringBuffer buf=new StringBuffer("");
 		if(useVerbs)
 		{
-			for(int i=0;i<PhyStats.CAN_SEE_VERBS.length;i++)
-				if(CMath.isSet(senses,i))
-					buf.append(PhyStats.CAN_SEE_VERBS[i]+", ");
+			for(final Senses s : Senses.values())
+				if(CMath.bset(senses,s.getMask()))
+					buf.append(s.getVerb()+", ");
 		}
 		else
-		for(int i=0;i<PhyStats.CAN_SEE_CODES.length;i++)
+		for(final Senses s : Senses.values())
 		{
-			if(CMath.isSet(senses,i))
-				buf.append(PhyStats.CAN_SEE_CODES[i]+", ");
+			if(CMath.bset(senses,s.getMask()))
+				buf.append(s.getCode()+", ");
 		}
 		String buff=buf.toString();
 		if(buff.endsWith(", "))
@@ -2316,31 +2440,41 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	}
 
 	@Override
-	public int getDispositionIndex(String name)
+	public Disposition getDisposition(String name)
 	{
 		name=name.toUpperCase().trim();
-		for(int code=0;code<PhyStats.IS_CODES.length-1;code++)
+		try
 		{
-			if(PhyStats.IS_CODES[code].endsWith(name))
+			return Disposition.valueOf(name);
+		}
+		catch(final Exception e)
+		{
+			for(final Disposition d : Disposition.values())
 			{
-				return code;
+				if(d.getCode().endsWith(name))
+					return d;
 			}
 		}
-		return -1;
+		return null;
 	}
 
 	@Override
-	public int getSensesIndex(String name)
+	public Senses getSenses(String name)
 	{
 		name=name.toUpperCase().trim();
-		for(int code=0;code<PhyStats.CAN_SEE_CODES.length-1;code++)
+		try
 		{
-			if(PhyStats.CAN_SEE_CODES[code].endsWith(name))
+			return Senses.valueOf(name);
+		}
+		catch(final Exception e)
+		{
+			for(final Senses d : Senses.values())
 			{
-				return code;
+				if(d.getCode().endsWith(name))
+					return d;
 			}
 		}
-		return -1;
+		return null;
 	}
 
 	@Override
@@ -2685,57 +2819,137 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 		return false;
 	}
 
+	private enum PresentDispositionVerb
+	{
+		SINKS,
+		FALLS,
+		SLEEPWALKS,
+		SLEEPS,
+		FLOATS,
+		SNEAKS,
+		PROWLS,
+		CRAWLS,
+		SITS,
+		FLIES,
+		CLIMBS,
+		SWIMS,
+		ARRIVES,
+		LEAVES,
+		IS,
+		;
+		private String arriveVerb = null;
+		private String verb = null;
+		private PresentDispositionVerb()
+		{
+		}
+		public String getArriveVerb()
+		{
+			if(arriveVerb == null)
+			{
+				switch(this)
+				{
+				case SINKS: arriveVerb = CMLib.lang().L("sinks in"); break;
+				case FALLS: arriveVerb = CMLib.lang().L("falls in"); break;
+				case SLEEPWALKS: arriveVerb = CMLib.lang().L("sleepwalks in"); break;
+				case SLEEPS: arriveVerb = CMLib.lang().L("sleeps in"); break;
+				case FLOATS: arriveVerb = CMLib.lang().L("floats in"); break;
+				case SNEAKS: arriveVerb = CMLib.lang().L("sneaks in"); break;
+				case PROWLS: arriveVerb = CMLib.lang().L("prowls in"); break;
+				case CRAWLS: arriveVerb = CMLib.lang().L("crawls in"); break;
+				case SITS: arriveVerb = CMLib.lang().L("sits in"); break;
+				case FLIES: arriveVerb = CMLib.lang().L("flies in"); break;
+				case CLIMBS: arriveVerb = CMLib.lang().L("climbs in"); break;
+				case SWIMS: arriveVerb = CMLib.lang().L("swims in"); break;
+				case ARRIVES: arriveVerb = CMLib.lang().L("arrives in"); break;
+				case LEAVES: arriveVerb = CMLib.lang().L("leaves in"); break;
+				case IS: arriveVerb = CMLib.lang().L("is in"); break;
+				}
+			}
+			return arriveVerb;
+		}
+		public String getVerb()
+		{
+			if(verb == null)
+			{
+				switch(this)
+				{
+				case SINKS: verb = CMLib.lang().L("sinks"); break;
+				case FALLS: verb = CMLib.lang().L("falls"); break;
+				case SLEEPWALKS: verb = CMLib.lang().L("sleepwalks"); break;
+				case SLEEPS: verb = CMLib.lang().L("sleeps"); break;
+				case FLOATS: verb = CMLib.lang().L("floats"); break;
+				case SNEAKS: verb = CMLib.lang().L("sneaks"); break;
+				case PROWLS: verb = CMLib.lang().L("prowls"); break;
+				case CRAWLS: verb = CMLib.lang().L("crawls"); break;
+				case SITS: verb = CMLib.lang().L("sits"); break;
+				case FLIES: verb = CMLib.lang().L("flies"); break;
+				case CLIMBS: verb = CMLib.lang().L("climbs"); break;
+				case SWIMS: verb = CMLib.lang().L("swims"); break;
+				case ARRIVES: verb = CMLib.lang().L("arrives"); break;
+				case LEAVES: verb = CMLib.lang().L("leaves"); break;
+				case IS: verb = CMLib.lang().L("is"); break;
+				}
+			}
+			return verb;
+		}
+	}
+
 	@Override
 	public String getPresentDispositionVerb(final Physical seen, final ComingOrGoing flag_msgType)
 	{
-		String type=null;
+		final boolean arrive = (flag_msgType==ComingOrGoing.ARRIVES);
 		if(isFalling(seen))
 		{
 			if((seen instanceof Item)
 			&&(((Item)seen).owner() instanceof Room)
 			&&(isWateryRoom((Room)((Item)seen).owner())))
-				type="sinks";
+				return arrive?PresentDispositionVerb.SINKS.getArriveVerb():PresentDispositionVerb.SINKS.getVerb();
 			else
 			if((seen instanceof MOB)
 			&&(isWateryRoom(((MOB)seen).location())))
-				type="sinks";
+				return arrive?PresentDispositionVerb.SINKS.getArriveVerb():PresentDispositionVerb.SINKS.getVerb();
 			else
-				type="falls";
+				return arrive?PresentDispositionVerb.FALLS.getArriveVerb():PresentDispositionVerb.FALLS.getVerb();
 		}
 		else
 		if(isSleeping(seen))
 		{
 			if(flag_msgType!=ComingOrGoing.IS)
-				type=(seen instanceof MOB) ? "sleepwalks" : "floats";
+			{
+				if(seen instanceof MOB)
+					return arrive?PresentDispositionVerb.SLEEPWALKS.getArriveVerb():PresentDispositionVerb.SLEEPWALKS.getVerb();
+				else
+					return arrive?PresentDispositionVerb.FLOATS.getArriveVerb():PresentDispositionVerb.FLOATS.getVerb();
+			}
 			else
-				type="sleeps";
+				return PresentDispositionVerb.SLEEPS.getVerb();
 		}
 		else
 		if(isSneaking(seen))
-			type="sneaks";
+			return arrive?PresentDispositionVerb.SNEAKS.getArriveVerb():PresentDispositionVerb.SNEAKS.getVerb();
 		else
 		if(isHidden(seen))
-			type="prowls";
+			return arrive?PresentDispositionVerb.PROWLS.getArriveVerb():PresentDispositionVerb.PROWLS.getVerb();
 		else
 		if(isSitting(seen))
 		{
 			if(flag_msgType!=ComingOrGoing.IS)
-				type="crawls";
+				return arrive?PresentDispositionVerb.CRAWLS.getArriveVerb():PresentDispositionVerb.CRAWLS.getVerb();
 			else
 			if(seen instanceof MOB)
-				type="sits";
+				return PresentDispositionVerb.SITS.getVerb();
 			else
-				type="sits";
+				return PresentDispositionVerb.SITS.getVerb();
 		}
 		else
 		if(isFlying(seen))
-			type="flies";
+			return arrive?PresentDispositionVerb.FLIES.getArriveVerb():PresentDispositionVerb.FLIES.getVerb();
 		else
 		if((isClimbing(seen))&&(flag_msgType!=ComingOrGoing.IS))
-			type="climbs";
+			return arrive?PresentDispositionVerb.CLIMBS.getArriveVerb():PresentDispositionVerb.CLIMBS.getVerb();
 		else
 		if(isSwimmingInWater(seen))
-			type="swims";
+			return arrive?PresentDispositionVerb.SWIMS.getArriveVerb():PresentDispositionVerb.SWIMS.getVerb();
 		else
 		if(flag_msgType != null)
 		{
@@ -2745,21 +2959,17 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 				if(seen instanceof MOB)
 					return ((MOB)seen).charStats().getArriveStr();
 				else
-					return "arrives";
+					return PresentDispositionVerb.ARRIVES.getVerb();
 			case LEAVES:
 				if(seen instanceof MOB)
 					return ((MOB)seen).charStats().getLeaveStr();
 				else
-					return "leaves";
+					return PresentDispositionVerb.LEAVES.getVerb();
 			default:
-				return "is";
+				return PresentDispositionVerb.IS.getVerb();
 			}
 		}
-
-		if(flag_msgType==ComingOrGoing.ARRIVES)
-			return type+" in";
-		return type;
-
+		return "";
 	}
 
 	@Override
@@ -2767,45 +2977,45 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	{
 		final StringBuilder str=new StringBuilder("");
 		if(isClimbing(mob))
-			str.append("climbing, ");
+			str.append(Disposition.ISCLIMBING.getState()).append(", ");
 		if((mob.phyStats().disposition()&PhyStats.IS_EVIL)>0)
 		{
 			if((mob.phyStats().disposition()&PhyStats.IS_GOOD)>0)
-				str.append("sacred, ");
+				str.append(Disposition.ISBONUS.getState()).append(", ");
 			else
-				str.append("evil, ");
+				str.append(Disposition.ISEVIL.getState()).append(", ");
 		}
 		if(isFalling(mob))
-			str.append("falling, ");
+			str.append(Disposition.ISFALLING.getState()).append(", ");
 		if(isBound(mob))
-			str.append("bound, ");
+			str.append(Disposition.ISBOUND.getState()).append(", ");
 		if(isFlying(mob))
-			str.append("flies, ");
+			str.append(Disposition.ISFLYING.getState()).append(", ");
 		if((mob.phyStats().disposition()&PhyStats.IS_GOOD)>0)
 		{
 			if((mob.phyStats().disposition()&PhyStats.IS_EVIL)==0)
-				str.append("good, ");
+				str.append(Disposition.ISGOOD.getState()).append(", ");
 		}
 		if(isHidden(mob))
-			str.append("hidden, ");
+			str.append(Disposition.ISHIDDEN.getState()).append(", ");
 		if(isInDark(mob))
-			str.append("darkness, ");
+			str.append(Disposition.ISDARK.getState()).append(", ");
 		if(isInvisible(mob))
-			str.append("invisible, ");
+			str.append(Disposition.ISINVISIBLE.getState()).append(", ");
 		if(isGlowing(mob))
-			str.append("glowing, ");
+			str.append(Disposition.ISGLOWING.getState()).append(", ");
 		if(isCloaked(mob))
-			str.append("cloaked, ");
+			str.append(Disposition.ISCLOAKED.getState()).append(", ");
 		if(!isSeeable(mob))
-			str.append("unseeable, ");
+			str.append(Disposition.ISUNSEEN.getState()).append(", ");
 		if(isSitting(mob))
-			str.append("crawls, ");
+			str.append(Disposition.ISSITTING.getState()).append(", ");
 		if(isSleeping(mob))
-			str.append("sleepy, ");
+			str.append(Disposition.ISSLEEPING.getState()).append(", ");
 		if(isSneaking(mob))
-			str.append("sneaks, ");
+			str.append(Disposition.ISSNEAKING.getState()).append(", ");
 		if(isSwimming(mob))
-			str.append("swims, ");
+			str.append(Disposition.ISSWIMMING.getState()).append(", ");
 		if(str.toString().endsWith(", "))
 			return str.toString().substring(0,str.length()-2);
 		return str.toString();
@@ -2816,41 +3026,79 @@ public class Sense extends StdLibrary implements CMFlagLibrary
 	{
 		final StringBuilder str=new StringBuilder("");
 		if(!canHear(mob))
-			str.append("deaf, ");
+			str.append(Senses.CANNOTHEAR.getState()).append(", ");
 		if(!canSee(mob))
-			str.append("blind, ");
+			str.append(Senses.CANNOTSEE.getState()).append(", ");
 		if(!canMove(mob))
-			str.append("can't move, ");
+			str.append(Senses.CANNOTMOVE.getState()).append(", ");
 		if(canSeeBonusItems(mob))
-			str.append(L("detect magic, "));
+			str.append(Senses.CANSEEBONUS.getState()).append(", ");
 		if(canSeeEvil(mob))
-			str.append(L("detect evil, "));
+			str.append(Senses.CANSEEEVIL.getState()).append(", ");
 		if(canSeeGood(mob))
-			str.append(L("detect good, "));
+			str.append(Senses.CANSEEGOOD.getState()).append(", ");
 		if(canSeeHidden(mob))
-			str.append("see hidden, ");
+			str.append(Senses.CANSEEHIDDEN.getState()).append(", ");
 		else
 		if(canSeeHiddenItems(mob))
-			str.append("see hidden items, ");
+			str.append(Senses.CANSEEITEMSHIDDEN.getState()).append(", ");
 		if(canSeeInDark(mob))
-			str.append(L("darkvision, "));
+			str.append(Senses.CANSEEDARK.getState()).append(", ");
 		if(canSeeInfrared(mob))
-			str.append(L("infravision, "));
+			str.append(Senses.CANSEEINFRARED.getState()).append(", ");
 		if(canSeeInvisible(mob))
-			str.append(L("see invisible, "));
+			str.append(Senses.CANSEEINVISIBLE.getState()).append(", ");
 		if(canSeeMetal(mob))
-			str.append(L("metalvision, "));
+			str.append(Senses.CANSEEMETAL.getState()).append(", ");
 		if(canSeeSneakers(mob))
-			str.append(L("see sneaking, "));
+			str.append(Senses.CANSEESNEAKERS.getState()).append(", ");
 		if(!canSmell(mob))
-			str.append("can't smell, ");
+			str.append(Senses.CANNOTSMELL.getState()).append(", ");
 		if(!canSpeak(mob))
-			str.append("can't speak, ");
+			str.append(Senses.CANNOTSPEAK.getState()).append(", ");
 		if(!canTaste(mob))
-			str.append("can't eat, ");
+			str.append(Senses.CANNOTTASTE.getState()).append(", ");
 		if(str.toString().endsWith(", "))
 			return str.toString().substring(0,str.length()-2);
 		return str.toString();
+	}
+
+	@Override
+	public String getMaskedCanSeeList(final int senseMask)
+	{
+		final StringBuilder str=new StringBuilder("");
+		for(final Senses s : Senses.values())
+		{
+			if(CMath.bset(senseMask, s.getMask()))
+				str.append(s.getDesc().replace(' ','_')).append(", ");
+		}
+		if(str.length()==0)
+			str.append(L("NONE "));
+		if(str.toString().endsWith(", "))
+			return str.toString().substring(0,str.length()-2);
+		return str.toString().trim();
+	}
+
+	@Override
+	public String getMaskedDispositionIsList(final int dispositionMask)
+	{
+		final StringBuilder str=new StringBuilder("");
+		for(final Disposition d : Disposition.values())
+		{
+			if(CMath.bset(dispositionMask, d.getMask()))
+				str.append(d.getIsDesc().replace(' ','_')).append(", ");
+		}
+		if(str.length()==0)
+			str.append("NONE ");
+		if(str.toString().endsWith(", "))
+			return str.toString().substring(0,str.length()-2);
+		return str.toString().trim();
+	}
+
+	@Override
+	public boolean isASlave(final MOB slaveM)
+	{
+		return isASlave(slaveM,null);
 	}
 
 	@Override

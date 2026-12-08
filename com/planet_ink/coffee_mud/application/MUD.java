@@ -1,8 +1,12 @@
 package com.planet_ink.coffee_mud.application;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMLib.Library;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.ConnectState;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
+import com.planet_ink.coffee_mud.core.MiniJSON.JSONObject;
+import com.planet_ink.coffee_mud.core.MiniJSON.MJSONException;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.exceptions.*;
@@ -12,23 +16,21 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterProto;
+import com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface.InterQuery;
 import com.planet_ink.coffee_mud.core.database.DBConnector;
 import com.planet_ink.coffee_mud.core.database.DBConnection;
 import com.planet_ink.coffee_mud.core.database.DBInterface;
 import com.planet_ink.coffee_mud.core.threads.CMRunnable;
 import com.planet_ink.coffee_mud.core.threads.ServiceEngine;
 import com.planet_ink.coffee_mud.core.smtp.SMTPserver;
-import com.planet_ink.coffee_mud.core.intermud.IMudClient;
-import com.planet_ink.coffee_mud.core.intermud.cm1.CM1Server;
-import com.planet_ink.coffee_mud.core.intermud.i3.CoffeeMudI3Bridge;
-import com.planet_ink.coffee_mud.core.intermud.imc2.IMC2Driver;
-import com.planet_ink.coffee_mud.core.intermud.i3.server.I3Server;
 import com.planet_ink.coffee_web.http.MIMEType;
 import com.planet_ink.coffee_web.interfaces.FileManager;
 import com.planet_ink.coffee_web.server.WebServer;
@@ -36,6 +38,7 @@ import com.planet_ink.coffee_web.util.CWConfig;
 import com.planet_ink.coffee_web.util.CWThread;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
@@ -48,11 +51,14 @@ import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.net.*;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.sql.*;
 
 /*
-   Copyright 2000-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,10 +72,22 @@ import java.sql.*;
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+/**
+ * This is the main class for the CoffeeMud server application. It is
+ * responsible for accepting incoming socket connections, and passing them off
+ * to individual sessions.
+ * It also contains the main method, which is responsible for
+ * initializing the entire CoffeeMud system, as well as shutting it down.
+ *
+ * @author Bo Zimmerman
+ */
 public class MUD extends Thread implements MudHost
 {
-	private static final String	  HOST_VERSION	= "5.10.3";
+	public static final String	  HOST_VERSION	= "5.11.0.5";
 
+	/**
+	 * Enumeration of the possible states of the MUD server.
+	 */
 	private static enum MudState
 	{
 		STARTING,
@@ -82,36 +100,56 @@ public class MUD extends Thread implements MudHost
 	private ServerSocket	  servsock	 = null;
 	private boolean			  acceptConns= false;
 	private int				  port		 = 5555;
+	private int				  publicPort = 5555;
 	private final long		  startupTime= System.currentTimeMillis();
 	private final ThreadGroup threadGroup;
 
-	private static volatile int	 		grpid				= 0;
-	private static boolean				bringDown			= false;
-	private static String				execExternalCommand	= null;
-	private static I3Server				i3server			= null;
-	private static IMC2Driver			imc2server			= null;
-	private static List<WebServer>		webServers			= new Vector<WebServer>();
-	private static SMTPserver			smtpServerThread	= null;
-	private static List<DBConnector>	databases			= new Vector<DBConnector>();
-	private static List<CM1Server>		cm1Servers			= new Vector<CM1Server>();
-	private static final ServiceEngine	serviceEngine		= new ServiceEngine();
-	private static AtomicBoolean 		bootSync			= new AtomicBoolean(false);
-	private static Map<String,String>	clArgs				= new Hashtable<String,String>();
+	protected static volatile int	 	 grpid				= 0;
+	protected static boolean			 bringDown			= false;
+	protected static String				 execExternalCommand= null;
+	protected static List<WebServer>	 webServers			= new Vector<WebServer>();
+	protected static SMTPserver			 smtpServerThread	= null;
+	protected static List<DBConnector>	 databases			= new Vector<DBConnector>();
+	protected static final ServiceEngine serviceEngine		= new ServiceEngine();
+	protected static AtomicBoolean 		 bootSync			= new AtomicBoolean(false);
+	protected static Map<String,String>	 clArgs				= new Hashtable<String,String>();
+	protected static boolean			 skipMapLoads		= false;
 
+	protected static LinkedList<Quad<Socket,Closeable,Long,Session>> closeables	= new LinkedList<Quad<Socket,Closeable,Long,Session>>();
 
+	private static final long 			SHUTDOWN_TIMEOUT 	= 5 * 60 * 1000;
+
+	/**
+	 * Constructor
+	 * @param name the name of this mud host
+	 */
 	public MUD(final String name)
 	{
 		super(name);
 		threadGroup=Thread.currentThread().getThreadGroup();
 	}
 
+	/**
+	 * Creates a new MUD instance of the same class as this one
+	 * Why does this still exist?
+	 *
+	 * @param data any data to pass to the constructor
+	 * @return a new MUD instance
+	 * @throws Exception if the constructor cannot be found or invoked
+	 */
+	public MUD createInstance(final String data) throws Exception
+	{
+		return getClass().getConstructor(String.class).newInstance(data);
+	}
+
 	@Override
-	public void acceptConnection(final Socket sock) throws SocketException, IOException
+	public Session[] acceptConnection(final Socket sock) throws SocketException, IOException
 	{
 		sock.setKeepAlive(true);
 		setState(MudState.ACCEPTING);
 		final ConnectionAcceptor acceptor = new ConnectionAcceptor(sock, Thread.currentThread().getName());
 		serviceEngine.executeRunnable(threadGroup.getName(),acceptor);
+		return acceptor.sess;
 	}
 
 	@Override
@@ -120,6 +158,12 @@ public class MUD extends Thread implements MudHost
 		return threadGroup;
 	}
 
+	/**
+	 * Sleeps for the given number of milliseconds, catching any exceptions
+	 *
+	 * @param millis the number of milliseconds to sleep
+	 * @return true if the sleep was successful, false if interrupted
+	 */
 	private static boolean checkedSleep(final long millis)
 	{
 		try
@@ -133,12 +177,86 @@ public class MUD extends Thread implements MudHost
 		return true;
 	}
 
+	/**
+	 * Closes the given socket and closeable (usually a printwriter) after a
+	 * short delay, in order to allow any buffered data to be sent.
+	 * This is done in a separate thread so that the main mud thread is not
+	 * held up.
+	 *
+	 * @param sess the session to close
+	 * @param S the socket to close
+	 * @param c the closeable to close
+	 */
+	private static void closeLater(final Session sess, final Socket S, final Closeable c)
+	{
+		synchronized(closeables)
+		{
+			final boolean hasAny = closeables.size() > 0;
+			closeables.add(new Quad<Socket, Closeable, Long, Session>(S,c,new Long(System.currentTimeMillis()+1000),sess));
+			if(!hasAny)
+			{
+				new Thread(new Runnable()
+				{
+					@Override
+					public void run()
+					{
+						while(true)
+						{
+							final Quad<Socket,Closeable,Long,Session> next;
+							synchronized(closeables)
+							{
+								if(closeables.size()==0)
+									return;
+								next = closeables.remove();
+							}
+							final long diff = next.third.longValue()-System.currentTimeMillis();
+							if(diff > 0)
+							{
+								try
+								{
+									Thread.sleep(diff);
+								}
+								catch(final Exception e) {}
+							}
+							try
+							{
+								if(next.fourth != null)
+									next.fourth.doPing(SessionPing.DISCONNECT, null);
+								next.second.close();
+							}
+							catch(final Exception e)
+							{}
+							try
+							{
+								next.first.close();
+							}
+							catch(final Exception e)
+							{}
+						}
+					}
+				}).run();
+			}
+		}
+	}
+
+	/**
+	 * A private class which handles accepting a single connection.
+	 */
 	private class ConnectionAcceptor implements CMRunnable
 	{
-		Socket sock;
-		long startTime=0;
-		String name = null;
+		Socket		sock;
+		long		startTime	= 0;
+		String		name		= null;
+		Session[]	sess		= new Session[] { null };
 
+		/**
+		 * Constructor
+		 *
+		 * @param sock the socket to handle
+		 * @param name the name of this acceptor thread
+		 * @throws SocketException if the socket cannot be modified
+		 * @throws IOException if an IO error occurs
+		 */
 		public ConnectionAcceptor(final Socket sock, final String name) throws SocketException, IOException
 		{
 			this.sock=sock;
@@ -152,6 +270,10 @@ public class MUD extends Thread implements MudHost
 			return startTime;
 		}
 
+		/**
+		 * Returns the name of this acceptor thread
+		 * @return the name of this acceptor thread
+		 */
 		protected String name()
 		{
 			if(this.name == null)
@@ -171,11 +293,30 @@ public class MUD extends Thread implements MudHost
 			startTime=System.currentTimeMillis();
 			try
 			{
+				sess[0]=(Session)CMClass.getCommon("DefaultSession");
+				if(sess[0] == null) // during startup, this can happen!
+				{
+					if(sock != null)
+					{
+						try
+						{
+							sock.close();
+						}
+						catch(final Exception e)
+						{}
+					}
+					return;
+				}
+				final boolean initialized = sess[0].initialize(sock, threadGroup().getName());
 				if (acceptConns)
 				{
-					final String address = CMSecurity.getSocketAddress(sock);
+					final String address = sess[0].getAddress();
 					final int[] numAtAddress = new int[] {0};
-					final ConnectState proceed = CMSecurity.getConnectState(sock, numAtAddress);
+					final ConnectState proceed;
+					if(sess[0].isReconnectSession())
+						proceed = ConnectState.NORMAL;
+					else
+						proceed = CMSecurity.getConnectState(address, numAtAddress);
 					if(proceed != ConnectState.NORMAL)
 					{
 						final int abusiveCount=numAtAddress[0]-(int)CMSecurity.CONN_MAX_PER_ADDR+1;
@@ -202,20 +343,28 @@ public class MUD extends Thread implements MudHost
 							catch (final Exception ex)
 							{
 							}
+							if(initialized && sess[0].getClientTelnetMode(Session.TELNET_MPCP))
+							{
+								final long blockMillis = (proceed == ConnectState.BLOCKED)
+									? CMSecurity.CONN_LAST_DELAY_MS
+									: -1L; // -1 means permanent (BANNED)
+								sess[0].sendInlineCommand(ProtocolLibrary.InProto.MPCP,
+									"BlockIP","{\"ip\":\"" + MiniJSON.toJSONString(address)
+										+ "\",\"duration_ms\":" + blockMillis + "}");
+							}
 							out.print(introText.toString());
 							out.flush();
-							checkedSleep(250);
-							out.close();
+							closeLater(sess[0],sock, out);
 						}
 						catch(final IOException e)
 						{
 							// dont say anything, just eat it.
 						}
+						sess[0]=null;
 						sock = null;
 					}
 					else
 					{
-						Log.sysOut(name(),"Connection from "+address);
 						// also the intro page
 						final CMFile introDir=new CMFile(Resources.makeFileResourceName("text"),null,CMFile.FLAG_FORCEALLOW);
 						String introFilename="text/intro.txt";
@@ -240,10 +389,19 @@ public class MUD extends Thread implements MudHost
 						catch (final Exception ex)
 						{
 						}
-						final Session S=(Session)CMClass.getCommon("DefaultSession");
-						S.initializeSession(sock, threadGroup().getName(), introText != null ? introText.toString() : null);
-						CMLib.sessions().add(S);
+						if (initialized)
+							sess[0].handshake(introText.toString());
+						CMLib.sessions().add(sess[0]);
 						sock = null;
+						try
+						{
+							sess[0].run();
+						}
+						catch(final Throwable t)
+						{
+							Log.errOut(t);
+						}
+						Log.sysOut(name(),"Connection from "+sess[0].getAddress());
 					}
 				}
 				else
@@ -266,13 +424,13 @@ public class MUD extends Thread implements MudHost
 						out.println("\n\rOFFLINE: " + CMProps.getVar(CMProps.Str.MUDSTATUS)+"\n\r");
 						out.println(rejectText);
 						out.flush();
-						checkedSleep(1000);
-						out.close();
+						closeLater(sess[0],sock, out);
 					}
 					catch(final IOException e)
 					{
 						// dont say anything, just eat it.
 					}
+					sess[0]=null;
 					sock = null;
 				}
 				else
@@ -284,6 +442,7 @@ public class MUD extends Thread implements MudHost
 					catch (final Exception e)
 					{
 					}
+					sess[0]=null;
 					sock = null;
 				}
 			}
@@ -314,12 +473,22 @@ public class MUD extends Thread implements MudHost
 		return "English";
 	}
 
+	/**
+	 * Sets the current running state of this mud host.
+	 *
+	 * @param st the new state
+	 */
 	public void setState(final MudState st)
 	{
 		if(st!=state)
 			state=st;
 	}
 
+	/**
+	 * The main loop for this mud host. It waits for incoming socket
+	 * connections, and passes them off to individual sessions.
+	 * If an error occurs, it shuts down the entire host.
+	 */
 	@Override
 	public void run()
 	{
@@ -340,7 +509,8 @@ public class MUD extends Thread implements MudHost
 			}
 			catch (final UnknownHostException e)
 			{
-				Log.errOut(Thread.currentThread().getName(),"ERROR: MUD Server could not bind to address " + CMProps.getVar(CMProps.Str.MUDBINDADDRESS));
+				Log.errOut(Thread.currentThread().getName(),
+						CMProps.getVar(CMProps.Str.MUD_NAME)+" Server could not bind to address " + CMProps.getVar(CMProps.Str.MUDBINDADDRESS));
 			}
 		}
 
@@ -348,14 +518,20 @@ public class MUD extends Thread implements MudHost
 		{
 			servsock=new ServerSocket(port, q_len, bindAddr);
 
-			Log.sysOut(Thread.currentThread().getName(),"MUD Server started on port: "+port);
+			if(port != publicPort)
+				Log.sysOut(Thread.currentThread().getName(),
+						CMProps.getVar(CMProps.Str.MUD_NAME)+" Server started on port: "+port +" ("+publicPort+")");
+			else
+				Log.sysOut(Thread.currentThread().getName(),
+						CMProps.getVar(CMProps.Str.MUD_NAME)+" Server started on port: "+port);
 			if (bindAddr != null)
-				Log.sysOut(Thread.currentThread().getName(),"MUD Server bound to: "+bindAddr.toString());
+				Log.sysOut(Thread.currentThread().getName(),
+						CMProps.getVar(CMProps.Str.MUD_NAME)+" Server bound to: "+bindAddr.toString());
 			CMLib.hosts().add(this);
 			String oldPorts = CMProps.getVar(CMProps.Str.LOCALMUDPORTS);
 			if(oldPorts == null)
 				oldPorts = "";
-			CMProps.setVar(CMProps.Str.LOCALMUDPORTS,(oldPorts+" "+this.getPort()).trim());
+			CMProps.setVar(CMProps.Str.LOCALMUDPORTS,(oldPorts+" "+this.getPublicPort()).trim());
 			while(servsock!=null)
 			{
 				setState(MudState.WAITING);
@@ -386,7 +562,10 @@ public class MUD extends Thread implements MudHost
 		{
 		}
 
-		Log.sysOut(Thread.currentThread().getName(),"MUD on port "+port+" stopped!");
+		if(port != publicPort)
+			Log.sysOut(Thread.currentThread().getName(),"MUD on port "+port+" ("+publicPort+") stopped!");
+		else
+			Log.sysOut(Thread.currentThread().getName(),"MUD on port "+port+" stopped!");
 		setState(MudState.STOPPED);
 		CMLib.hosts().remove(this);
 	}
@@ -394,25 +573,34 @@ public class MUD extends Thread implements MudHost
 	@Override
 	public String getStatus()
 	{
-		if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+		if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 		return state.toString();
 	}
 
 	@Override
-	public void shutdown(final Session S, final boolean keepItDown, final String externalCommand)
+	public void shutdown(final Session S, final ShutdownState state, final String externalCommand)
 	{
-		globalShutdown(S,keepItDown,externalCommand);
+		globalShutdown(S,state,externalCommand);
 		interrupt(); // kill the damn archon thread.
 	}
 
+	/**
+	 * Shuts down the mud, without any user intervention.
+	 */
 	public static void defaultShutdown()
 	{
-		globalShutdown(null,true,null);
+		globalShutdown(null,MudHost.ShutdownState.NORMAL_STOP,null);
 	}
 
+	/**
+	 * If debugging is on, this method will report memory usage to the log, and
+	 * attempt to force garbage collection.
+	 *
+	 * @param blockName a name to associate with this memory report
+	 */
 	private static void shutdownMemReport(final String blockName)
 	{
 		try
@@ -436,13 +624,54 @@ public class MUD extends Thread implements MudHost
 		Log.debugOut("Memory: "+blockName+": "+(total-free)+"/"+total);
 	}
 
-	public static void globalShutdown(final Session S, final boolean keepItDown, final String externalCommand)
+	/**
+	 * Shuts down all the libraries in the given set, reporting progress to the
+	 * given session, and updating the shutdown state time.
+	 *
+	 * @param lib the library set to shut down
+	 * @param S the session to report progress to
+	 * @param shutdownStateTime the atomic long containing the last update time
+	 * @param debugMem true if memory debugging is on
+	 */
+	protected static void shutdownLibrarySet(final Library lib, final Session S, final AtomicLong shutdownStateTime, final boolean debugMem)
 	{
-		CMProps.setBoolAllVar(CMProps.Bool.MUDSTARTED,false);
-		CMProps.setBoolAllVar(CMProps.Bool.MUDSHUTTINGDOWN,true);
+		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down "+CMStrings.capitalizeAndLower(lib.name())+"...");
+		for(final Enumeration<CMLibrary> e=CMLib.libraries(lib);e.hasMoreElements();)
+		{
+			try
+			{
+				shutdownStateTime.set(System.currentTimeMillis()+(5*SHUTDOWN_TIMEOUT));
+				final CMLibrary library=e.nextElement();
+				if(S!=null)
+					S.print(library.name()+"...");
+				library.shutdown();
+				if(S!=null)
+					S.println("shut down.");
+				if(debugMem)
+					shutdownMemReport(library.ID());
+			}
+			catch (final Throwable ex)
+			{
+				Log.errOut(ex);
+			}
+		}
+	}
+
+	/**
+	 * The main shutdown procedure for the entire CoffeeMud system. It will save
+	 * all players, notify all objects of the shutdown, and then shut down all
+	 * libraries in an appropriate order.
+	 *
+	 * @param S the session to report progress to, or null
+	 * @param state type of shutdown: error, normal, forced, or restart
+	 * @param externalCommand an external command to run if restarting, or null
+	 */
+	public static void globalShutdown(final Session S, final ShutdownState state, final String externalCommand)
+	{
+		CMProps.setAllStates(CMProps.HostState.SHUTTINGDOWN);
+		final boolean isRestart = state == MudHost.ShutdownState.RESTART;
 		bootSync.set(false);
 		final AtomicLong shutdownStateTime = new AtomicLong(System.currentTimeMillis());
-		final long shutdownTimeout = 5 * 60 * 1000;
 		final Thread currentShutdownThread=Thread.currentThread();
 		final Thread shutdownWatchThread = new Thread(new Runnable()
 		{
@@ -452,10 +681,8 @@ public class MUD extends Thread implements MudHost
 				while(shutdownStateTime.get()!=0)
 				{
 					final long ellapsed=System.currentTimeMillis()-shutdownStateTime.get();
-					if(ellapsed > shutdownTimeout)
+					if(ellapsed > SHUTDOWN_TIMEOUT)
 					{
-						if(externalCommand!=null)
-							MUD.execExternalRestart(externalCommand);
 						Log.errOut("** Shutdown timeout. **");
 						final StringBuilder lines=new StringBuilder("");
 						lines.append("\n\r^HThread: ^N"+currentShutdownThread.getName()+"\n\r");
@@ -559,7 +786,7 @@ public class MUD extends Thread implements MudHost
 			shutdownMemReport("Saves");
 
 		shutdownStateTime.set(System.currentTimeMillis());
-		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down" + (keepItDown? "..." : " and restarting..."));
+		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down" + (!isRestart? "..." : " and restarting..."));
 		Log.sysOut(Thread.currentThread().getName(),"Notifying all objects of shutdown...");
 		if(S!=null)
 			S.print(CMLib.lang().L("Notifying all objects of shutdown..."));
@@ -615,27 +842,9 @@ public class MUD extends Thread implements MudHost
 
 		shutdownStateTime.set(System.currentTimeMillis());
 		for(final CMLib.Library lib : libraryShutdownLists[0])
-		{
-			CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down "+CMStrings.capitalizeAndLower(lib.name())+"...");
-			for(final Enumeration<CMLibrary> e=CMLib.libraries(lib);e.hasMoreElements();)
-			{
-				try
-				{
-					shutdownStateTime.set(System.currentTimeMillis()+(5*shutdownTimeout));
-					final CMLibrary library = e.nextElement();
-					library.shutdown();
-					if(debugMem) shutdownMemReport(library.ID());
-					shutdownStateTime.set(System.currentTimeMillis());
-				}
-				catch(final Throwable t)
-				{
-					Log.errOut(t);
-				}
-			}
-		}
-
+			shutdownLibrarySet(lib, S, shutdownStateTime, debugMem);
 		if(S!=null)
-			S.println(CMLib.lang().L("Save thread stopped"));
+			S.println(CMLib.lang().L("Save thread stopped")); // from sessions
 
 		if(CMSecurity.isSaveFlag(CMSecurity.SaveFlag.ROOMMOBS)
 		||CMSecurity.isSaveFlag(CMSecurity.SaveFlag.ROOMITEMS)
@@ -681,66 +890,6 @@ public class MUD extends Thread implements MudHost
 		}
 
 		shutdownStateTime.set(System.currentTimeMillis());
-		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down...CM1Servers");
-		for(final CM1Server cm1server : cm1Servers)
-		{
-			try
-			{
-				cm1server.shutdown();
-			}
-			catch (final Throwable ex)
-			{
-				Log.errOut(ex);
-			}
-			finally
-			{
-				if(S!=null)
-					S.println(CMLib.lang().L("@x1 stopped",cm1server.getName()));
-				Log.sysOut(Thread.currentThread().getName(),cm1server.getName()+" stopped");
-				if(debugMem) shutdownMemReport("CM1Server");
-			}
-		}
-		cm1Servers.clear();
-
-		shutdownStateTime.set(System.currentTimeMillis());
-		if(i3server!=null)
-		{
-			CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down...I3Server");
-			try
-			{
-				I3Server.shutdown();
-			}
-			catch (final Throwable ex)
-			{
-				Log.errOut(ex);
-			}
-			i3server=null;
-			if(S!=null)
-				S.println(CMLib.lang().L("I3Server stopped"));
-			Log.sysOut(Thread.currentThread().getName(),"I3Server stopped");
-			if(debugMem) shutdownMemReport("I3Server");
-		}
-
-		shutdownStateTime.set(System.currentTimeMillis());
-		if(imc2server!=null)
-		{
-			CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down...IMC2Server");
-			try
-			{
-				imc2server.shutdown();
-			}
-			catch (final Throwable ex)
-			{
-				Log.errOut(ex);
-			}
-			imc2server=null;
-			if(S!=null)
-				S.println(CMLib.lang().L("IMC2Server stopped"));
-			Log.sysOut(Thread.currentThread().getName(),"IMC2Server stopped");
-			if(debugMem) shutdownMemReport("IMC2Server");
-		}
-
-		shutdownStateTime.set(System.currentTimeMillis());
 		if(S!=null)
 			S.print(CMLib.lang().L("Stopping player Sessions..."));
 		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down...Stopping sessions");
@@ -758,7 +907,7 @@ public class MUD extends Thread implements MudHost
 				else
 				{
 					shutdownStateTime.set(System.currentTimeMillis());
-					S2.stopSession(true,true,false);
+					S2.stopSession(false,true,true, false);
 				}
 				if(S!=null)
 					S.print(".");
@@ -785,59 +934,16 @@ public class MUD extends Thread implements MudHost
 		}
 
 		shutdownStateTime.set(System.currentTimeMillis());
-		if(S!=null)
-			S.print(CMLib.lang().L("Stopping all threads..."));
 		for(final CMLib.Library lib : libraryShutdownLists[1])
-		{
-			CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down "+CMStrings.capitalizeAndLower(lib.name())+"...");
-			for(final Enumeration<CMLibrary> e=CMLib.libraries(lib);e.hasMoreElements();)
-			{
-				try
-				{
-					shutdownStateTime.set(System.currentTimeMillis()+(5*shutdownTimeout));
-					final CMLibrary library = e.nextElement();
-					if(S!=null)
-						S.print(library.name()+"...");
-					library.shutdown();
-					if(S!=null)
-						S.println("shut down.");
-				}
-				catch (final Throwable ex)
-				{
-					Log.errOut(ex);
-				}
-			}
-		}
-		if(S!=null)
-			S.println(CMLib.lang().L("done"));
+			shutdownLibrarySet(lib, S, shutdownStateTime, debugMem);
+
 		if(debugMem) shutdownMemReport("Map Threads");
 		Log.sysOut(Thread.currentThread().getName(),"Map Threads Stopped.");
 
 		shutdownStateTime.set(System.currentTimeMillis());
 		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down services...");
 		for(final CMLib.Library lib : libraryShutdownLists[2])
-		{
-			CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down "+CMStrings.capitalizeAndLower(lib.name())+"...");
-			for(final Enumeration<CMLibrary> e=CMLib.libraries(lib);e.hasMoreElements();)
-			{
-				try
-				{
-					shutdownStateTime.set(System.currentTimeMillis()+(5*shutdownTimeout));
-					final CMLibrary library=e.nextElement();
-					if(S!=null)
-						S.print(library.name()+"...");
-					library.shutdown();
-					if(S!=null)
-						S.println("shut down.");
-					if(debugMem)
-						shutdownMemReport(library.ID());
-				}
-				catch (final Throwable ex)
-				{
-					Log.errOut(ex);
-				}
-			}
-		}
+			shutdownLibrarySet(lib, S, shutdownStateTime, debugMem);
 		shutdownStateTime.set(System.currentTimeMillis());
 		for(final CMLib.Library lib : CMLib.Library.values())
 		{
@@ -845,28 +951,7 @@ public class MUD extends Thread implements MudHost
 			for(final CMLib.Library[] prevSet : libraryShutdownLists)
 				found=found||CMParms.contains(prevSet, lib);
 			if(!found)
-			{
-				CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down "+CMStrings.capitalizeAndLower(lib.name())+"...");
-				for(final Enumeration<CMLibrary> e=CMLib.libraries(lib);e.hasMoreElements();)
-				{
-					try
-					{
-						shutdownStateTime.set(System.currentTimeMillis()+(5*shutdownTimeout));
-						final CMLibrary library=e.nextElement();
-						if(S!=null)
-							S.print(library.name()+"...");
-						library.shutdown();
-						if(S!=null)
-							S.println("shut down.");
-						if(debugMem)
-							shutdownMemReport(library.ID());
-					}
-					catch (final Throwable ex)
-					{
-						Log.errOut(ex);
-					}
-				}
-			}
+				shutdownLibrarySet(lib, S, shutdownStateTime, debugMem);
 		}
 		shutdownStateTime.set(System.currentTimeMillis());
 		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down...unloading resources");
@@ -920,15 +1005,15 @@ public class MUD extends Thread implements MudHost
 			Log.errOut(ex);
 		}
 		if(debugMem) shutdownMemReport("Java Classes");
-		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down" + (keepItDown? "..." : " and restarting..."));
+		CMProps.setUpAllLowVar(CMProps.Str.MUDSTATUS,"Shutting down" + (!isRestart? "..." : " and restarting..."));
 
 		checkedSleep(500);
 		Log.sysOut(Thread.currentThread().getName(),"CoffeeMud shutdown complete.");
 		if(S!=null)
 			S.println(CMLib.lang().L("CoffeeMud shutdown complete."));
-		bringDown=keepItDown;
+		bringDown=!isRestart;
 		serviceEngine.resumeAll();
-		if(!keepItDown)
+		if(isRestart)
 		{
 			if(S!=null)
 				S.println(CMLib.lang().L("Restarting..."));
@@ -959,11 +1044,24 @@ public class MUD extends Thread implements MudHost
 		shutdownStateTime.set(0);
 		CMLib.hosts().clear();
 		CMSecurity.unloadAll();
-		if(!keepItDown)
-			CMProps.setBoolAllVar(CMProps.Bool.MUDSHUTTINGDOWN,false);
-		Log.debugOut("Used memory = "+(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()));
+		if(!isRestart)
+			CMProps.setAllStates(CMProps.HostState.STOPPED);
+		Log.debugOut("Final Used memory = "+(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()));
+		if(state != ShutdownState.RESTART)
+		{
+			Log.sysOut("CoffeeMud Exit Code "+state.exitCode);
+			System.exit(state.exitCode);
+		}
 	}
 
+	/**
+	 * Starts up a web server of the given name, using the given properties to
+	 * determine if it should be started, and with what debugging options.
+	 *
+	 * @param page the properties to use
+	 * @param serverName the name of the server (and .ini file) to start
+	 * @return true if the server was started, false otherwise
+	 */
 	private static boolean startWebServer(final CMProps page, final String serverName)
 	{
 		try
@@ -991,6 +1089,12 @@ public class MUD extends Thread implements MudHost
 		}
 	}
 
+	/**
+	 * Stops the web server with the given name.
+	 *
+	 * @param serverName the name of the server to stop
+	 * @return true if it was stopped, false otherwise
+	 */
 	private static boolean stopWebServer(final String serverName)
 	{
 		try
@@ -1020,160 +1124,6 @@ public class MUD extends Thread implements MudHost
 		return false;
 	}
 
-	private static void startIntermud3(final int smtpPort)
-	{
-		final char tCode=Thread.currentThread().getThreadGroup().getName().charAt(0);
-		final CMProps page=CMProps.instance();
-		try
-		{
-			if(page.getBoolean("RUNI3SERVER")
-			&&(tCode==MAIN_HOST)
-			&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.I3)))
-			{
-				if(i3server!=null)
-					I3Server.shutdown();
-				i3server=null;
-				String playstate=page.getStr("MUDSTATE");
-				if((playstate==null) || (playstate.length()==0))
-					playstate=page.getStr("I3STATE");
-				if((playstate==null) || (!CMath.isInteger(playstate)))
-					playstate="Development";
-				else
-				switch(CMath.s_int(playstate.trim()))
-				{
-				case 0:
-					playstate = "MudLib Development";
-					break;
-				case 1:
-					playstate = "Restricted Access";
-					break;
-				case 2:
-					playstate = "Beta Testing";
-					break;
-				case 3:
-					playstate = "Open to the public";
-					break;
-				default:
-					playstate = "MudLib Development";
-					break;
-				}
-				final CoffeeMudI3Bridge imud=new CoffeeMudI3Bridge(CMProps.getVar(CMProps.Str.MUDNAME),
-														 "CoffeeMud v"+CMProps.getVar(CMProps.Str.MUDVER),
-														 CMLib.mud(0).getPort(),
-														 playstate,
-														 CMLib.channels().getI3ChannelsList());
-				i3server=new I3Server();
-				int i3port=page.getInt("I3PORT");
-				if(i3port==0)
-					i3port=27766;
-				final String routersList = page.getStr("I3ROUTERS");
-				final List<String> routersSepV = CMParms.parseCommas(routersList, true);
-				if(routersSepV.size()>0)
-				{
-					final String mudName = CMProps.getVar(CMProps.Str.MUDNAME);
-					final String adminEmail = CMProps.getVar(CMProps.Str.ADMINEMAIL);
-					final String[] routersArray = routersSepV.toArray(new String[0]);
-					I3Server.start(mudName,i3port,imud,routersArray,adminEmail,smtpPort);
-				}
-			}
-		}
-		catch(final Exception e)
-		{
-			if(i3server!=null)
-				I3Server.shutdown();
-			i3server=null;
-		}
-	}
-
-	private static boolean stopCM1()
-	{
-		try
-		{
-			for(final CM1Server s : cm1Servers)
-			{
-				s.shutdown();
-				cm1Servers.remove(s);
-			}
-			return true;
-		}
-		catch(final Exception e)
-		{
-			return false;
-		}
-	}
-
-	private static boolean startCM1()
-	{
-		final char tCode=Thread.currentThread().getThreadGroup().getName().charAt(0);
-		final CMProps page=CMProps.instance();
-		CM1Server cm1server = null;
-		try
-		{
-			final String runcm1=page.getPrivateStr("RUNCM1SERVER");
-			if((runcm1!=null)&&(runcm1.equalsIgnoreCase("TRUE")))
-			{
-				final String iniFile = page.getStr("CM1CONFIG");
-				for(final CM1Server s : cm1Servers)
-				{
-					if(s.getINIFilename().equalsIgnoreCase(iniFile))
-					{
-						s.shutdown();
-						cm1Servers.remove(s);
-					}
-				}
-				cm1server=new CM1Server("CM1Server"+tCode,iniFile);
-				cm1server.start();
-				cm1Servers.add(cm1server);
-			}
-			return true;
-		}
-		catch(final Exception e)
-		{
-			if(cm1server!=null)
-			{
-				cm1server.shutdown();
-				cm1Servers.remove(cm1server);
-			}
-			return false;
-		}
-	}
-
-	private static void startIntermud2()
-	{
-		final char tCode=Thread.currentThread().getThreadGroup().getName().charAt(0);
-		final CMProps page=CMProps.instance();
-		try
-		{
-			if(page.getBoolean("RUNIMC2CLIENT")&&(tCode==MAIN_HOST)&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.IMC2)))
-			{
-				imc2server=new IMC2Driver();
-				if(!imc2server.imc_startup(false,
-											page.getStr("IMC2LOGIN").trim(),
-											CMProps.getVar(CMProps.Str.MUDNAME),
-											page.getStr("IMC2MYEMAIL").trim(),
-											page.getStr("IMC2MYWEB").trim(),
-											page.getStr("IMC2HUBNAME").trim(),
-											page.getInt("IMC2HUBPORT"),
-											page.getStr("IMC2PASS1").trim(),
-											page.getStr("IMC2PASS2").trim(),
-											CMLib.channels().getIMC2ChannelsList()))
-				{
-					Log.errOut(Thread.currentThread().getName(),"IMC2 Failed to start!");
-					imc2server=null;
-				}
-				else
-				{
-					CMLib.intermud().registerIMC2(imc2server);
-					imc2server.start();
-				}
-			}
-		}
-		catch(final Exception e)
-		{
-			Log.errOut(e);
-		}
-	}
-
 	@Override
 	public void interrupt()
 	{
@@ -1191,6 +1141,16 @@ public class MUD extends Thread implements MudHost
 		super.interrupt();
 	}
 
+	/**
+	 * Returns the number of active threads in the given thread group. This
+	 * method is more accurate than ThreadGroup.activeCount(), because it
+	 * actually enumerates the threads, and counts only those which are alive.
+	 *
+	 * @param tGroup the thread group to check
+	 * @param nonDaemonsOnly true to count only non-daemon threads, false to
+	 *			count all
+	 * @return the number of active threads in the group
+	 */
 	public static int activeThreadCount(final ThreadGroup tGroup, final boolean nonDaemonsOnly)
 	{
 		int realAC=0;
@@ -1208,6 +1168,15 @@ public class MUD extends Thread implements MudHost
 		return realAC;
 	}
 
+	/**
+	 * Kills all the active threads in the given thread group. This method
+	 * returns the number of threads it actually tried to kill.
+	 *
+	 * @param tGroup the thread group to check
+	 * @param nonDaemonsOnly true to kill only non-daemon threads, false to kill
+	 *			all
+	 * @return the number of threads killed
+	 */
 	private static int killCount(final ThreadGroup tGroup, final boolean nonDaemonsOnly)
 	{
 		int killed=0;
@@ -1229,6 +1198,13 @@ public class MUD extends Thread implements MudHost
 		return killed;
 	}
 
+	/**
+	 * Lists all the active threads in the given thread group to the log.
+	 *
+	 * @param tGroup the thread group to check
+	 * @param nonDaemonsOnly true to list only non-daemon threads, false to list
+	 *			all
+	 */
 	private static void threadList(final ThreadGroup tGroup, final boolean nonDaemonsOnly)
 	{
 		if(tGroup==null)
@@ -1254,7 +1230,8 @@ public class MUD extends Thread implements MudHost
 						final Session S=(Session)R;
 						final MOB mob=S.mob();
 						final String mobName=(mob==null)?"null":mob.Name();
-						summary=": session "+mobName+": "+S.getStatus().toString()+": "+CMParms.combineQuoted(S.getPreviousCMD(),0);
+						summary=": session "+mobName+": "+S.getStatus().toString()+": "+
+								((S.getHistory().size()==0)?"":CMParms.combineQuoted(S.getHistory().getLast(),0));
 					}
 					else
 					if(R instanceof CMRunnable)
@@ -1283,6 +1260,12 @@ public class MUD extends Thread implements MudHost
 	}
 
 	@Override
+	public int getPublicPort()
+	{
+		return port;
+	}
+
+	@Override
 	public String geWebHostUrl()
 	{
 		WebServer server=null;
@@ -1306,23 +1289,57 @@ public class MUD extends Thread implements MudHost
 		return "http://" + CMProps.getVar(Str.MUDDOMAIN)+":"+ports[0]+"/";
 	}
 
+	/**
+	 * A hook for subclasses to do any final initialization after the main
+	 * initialization is done, and before the mud is declared "running".
+	 */
+	protected void postInitialization()
+	{
+	}
+
+	/**
+	 * A thread which manages a mud group, including its own thread
+	 * group, and its own database connections.  It will spawn
+	 * a MUD host for each port to listen on.
+	 *
+	 * A single CoffeeMud process may contain one or more HostGroups,
+	 * each represented by its own INI file and settings, with its
+	 * own thread group.  Each HostGroup may contain one or more
+	 * MudHosts, each representing a port to listen on.
+	 *
+	 * There is always a main HostGroup and one or more children,
+	 * which may share all or no resources, including database connection,
+	 * with the main HostGroup.
+	 *
+	 * @author Bo Zimmerman
+	 *
+	 */
 	private static class HostGroup extends Thread
 	{
 		private String	name		= null;
 		private String	iniFile		= null;
-		private String	logName		= null;
 		private char	threadCode	= MAIN_HOST;
 		private boolean	hostStarted	= false;
 		private boolean	failedStart	= false;
+		
+		private final int groupId;
 		//protected ThreadGroup threadGroup;
 
+		/**
+		 * Constructs a new HostGroup thread, with the given parent thread
+		 * group, mud name, and ini file name.
+		 *
+		 * @param G the parent thread group
+		 * @param mudName the name of the mud
+		 * @param iniFileName the name of the ini file
+		 */
 		public HostGroup(final ThreadGroup G, final String mudName, final String iniFileName)
 		{
 			super(G,"HOST"+grpid);
+			groupId = grpid;
 			//threadGroup=G;
 			synchronized(CMClass.getSync("HostGroupInit"))
 			{
-				logName="mud"+((grpid>0)?("."+grpid):"");
 				grpid++;
 				iniFile=iniFileName;
 				name=mudName;
@@ -1331,16 +1348,35 @@ public class MUD extends Thread implements MudHost
 			}
 		}
 
+		/**
+		 * Returns whether or not this mud host has finished
+		 * initialization and started.
+		 * @return true if started, false otherwise
+		 */
+
 		public boolean isStarted()
 		{
 			return hostStarted;
 		}
 
+		/**
+		 * Returns whether or not this mud host failed
+		 * to start.
+		 *
+		 * @return true if failed, false otherwise
+		 */
 		public boolean failedToStart()
 		{
 			return failedStart;
 		}
 
+		/**
+		 * Reports a fatal startup error, which will prevent the mud from
+		 * starting.
+		 *
+		 * @param t the thread in which the error occurred
+		 * @param type the type of error encountered
+		 */
 		public void fatalStartupError(final Thread t, final int type)
 		{
 			String errorInternal=null;
@@ -1368,10 +1404,17 @@ public class MUD extends Thread implements MudHost
 			Log.errOut(Thread.currentThread().getName(),errorInternal);
 			bringDown=true;
 
-			CMProps.setBoolAllVar(CMProps.Bool.MUDSHUTTINGDOWN,true);
-			//CMLib.killThread(t,100,1);
+			CMProps.setAllStates(CMProps.HostState.SHUTTINGDOWN);
 		}
 
+		/**
+		 * Initializes this mud host group, including loading the properties, starting
+		 * the database connections, and preparing to listen for connections by
+		 * spawning all of its MUDs.  It also waits for the main host group to
+		 * finish, after loading any private resources it may have.
+		 *
+		 * @return true if successful, false otherwise
+		 */
 		protected boolean initHost()
 		{
 			final Thread t=Thread.currentThread();
@@ -1387,8 +1430,8 @@ public class MUD extends Thread implements MudHost
 			final boolean checkPrivate=(tCode!=MAIN_HOST);
 
 			final List<String> compress=CMParms.parseCommas(page.getStr("COMPRESS").toUpperCase(),true);
-			CMProps.setBoolVar(CMProps.Bool.ITEMDCOMPRESS,compress.contains("ITEMDESC"));
 			CMProps.setBoolVar(CMProps.Bool.MOBCOMPRESS,compress.contains("GENMOBS"));
+			CMProps.setBoolVar(CMProps.Bool.ITEMDCOMPRESS,compress.contains("ITEMDESC"));
 			CMProps.setBoolVar(CMProps.Bool.ROOMDCOMPRESS,compress.contains("ROOMDESC"));
 			CMProps.setBoolVar(CMProps.Bool.MOBDCOMPRESS,compress.contains("MOBDESC"));
 			Resources.setCompression(compress.contains("RESOURCES"));
@@ -1400,6 +1443,8 @@ public class MUD extends Thread implements MudHost
 			CMProps.setBoolVar(CMProps.Bool.MAPFINDSNOCACHE,nocache.contains("MAPFINDERS"));
 			CMProps.setBoolVar(CMProps.Bool.ACCOUNTSNOCACHE,nocache.contains("ACCOUNTS"));
 			CMProps.setBoolVar(CMProps.Bool.PLAYERSNOCACHE,nocache.contains("PLAYERS"));
+			CMProps.setBoolVar(CMProps.Bool.GENERATEDITEMSNOCACHE,nocache.contains("GENERATED_ITEMS"));
+			CMProps.setUpLowVar(CMProps.Str.MUD_NAME, name);
 
 			DBConnector currentDBconnector=null;
 			String dbClass=page.getStr("DBCLASS");
@@ -1442,7 +1487,27 @@ public class MUD extends Thread implements MudHost
 				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: connecting to database");
 				currentDBconnector=new DBConnector(dbClass,dbService,dbUser,dbPass,dbParms,dbConns,dbPingIntMins,dbReuse,dbTransact,useQue,useQueStart);
 				currentDBconnector.reconnect();
-				CMLib.registerLibrary(new DBInterface(currentDBconnector,CMProps.getPrivateSubSet("DB.*")));
+				JSONObject dbChangeList = null;
+				final File f=new File("guides"+File.separatorChar+"database"+File.separatorChar+"changelist.json");
+				if(!f.exists())
+					Log.errOut("Unable to find database changelist for validation.");
+				else
+				{
+					try
+					{
+						final String json=new String(Files.readAllBytes(f.toPath()));
+						dbChangeList=(MiniJSON.JSONObject)new MiniJSON().parse(json);
+					}
+					catch (final MJSONException e)
+					{
+						Log.errOut("Unable to parse database changelist for validation.");
+					}
+					catch (final IOException e)
+					{
+						Log.errOut("Unable to read database changelist for validation.");
+					}
+				}
+				CMLib.registerLibrary(new DBInterface(currentDBconnector,CMProps.getPrivateSubSet("DB.*"),dbChangeList));
 
 				final DBConnection DBTEST=currentDBconnector.DBFetchTest();
 				if(DBTEST!=null)
@@ -1450,6 +1515,25 @@ public class MUD extends Thread implements MudHost
 				if((DBTEST!=null)&&(currentDBconnector.amIOk())&&(CMLib.database().isConnected()))
 				{
 					Log.sysOut(Thread.currentThread().getName(),"Connected to "+currentDBconnector.service());
+					String err = CMLib.database().validateDatabaseVersion();
+					if (err != null)
+					{
+						Log.errOut(Thread.currentThread().getName(), err);
+						err = CMLib.database().upgradeDatabaseVersion();
+						if (err != null)
+						{
+							Log.errOut(Thread.currentThread().getName(), err);
+							fatalStartupError(t, 3);
+							return false;
+						}
+						err = CMLib.database().validateDatabaseVersion();
+						if (err != null)
+						{
+							Log.errOut(Thread.currentThread().getName(), err);
+							fatalStartupError(t, 3);
+							return false;
+						}
+					}
 					databases.add(currentDBconnector);
 				}
 				else
@@ -1507,7 +1591,8 @@ public class MUD extends Thread implements MudHost
 			}
 
 			CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: loading base classes");
-			// wait for baseC
+
+			// waits for main host to finish loading resources
 			while((tCode!=MudHost.MAIN_HOST)
 			&&(!bootSync.get())
 			&&(CMLib.s_sleep(500)))
@@ -1589,29 +1674,8 @@ public class MUD extends Thread implements MudHost
 					Log.sysOut(Thread.currentThread().getName(),"Socials loaded    : "+list.size());
 			}
 
-			final Map<String,Clan> clanPostLoads=new TreeMap<String,Clan>();
-			if((tCode==MAIN_HOST)||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.CLANS.name())))
-			{
-				final List<Clan> clans = CMLib.database().DBReadAllClans();
-				for(final Clan C : clans)
-				{
-					CMLib.clans().addClan(C);
-					clanPostLoads.put(C.clanID(), C);
-				}
-				Log.sysOut(Thread.currentThread().getName(),"Clans loaded      : "+CMLib.clans().numClans());
-			}
-
 			if((tCode==MAIN_HOST)||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.FACTIONS.name())))
 				serviceEngine.startTickDown(Thread.currentThread().getThreadGroup(),CMLib.factions(),Tickable.TICKID_MOB,CMProps.getTickMillis(),10);
-
-			CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Starting CM1");
-			startCM1();
-
-			CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Starting I3");
-			startIntermud3((smtpServerThread==null)?-1:smtpServerThread.getSMTPPort());
-
-			CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Starting IMC2");
-			startIntermud2();
 
 			checkedSleep(500);
 
@@ -1622,68 +1686,93 @@ public class MUD extends Thread implements MudHost
 				CMLib.database().DBReadCatalogs();
 			}
 
-			if((tCode==MAIN_HOST)||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.MAP.name())))
+			if(!skipMapLoads)
 			{
-				Log.sysOut(Thread.currentThread().getName(),"Loading map...");
-				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: loading rooms....");
-				CMLib.database().DBReadAllRooms(null);
-				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: loading space....");
-				CMLib.database().DBReadSpace();
-				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: preparing map....");
-				Log.sysOut(Thread.currentThread().getName(),"Preparing map...");
-				CMLib.database().DBReadArtifacts();
-				for(final Enumeration<Area> a=CMLib.map().areas();a.hasMoreElements();)
+				if((tCode==MAIN_HOST)
+				||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.MAP.name())))
 				{
-					final Area A=a.nextElement();
-					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: filling map ("+A.Name()+")");
-					A.fillInAreaRooms();
-				}
-				{
-					final MOB mob=CMClass.getFactoryMOB();
-					final CMMsg msg=CMClass.getMsg(mob,null,CMMsg.MSG_STARTUP,null);
-					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Sending room startup.");
-					for(final Enumeration<Room> a=CMLib.map().rooms();a.hasMoreElements();)
+					CMProps.setState(CMProps.HostState.LOADINGMAP);
+					Log.sysOut(Thread.currentThread().getName(),"Loading map...");
+					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: loading rooms....");
+					CMLib.database().DBReadAllRooms(null);
+					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: loading space....");
+					CMLib.database().DBReadSpace();
+					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: preparing map....");
+					Log.sysOut(Thread.currentThread().getName(),"Preparing map...");
+					CMLib.database().DBReadArtifacts();
+					for(final Enumeration<Area> a=CMLib.map().areas();a.hasMoreElements();)
 					{
-						final Room R=a.nextElement();
-						if(R!=null)
-						{
-							msg.setTarget(R);
-							R.send(mob, msg);
-						}
+						final Area A=a.nextElement();
+						CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: filling map ("+A.Name()+")");
+						A.fillInAreaRooms();
 					}
-					mob.destroy();
+					{
+						final MOB mob=CMClass.getFactoryMOB();
+						final CMMsg msg=CMClass.getMsg(mob,null,CMMsg.MSG_STARTUP,null);
+						CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Sending room startup.");
+						for(final Enumeration<Room> a=CMLib.map().rooms();a.hasMoreElements();)
+						{
+							final Room R=a.nextElement();
+							if(R!=null)
+							{
+								msg.setTarget(R);
+								R.send(mob, msg);
+							}
+						}
+						mob.destroy();
+					}
+					CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Map Load Complete.");
+					Log.sysOut(Thread.currentThread().getName(),"Mapped rooms      : "+CMLib.map().numRooms()+" in "+CMLib.map().numAreas()+" areas");
+					if(CMLib.space().numSpaceObjects()>0)
+						Log.sysOut(Thread.currentThread().getName(),"Space objects     : "+CMLib.space().numSpaceObjects());
+
+					if(!CMLib.map().roomIDs().hasMoreElements())
+					{
+						Log.sysOut("NO MAPPED ROOM?!  I'll make ya one!");
+						CMLib.time().globalClock().setYear(1000);
+						final String id="New Area#0";
+						final Area newArea=CMClass.getAreaType("StdArea");
+						newArea.setName(CMLib.lang().L("New Area"));
+						CMLib.map().addArea(newArea);
+						CMLib.database().DBCreateArea(newArea);
+						final Room room=CMClass.getLocale("StdRoom");
+						room.setRoomID(id);
+						room.setArea(newArea);
+						room.setDisplayText(CMLib.lang().L("New Room"));
+						room.setDescription(CMLib.lang().L("Brand new database room! You need to change this text with the MODIFY ROOM command.  If your character is not an Archon, pick up the book you see here and read it immediately!"));
+						CMLib.map().registerWorldObjectLoaded(newArea, null, newArea);
+						CMLib.database().DBCreateRoom(room);
+						final Item I=CMClass.getMiscMagic("ManualArchon");
+						room.addItem(I);
+						CMLib.database().DBUpdateItems(room);
+					}
 				}
-
-				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Map Load Complete.");
-				Log.sysOut(Thread.currentThread().getName(),"Mapped rooms      : "+CMLib.map().numRooms()+" in "+CMLib.map().numAreas()+" areas");
-				if(CMLib.space().numSpaceObjects()>0)
-					Log.sysOut(Thread.currentThread().getName(),"Space objects     : "+CMLib.space().numSpaceObjects());
-
-				if(!CMLib.map().roomIDs().hasMoreElements())
+				else
+				while((tCode!=MAIN_HOST)
+				&&((CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.BOOTING))
+					||(CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.LOADINGMAP))))
 				{
-					Log.sysOut("NO MAPPED ROOM?!  I'll make ya one!");
-					final String id="START";//New Area#0";
-					final Area newArea=CMClass.getAreaType("StdArea");
-					newArea.setName(CMLib.lang().L("New Area"));
-					CMLib.map().addArea(newArea);
-					CMLib.database().DBCreateArea(newArea);
-					final Room room=CMClass.getLocale("StdRoom");
-					room.setRoomID(id);
-					room.setArea(newArea);
-					room.setDisplayText(CMLib.lang().L("New Room"));
-					room.setDescription(CMLib.lang().L("Brand new database room! You need to change this text with the MODIFY ROOM command.  If your character is not an Archon, pick up the book you see here and read it immediately!"));
-					CMLib.map().registerWorldObjectLoaded(newArea, null, newArea);
-					CMLib.database().DBCreateRoom(room);
-					final Item I=CMClass.getMiscMagic("ManualArchon");
-					room.addItem(I);
-					CMLib.database().DBUpdateItems(room);
+					if(!checkedSleep(500))
+						break;
 				}
 			}
 
-			if(clanPostLoads.size()>0)
+			CMProps.setState(CMProps.HostState.STARTING);
+			if((tCode==MAIN_HOST)||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.CLANS.name())))
 			{
-				final int num = CMLib.database().DBReadClanItems(clanPostLoads);
-				Log.sysOut(Thread.currentThread().getName(),"Clan owned items  : "+num);
+				final Map<String,Clan> clanPostLoads=new TreeMap<String,Clan>();
+				final List<Clan> clans = CMLib.database().DBReadAllClans();
+				for(final Clan C : clans)
+				{
+					CMLib.clans().addClan(C);
+					clanPostLoads.put(C.clanID(), C);
+				}
+				Log.sysOut(Thread.currentThread().getName(),"Clans loaded      : "+CMLib.clans().numClans());
+				if(clanPostLoads.size()>0)
+				{
+					final int num = CMLib.database().DBReadClanItems(clanPostLoads);
+					Log.sysOut(Thread.currentThread().getName(),"Clan owned items  : "+num);
+				}
 			}
 
 			if((tCode==MAIN_HOST)||(checkPrivate&&CMProps.isPrivateToMe(CMLib.Library.QUEST.name())))
@@ -1700,15 +1789,15 @@ public class MUD extends Thread implements MudHost
 			{
 				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting: Waiting for HOST0");
 				while((!MUD.bringDown)
-				&&(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
-				&&(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN)))
+				&&(!CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.RUNNING))
+				&&(!CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.SHUTTINGDOWN)))
 				{
 					if(!checkedSleep(500))
 						break;
 				}
 				if((MUD.bringDown)
-				||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
-				||(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN)))
+				||(!CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.RUNNING))
+				||(CMProps.instance(MAIN_HOST)._isState(CMProps.HostState.SHUTTINGDOWN)))
 					return false;
 
 			}
@@ -1750,11 +1839,12 @@ public class MUD extends Thread implements MudHost
 			for(int m=0;m<CMLib.hosts().size();m++)
 			{
 				final MudHost mud=CMLib.hosts().get(m);
-				str.append(" "+mud.getPort());
+				str.append(" "+mud.getPublicPort());
 			}
 			CMProps.setVar(CMProps.Str.ALLMUDPORTS,str.toString());
-			CMProps.setBoolAllVar(CMProps.Bool.MUDSTARTED,true);
+			CMProps.setState(CMProps.HostState.RUNNING);
 			CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Online");
+			CMLib.threads().resetReportTotals();
 			Log.sysOut(Thread.currentThread().getName(),"Host#"+threadCode+" initializated.");
 			return true;
 		}
@@ -1778,8 +1868,7 @@ public class MUD extends Thread implements MudHost
 				if(MUD.bringDown)
 					return;
 			}
-			final CMProps page=CMProps.loadPropPage("//"+iniFile);
-			page.putAll(clArgs);
+			CMProps page=CMProps.loadSystemPropPage(iniFile);
 			if ((page==null)||(!page.isLoaded()))
 			{
 				Log.errOut(Thread.currentThread().getName(),"ERROR: Unable to read ini file: '"+iniFile+"'.");
@@ -1787,8 +1876,22 @@ public class MUD extends Thread implements MudHost
 				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"A terminal error has occured!");
 				return;
 			}
+			for(final String key: clArgs.keySet())
+			{
+				String skey = key;
+				final int x = skey.indexOf(':');
+				if((x>0)&&(x<skey.length()-1))
+				{
+					if(skey.charAt(x+1) == threadCode)
+						skey = key.substring(0,x);
+					else
+						continue;
+				}
+				page.put(skey,clArgs.get(key));
+				CMProps.getCommandLineOverrides().put(skey, clArgs.get(key));
+			}
 			page.resetSystemVars();
-			CMProps.setBoolAllVar(CMProps.Bool.MUDSTARTED,false);
+			CMProps.setState(CMProps.HostState.BOOTING);
 			serviceEngine.activate();
 
 			if(threadCode!=MAIN_HOST)
@@ -1796,6 +1899,9 @@ public class MUD extends Thread implements MudHost
 				if(CMath.isInteger(page.getPrivateStr("NUMLOGS")))
 				{
 					Log.newInstance();
+					String logName = page.getStr("LOGNAME");
+					if(logName == null || logName.trim().length()==0)
+						logName="mud"+((groupId>0)?("."+groupId):"");
 					Log.instance().configureLogFile(logName,page.getInt("NUMLOGS"));
 					for(final Log.Type logType : Log.Type.values())
 						Log.instance().configureLog(logType, page.getStr(logType.getLogCode()));
@@ -1822,22 +1928,19 @@ public class MUD extends Thread implements MudHost
 			}
 
 			final DBConnector currentDBconnector=new DBConnector();
-			CMLib.registerLibrary(new DBInterface(currentDBconnector,CMProps.getPrivateSubSet("DB.*")));
+			CMLib.registerLibrary(new DBInterface(currentDBconnector,CMProps.getPrivateSubSet("DB.*"),null));
 			CMProps.setVar(CMProps.Str.MUDVER, HOST_VERSION);
 
 			// an arbitrary dividing line. After threadCode 0
 			if(threadCode==MAIN_HOST)
-			{
 				CMLib.registerLibrary(serviceEngine);
-				CMLib.registerLibrary(new IMudClient());
-			}
 			else
 			{
 				CMLib.registerLibrary(CMLib.library(MAIN_HOST,CMLib.Library.THREADS));
 				CMLib.registerLibrary(CMLib.library(MAIN_HOST,CMLib.Library.INTERMUD));
 			}
 			CMProps.setVar(CMProps.Str.INIPATH,iniFile,false);
-			CMProps.setUpLowVar(CMProps.Str.MUDNAME,name.replace('\'','`'));
+			CMProps.setUpLowVar(CMProps.Str.MUD_NAME,name.replace('\'','`'));
 			try
 			{
 				CMProps.setUpLowVar(CMProps.Str.MUDSTATUS,"Booting");
@@ -1845,32 +1948,45 @@ public class MUD extends Thread implements MudHost
 				CMProps.setIntVar(CMProps.Int.MUDBACKLOG,page.getInt("BACKLOG"));
 
 				final LinkedList<MUD> hostMuds=new LinkedList<MUD>();
-				String ports=page.getProperty("PORT");
+				final String ports=page.getProperty("PORT");
 				if((ports==null)||(ports.length()==0))
 				{
 					Log.errOut("HOST#"+this.threadCode+" could not start any listeners.");
 					failedStart=true;
 					return;
 				}
-				int pdex=ports.indexOf(',');
-				while(pdex>0)
+				final List<Integer> portV = new ArrayList<Integer>();
+				for(final String str : CMParms.parseCommas(ports, true))
 				{
-					final MUD mud=new MUD("MUD@"+ports.substring(0,pdex));
+					String port = str.trim();
+					final int x = str.indexOf(':');
+					if(x>0)
+						port = str.substring(x+1).trim();
+					if(CMath.isInteger(port))
+						portV.add(Integer.valueOf(CMath.s_int(port)));
+				}
+				final String proxies=page.getProperty("PROXY");
+				final List<Integer> proxyV = new ArrayList<Integer>();
+				for(final String str : CMParms.parseCommas(proxies, true))
+					if(CMath.isInteger(str.trim())&&(CMath.s_int(str.trim())>0))
+						proxyV.add(Integer.valueOf(CMath.s_int(str.trim())));
+				for(int p=0;p<portV.size();p++)
+				{
+					final int port = portV.get(p).intValue();
+					final MUD mud=new MUD("MUD@"+port);
 					mud.setState(MudState.STARTING);
 					mud.acceptConns=false;
-					mud.port=CMath.s_int(ports.substring(0,pdex));
-					ports=ports.substring(pdex+1);
+					mud.port=port;
+					if(p<proxyV.size())
+						mud.publicPort=proxyV.get(p).intValue();
+					else
+					if(proxyV.size()>0)
+						mud.publicPort=proxyV.get(proxyV.size()-1).intValue();
+					else
+						mud.publicPort=port;
 					hostMuds.add(mud);
 					mud.start();
-					pdex=ports.indexOf(',');
 				}
-				final MUD mud=new MUD("MUD@"+ports);
-				mud.setState(MudState.STARTING);
-				mud.acceptConns=false;
-				mud.port=CMath.s_int(ports);
-				hostMuds.add(mud);
-				mud.start();
-
 				if(hostMuds.size()==0)
 				{
 					Log.errOut("HOST#"+this.threadCode+" could not start any listeners.");
@@ -1945,6 +2061,22 @@ public class MUD extends Thread implements MudHost
 		return V;
 	}
 
+	/**
+	 * The main entry point for the CoffeeMud server application. It initializes
+	 * the server, loads configurations, and starts a host group for each
+	 * ini file encountered.
+	 *
+	 * Command line arguments include BOOT= to specify ini files, and
+	 * a name for the mud (no spaces).  If no BOOT= argument is
+	 * given, "coffeemud.ini" is assumed.  If no name is given,
+	 * a unique name is generated.  You can also override any ini
+	 * file entry by using NAME=VALUE, where NAME is the ini file
+	 * entry, and VALUE is the value to set it to.  If you
+	 * want to specify a NAME=VALUE for a specific host group,
+	 * use NAME:X=VALUE, where X is the thread group number.
+	 *
+	 * @param a Command-line arguments passed to the application
+	 */
 	public static void main(final String a[])
 	{
 		String nameID="";
@@ -1971,53 +2103,37 @@ public class MUD extends Thread implements MudHost
 		if(iniFiles.size()==0)
 			iniFiles.addElement("coffeemud.ini");
 		String iniFile=iniFiles.firstElement();
-		final CMProps page=CMProps.loadPropPage("//"+iniFile);
-		page.putAll(clArgs);
-		if((nameID.length()==0)||(nameID.equalsIgnoreCase( "CoffeeMud" ))||nameID.equalsIgnoreCase("Your Muds Name"))
+		CMProps page=CMProps.loadSystemPropPage(iniFile);
+		for(final String key: clArgs.keySet())
 		{
-			long idNumber=new Random(System.currentTimeMillis()).nextLong();
-			try
+			String skey = key;
+			final int x = skey.indexOf(':');
+			if((x>0)&&(x<skey.length()-1))
 			{
-				idNumber=0;
-				for(final Enumeration<NetworkInterface> e=NetworkInterface.getNetworkInterfaces();e.hasMoreElements();)
-				{
-					final NetworkInterface n=e.nextElement();
-					idNumber^=n.getDisplayName().hashCode();
-					try
-					{
-						final Method m=n.getClass().getMethod("getHardwareAddress");
-						final Object o=m.invoke(n);
-						if(o instanceof byte[])
-						{
-							for(int i=0;i<((byte[])o).length;i++)
-								idNumber^=((byte[])o)[0] << (i*8);
-						}
-					}
-					catch (final Exception e1)
-					{
-					}
-				}
+				if(skey.charAt(x+1) == '0')
+					skey = key.substring(0,x);
+				else
+					continue;
 			}
-			catch (final Exception e1)
-			{
-			}
-			if(idNumber<0)
-				idNumber=idNumber*-1;
-			nameID=nameID+idNumber;
+			page.put(skey,clArgs.get(key));
+		}
+		if((nameID.length()==0)
+		||(nameID.equalsIgnoreCase( "CoffeeMud"))
+		||nameID.equalsIgnoreCase("Your Muds Name"))
+		{
+			nameID = CMProps.getFakeMudName();
 			if((page != null)
 			&& page.containsKey("MUD_NAME")
 			&& (page.getStr("MUD_NAME") != null)
 			&& (page.getStr("MUD_NAME").toString().trim().length()>0))
 			{
-				nameID = page.getStr("MUD_NAME").toString().trim();
-				nameID = CMStrings.replaceAll(nameID, "\"", "`");
+				nameID = page.getStr("MUD_NAME").toString().trim().replace('\'', '`');
+				if(nameID.equalsIgnoreCase("CoffeeMud"))
+					nameID = CMProps.getFakeMudName();
 			}
 			else
-				System.err.println("*** Please give your mud a unique name in mud.bat or mudUNIX.sh!! ***");
+				System.err.println("*** Please give your mud a unique name!***");
 		}
-		else
-		if(nameID.equalsIgnoreCase( "TheRealCoffeeMudCopyright2000-2024ByBoZimmerman" ))
-			nameID="CoffeeMud";
 		if ((page==null)||(!page.isLoaded()))
 		{
 			Log.instance().configureLogFile("mud",1);
@@ -2030,40 +2146,46 @@ public class MUD extends Thread implements MudHost
 			return;
 		}
 		Log.shareWith(MudHost.MAIN_HOST);
-		Log.instance().configureLogFile("mud",page.getInt("NUMLOGS"));
+		String logName = page.getStr("LOGNAME");
+		if(logName == null || logName.trim().length()==0)
+			logName="mud";
+		Log.instance().configureLogFile(logName,page.getInt("NUMLOGS"));
 		for(final Log.Type logType : Log.Type.values())
 			Log.instance().configureLog(logType, page.getStr(logType.getLogCode()));
 
-		final Thread shutdownHook=new Thread("ShutdownHook")
-		{
-			@Override
-			public void run()
-			{
-				if(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
-				{
-					ServiceEngine.panicDumpAllThreads();
-					MUD.globalShutdown(null,true,null);
-				}
-			}
-		};
-
 		while(!bringDown)
 		{
+			CMProps.setAllStates(CMProps.HostState.BOOTING);
 			final PrintStream eolStream = System.out;
 			eolStream.println();
 			grpid=0;
-			Log.sysOut(Thread.currentThread().getName(),"CoffeeMud v"+HOST_VERSION);
-			Log.sysOut(Thread.currentThread().getName(),"(C) 2000-2024 Bo Zimmerman");
+			Log.sysOut(Thread.currentThread().getName(),"CoffeeMud(R) v"+HOST_VERSION);
+			Log.sysOut(Thread.currentThread().getName(),"(C) 2000-2026 Bo Zimmerman");
 			Log.sysOut(Thread.currentThread().getName(),"http://www.coffeemud.org");
 			CMLib.hosts().clear();
 			final LinkedList<HostGroup> myGroups=new LinkedList<HostGroup>();
 			HostGroup mainHostGroup=null;
 			ThreadGroup mainThreadGroup = null;
+			final Set<String> usedNames = new TreeSet<String>();
 			for(int i=0;i<iniFiles.size();i++)
 			{
 				iniFile=iniFiles.elementAt(i);
+				String mudName = nameID;
+				final Properties myPage = CMProps.loadDetachedProperties(iniFile);
+				if((i>0)
+				&& myPage.containsKey("MUD_NAME")
+				&& (myPage.get("MUD_NAME") != null)
+				&& (myPage.get("MUD_NAME").toString().trim().length()>0))
+				{
+					String myName = myPage.get("MUD_NAME").toString().trim().replace('\'', '`');
+					if(myName.equalsIgnoreCase("CoffeeMud"))
+						myName = CMProps.getFakeMudName();
+					if(!usedNames.contains(myName))
+						mudName = myName;
+					usedNames.add(myName);
+				}
 				final ThreadGroup G=new ThreadGroup(i+"-MUD");
-				final HostGroup H=new HostGroup(G,nameID,iniFile);
+				final HostGroup H=new HostGroup(G,mudName,iniFile);
 				if((mainHostGroup==null)||(mainThreadGroup == null))
 				{
 					mainHostGroup=H;
@@ -2076,7 +2198,7 @@ public class MUD extends Thread implements MudHost
 			{
 				Log.errOut("CoffeeMud failed to start.");
 				MUD.bringDown=true;
-				CMProps.setBoolAllVar(CMProps.Bool.MUDSHUTTINGDOWN, true);
+				CMProps.setAllStates(CMProps.HostState.SHUTTINGDOWN);
 			}
 			else
 			{
@@ -2098,10 +2220,23 @@ public class MUD extends Thread implements MudHost
 				{
 					Log.errOut("CoffeeMud failed to start.");
 					MUD.bringDown=true;
-					CMProps.setBoolAllVar(CMProps.Bool.MUDSHUTTINGDOWN, true);
+					CMProps.setAllStates(HostState.SHUTTINGDOWN);
 				}
 				else
 				{
+					final Runnable shutdownRun = new Runnable()
+					{
+						@Override
+						public void run()
+						{
+							if(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
+							{
+								ServiceEngine.panicDumpAllThreads();
+								MUD.globalShutdown(null,MudHost.ShutdownState.NORMAL_STOP,null);
+							}
+						}
+					};
+					final Thread shutdownHook=new Thread(mainThreadGroup,shutdownRun,"ShutdownHook");
 					Runtime.getRuntime().addShutdownHook(shutdownHook);
 					for(int i=0;i<CMLib.hosts().size();i++)
 						CMLib.hosts().get(i).setAcceptConnections(true);
@@ -2114,7 +2249,13 @@ public class MUD extends Thread implements MudHost
 					{
 						e.printStackTrace(); Log.errOut(Thread.currentThread().getName(),e);
 					}
-					Runtime.getRuntime().removeShutdownHook(shutdownHook);
+					try
+					{
+						Runtime.getRuntime().removeShutdownHook(shutdownHook);
+					}
+					catch(Throwable t)
+					{
+					}
 				}
 			}
 
@@ -2140,48 +2281,10 @@ public class MUD extends Thread implements MudHost
 			{
 				if(execExternalCommand!=null)
 				{
-					execExternalRestart(execExternalCommand);
 					execExternalCommand=null;
 					bringDown=true;
 				}
 			}
-		}
-	}
-
-	public static void execExternalRestart(final String command)
-	{
-		final Runtime r=Runtime.getRuntime();
-		try
-		{
-			if((command==null) || (command.equalsIgnoreCase("hard")))
-			{
-				if(new File("./restart.sh").exists())
-				{
-					r.exec("sh restart.sh".split(" "));
-					Log.sysOut("Attempted to execute 'restart.sh' in "+new File(".").getCanonicalPath());
-				}
-				else
-				if(new File(".\\restart.bat").exists())
-				{
-					r.exec(new String[] {"cmd.exe","/c","start","","restart.bat"});
-					Log.sysOut("Attempted to execute 'restart.bat' in "+new File(".").getCanonicalPath());
-				}
-			}
-			else
-			if(System.getProperty("os.name").toLowerCase().indexOf("windows")>=0)
-			{
-				r.exec(new String[] {"cmd.exe","/c","start","",command});
-				Log.sysOut("Attempted to execute '"+command+"' in "+new File(".").getCanonicalPath());
-			}
-			else
-			{
-				r.exec(new String[] {"sh",command});
-				Log.sysOut("Attempted to execute '"+command+"' in "+new File(".").getCanonicalPath());
-			}
-		}
-		catch (final IOException e)
-		{
-			Log.errOut(e);
 		}
 	}
 
@@ -2203,6 +2306,33 @@ public class MUD extends Thread implements MudHost
 		return (System.currentTimeMillis()-startupTime)/1000;
 	}
 
+	/**
+	 * Executes a command on the CoffeeMud server concerning resources
+	 * presently still managed by the main server and not a library.
+	 *
+	 * The following commands are currently supported:
+	 *
+	 * GET SMTP PORT Returns the port number the SMTP server is running on,
+	 *   or -1 if it is not running.
+	 * TICK SMTP Forces the SMTP server to run a tick.
+	 * START WEB [name] Starts the web server with the given name, as defined
+	 *   in the ini file.
+	 * STOP WEB [name] Stops the web server with the given name, as defined
+	 *   in the ini file.
+	 * START SMTP Starts the SMTP server.
+	 * STOP SMTP Stops the SMTP server.
+	 * WEBSERVER [name] PORT Returns the port number the web server with the
+	 *   given name is running on.
+	 * WEBSERVER [name] DEBUG [flags] Sets the debug flags for the web server
+	 *   with the given name. Flags are defined in the ini file.
+	 * WEBSERVER [name] ACCESS [flags] Sets the access log flags for the web
+	 *   server with the given name.
+	 *
+	 * Flags are defined in the ini file.
+	 *
+	 * @param cmd The command to execute
+	 * @return The result of the command
+	 */
 	@Override
 	public String executeCommand(final String cmd) throws Exception
 	{
@@ -2213,21 +2343,15 @@ public class MUD extends Thread implements MudHost
 		if(word.equalsIgnoreCase("GET")&&(V.size()>1))
 		{
 			final String what=V.get(1);
-			if(what.equalsIgnoreCase("CM1SERVER")&&(V.size()>2))
+			if(what.equalsIgnoreCase("SMTP")&&(V.size()>2))
 			{
 				final String what2=V.get(2);
-				if(cm1Servers.size()==0)
-					return "Failure";
-				final CM1Server svr=cm1Servers.get(0);
 				if(what2.equalsIgnoreCase("PORT"))
-					return ""+svr.getPort();
-				else
-				if(what2.equalsIgnoreCase("NAME"))
-					return ""+svr.getName();
-				return "Failure";
+					return ""+((smtpServerThread==null)?-1:smtpServerThread.getSMTPPort());
+				return "";
 			}
 			else
-				return "Failure";
+				return CMLib.lang().L("Failure");
 		}
 		else
 		if(word.equalsIgnoreCase("TICK")&&(V.size()>1))
@@ -2237,47 +2361,25 @@ public class MUD extends Thread implements MudHost
 			{
 				if((smtpServerThread != null)
 				&&(smtpServerThread.tick(smtpServerThread, Tickable.TICKID_EMAIL)))
-					return "Done";
+					return CMLib.lang().L("Done");
 				else
-					return "Failure";
+					return CMLib.lang().L("Failure");
 			}
 			else
-				return "Failure";
+				return CMLib.lang().L("Failure");
 		}
 		else
 		if(word.equalsIgnoreCase("START")&&(V.size()>1))
 		{
 			final String what=V.get(1);
-			if(what.equalsIgnoreCase("I3"))
-			{
-				startIntermud3((smtpServerThread==null)?-1:smtpServerThread.getSMTPPort());
-				return "Done";
-			}
-			else
-			if(what.equalsIgnoreCase("IMC2"))
-			{
-				startIntermud2();
-				return "Done";
-			}
-			else
 			if(what.equalsIgnoreCase("WEB"))
 			{
 				if(V.size()<3)
 					return "Need Server Name";
 				if(startWebServer(CMProps.instance(),V.get(2)))
-					return "Done";
+					return CMLib.lang().L("Done");
 				else
-					return "Failure";
-			}
-			else
-			if(what.equalsIgnoreCase("CM1"))
-			{
-				if(V.size()<3)
-					return "Need Server Name";
-				if(startCM1())
-					return "Done";
-				else
-					return "Failure";
+					return CMLib.lang().L("Failure");
 			}
 			else
 			if(what.equalsIgnoreCase("SMTP"))
@@ -2286,10 +2388,13 @@ public class MUD extends Thread implements MudHost
 				{
 					smtpServerThread = new SMTPserver(CMLib.mud(0)); // initializes variables, even if it's not used
 					smtpServerThread.start();
-					serviceEngine.startTickDown(Thread.currentThread().getThreadGroup(),smtpServerThread,Tickable.TICKID_EMAIL,CMProps.getTickMillis(),(int)CMProps.getTicksPerMinute() * 5);
-					return "Done";
+					serviceEngine.startTickDown(Thread.currentThread().getThreadGroup(),
+							smtpServerThread,
+							Tickable.TICKID_EMAIL,
+							CMProps.getTickMillis(),(int)CMProps.getTicksPerMinute() * 5);
+					return CMLib.lang().L("Done");
 				}
-				return "Failure";
+				return CMLib.lang().L("Failure");
 			}
 		}
 		else
@@ -2299,34 +2404,11 @@ public class MUD extends Thread implements MudHost
 			if(what.equalsIgnoreCase("WEB"))
 			{
 				if(V.size()<3)
-					return "Need Server Name";
+					return CMLib.lang().L("Need Server Name");
 				if(stopWebServer(V.get(2)))
-					return "Done";
+					return CMLib.lang().L("Done");
 				else
-					return "Failure";
-			}
-			else
-			if(what.equalsIgnoreCase("I3"))
-			{
-				if(i3server!=null)
-					I3Server.shutdown();
-				i3server=null;
-				return "Done";
-			}
-			else
-			if(what.equalsIgnoreCase("IMC2"))
-			{
-				if(imc2server!=null)
-					imc2server.shutdown();
-				return "Done";
-			}
-			else
-			if(what.equalsIgnoreCase("CM1"))
-			{
-				if(stopCM1())
-					return "Done";
-				else
-					return "Failure";
+					return CMLib.lang().L("Failure");
 			}
 			else
 			if(what.equalsIgnoreCase("SMTP"))
@@ -2336,9 +2418,9 @@ public class MUD extends Thread implements MudHost
 					smtpServerThread.shutdown();
 					serviceEngine.unTickAll(smtpServerThread);
 					smtpServerThread = null;
-					return "Done";
+					return CMLib.lang().L("Done");
 				}
-				return "Failure";
+				return CMLib.lang().L("Failure");
 			}
 		}
 		else

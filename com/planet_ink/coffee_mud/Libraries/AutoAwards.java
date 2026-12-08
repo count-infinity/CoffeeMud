@@ -4,6 +4,7 @@ import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMLib.Library;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AutoAwardsLibrary.AutoProperties;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -18,10 +19,12 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
+import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -255,7 +258,7 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 						break;
 					}
 				}
-				catch(final java.lang.IndexOutOfBoundsException ioe)
+				catch(final IndexOutOfBoundsException ioe)
 				{
 				}
 			}
@@ -400,9 +403,11 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 	@Override
 	public void appendAutoTitle(final String text)
 	{
-		Resources.removeResource(getAutoTitleFilename());
-		final CMFile F=new CMFile(Resources.makeFileResourceName(titleFilename),null,CMFile.FLAG_LOGERRORS);
-		F.saveText(text,true);
+		final Iterator<String> k=Resources.findResourceKeys(getAutoTitleFilename());
+		while(k.hasNext())
+			Resources.removeResource(k.next());
+		final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(titleFilename),null,CMFile.FLAG_LOGERRORS);
+		fileList[fileList.length-1].saveText(text,true); // always add to the last one!
 		reloadAutoTitles();
 	}
 
@@ -426,19 +431,20 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 				});
 			}
 		}
-		final CMFile F=new CMFile(Resources.makeFileResourceName(titleFilename),null,CMFile.FLAG_LOGERRORS);
-		if(F.exists())
+		final String fileName = Resources.makeFileResourceName(titleFilename);
+		for(final CMFile F : CMFile.getExistingExtendedFiles(fileName, null, CMFile.FLAG_LOGERRORS))
 		{
 			final boolean removed=Resources.findRemoveProperty(F, title);
 			if(removed)
 			{
-				Resources.removeResource(titleFilename);
+				final Iterator<String> k=Resources.findResourceKeys(titleFilename);
+				while(k.hasNext())
+					Resources.removeResource(k.next());
 				reloadAutoTitles();
 				return null;
 			}
-			return "Unable to delete title!";
 		}
-		return "Unable to open "+titleFilename+"!";
+		return L("Unable to delete title!");
 	}
 
 	@Override
@@ -448,7 +454,9 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 		final Iterator<String> k=Resources.findResourceKeys(getAutoTitleFilename());
 		while(k.hasNext())
 			Resources.removeResource(k.next());
-		final List<String> V=Resources.getFileLineVector(Resources.getFileResource(getAutoTitleFilename(),true));
+		final List<String> V = new ArrayList<String>();
+		for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(getAutoTitleFilename()), null, CMFile.FLAG_FORCEALLOW))
+			V.addAll(Resources.getFileLineVector(Resources.getFileResource(F.getAbsolutePath(),true)));
 		String WKID=null;
 		for(int v=0;v<V.size();v++)
 		{
@@ -457,7 +465,7 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 			if(WKID==null)
 				continue;
 			if(WKID.startsWith("Error: "))
-				Log.errOut("CharCreation",WKID);
+				Log.errOut("Awards-Titles",WKID);
 		}
 		for(final Enumeration<MOB> e=CMLib.players().players();e.hasMoreElements();)
 		{
@@ -491,6 +499,7 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 
 	protected final static class AutoPropertiesImpl implements AutoProperties
 	{
+		public final static Set<Integer>	hasDups 	= new TreeSet<Integer>();
 		public final String					playerMask;
 		public final String					dateMask;
 		public final CompiledZMask			playerCMask;
@@ -502,9 +511,9 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 		public AutoPropertiesImpl(final String pMask, final String dMask, final PairList<String,String> ps)
 		{
 			playerMask = pMask;
-			playerCMask = CMLib.masking().maskCompile(playerMask);
+			playerCMask = CMLib.masking().getPreCompiledMask(playerMask);
 			dateMask = dMask;
-			dateCMask = CMLib.masking().maskCompile(dateMask);
+			dateCMask = CMLib.masking().getPreCompiledMask(dateMask);
 			@SuppressWarnings("unchecked")
 			final Pair<String,String>[] base = new Pair[ps.size()];
 			props = ps.toArray(base);
@@ -520,9 +529,11 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 			}
 			period = (per == null) ? TimePeriod.YEAR : per;
 			int hc = 0;
-			hc = playerCMask.hashCode() ^ dateCMask.hashCode() ^ period.hashCode();
+			hc = playerMask.hashCode() + dateMask.hashCode() + period.hashCode();
 			for(final Pair<String,String> p : props)
-				hc = (hc << 8) ^ (p.first.hashCode() ^ p.second.hashCode());
+				hc = (hc << 2) + (p.first.hashCode() + p.second.hashCode());
+			while(hasDups.contains(Integer.valueOf(hc)))
+				hc++;
 			hashCode = hc;
 		}
 
@@ -627,7 +638,9 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 				if(astro != null)
 					return astro;
 				astro = new Vector<AutoProperties>();
-				final List<String> lines = Resources.getFileLineVector(new CMFile(Resources.makeFileResourceName(getAutoPropsFilename()),null).text());
+				final List<String> lines = new ArrayList<String>();
+				for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(getAutoPropsFilename()),null,CMFile.FLAG_FORCEALLOW))
+					lines.addAll(Resources.getFileLineVector(F.text()));
 				for(String s : lines)
 				{
 					s=s.trim();
@@ -729,10 +742,12 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 	}
 
 	@Override
-	public void giveAutoProperties(final MOB mob)
+	public void giveAutoProperties(final MOB mob, final boolean reset)
 	{
-		if(mob.isMonster()
-		|| CMSecurity.isDisabled(CMSecurity.DisFlag.AUTOAWARDS))
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.AUTOAWARDS))
+			return;
+		if((!mob.isPlayer())
+		&&(CMSecurity.isDisabled(CMSecurity.DisFlag.NPCAUTOAWARDS)))
 			return;
 		Ability A=mob.fetchEffect("AutoAwards");
 		if(A==null)
@@ -742,10 +757,22 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 			{
 				mob.addNonUninvokableEffect(A);
 				A.setSavable(false);
+				if(!mob.isPlayer())
+					A.tick(mob, Tickable.TICKID_MOB);
 			}
 		}
 		else
-			A.setMiscText("RESET");
+		if(reset)
+			A.setStat("RESET","true");
+	}
+
+	@Override
+	public boolean shutdown()
+	{
+		autoTitles		= null;
+		autoPropHash	= null;
+		autoProperties	= null;
+		return true;
 	}
 
 	@Override
@@ -754,43 +781,114 @@ public class AutoAwards extends StdLibrary implements AutoAwardsLibrary
 		final int num = lineNum;
 		if(num<1)
 			return false;
-		final StringBuffer buf = new StringBuffer("");
-		final CMFile F = new CMFile(Resources.makeFileResourceName(getAutoPropsFilename()),null);
-		final List<String> lines=Resources.getFileLineVector(F.text());
-		boolean found=false;
-		int i=1;
-		for(String l : lines)
+		final CMFile[] fileList = CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(getAutoPropsFilename()),null,CMFile.FLAG_FORCEALLOW);
+		for(final CMFile F : fileList)
 		{
-			l=l.trim();
-			if(l.startsWith("#") || (l.length()==0))
+			final StringBuilder buf = new StringBuilder("");
+			final List<String> lines=Resources.getFileLineVector(F.text());
+			boolean found=false;
+			int i=1;
+			for(String l : lines)
 			{
-				buf.append(l).append("\n\r");
-				continue;
+				l=l.trim();
+				if(l.startsWith("#") || (l.length()==0))
+				{
+					buf.append(l).append("\n\r");
+					continue;
+				}
+				if(i!=num)
+					buf.append(l).append("\n\r");
+				else
+				{
+					found=true;
+					if(newLine != null)
+						buf.append(newLine).append("\n\r");
+				}
+				i++;
 			}
-			if(i!=num)
-				buf.append(l).append("\n\r");
-			else
+			if((num == Integer.MAX_VALUE)
+			&&(newLine != null)
+			&&(F==fileList[fileList.length-1])) // only add to the last one!
 			{
 				found=true;
 				if(newLine != null)
 					buf.append(newLine).append("\n\r");
 			}
-			i++;
+			if(found)
+			{
+				autoPropHash	= null;
+				autoProperties	= null;
+				return F.saveText(buf);
+			}
 		}
-		if((num == Integer.MAX_VALUE)
-		&&(newLine != null))
+		return false;
+	}
+
+	@Override
+	public AutoProperties modifyAutoProperty(final MOB mob, AutoProperties me, int showFlag) throws IOException
+	{
+		if(mob.isMonster())
+			return null;
+		boolean ok=false;
+		if((showFlag == -1) && (CMProps.getIntVar(CMProps.Int.EDITORTYPE)>0))
+			showFlag=-999;
+		final String[] dateKeys = new String[] {
+			"-HOURS", "+HOURS", "-SEASONS", "+SEASONS", "-WEEKS", "-DAY",
+			"+DAY", "-DAYOFYEAR", "+DAYOFYEAR", "+WEEKS", "-WEEKSOFYEAR",
+			"+WEEKSOFYEAR", "-YEARS", "+YEARS", "-MONTHS", "+MONTHS"
+		};
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
 		{
-			found=true;
-			if(newLine != null)
-				buf.append(newLine).append("\n\r");
+			int showNumber=0;
+			final String oldMask1 = me.getPlayerMask();
+			String mask1 = CMLib.genEd().prompt(mob,oldMask1,++showNumber,showFlag,L("Player Mask (?)"), true, CMLib.masking().maskHelp("\n\r", "disallow"));
+			if(!mask1.equals(oldMask1))
+			{
+				final String[] maskKeys1 = CMLib.masking().parseMaskKeys(mask1);
+				boolean offendingTags = false;
+				for(final String key : maskKeys1)
+					offendingTags = offendingTags || CMParms.contains(dateKeys, key);
+				if(offendingTags)
+				{
+					mob.tell(L("Player Masks may not contain date fields.\n\r"));
+					mask1 = oldMask1;
+				}
+			}
+			final String oldMask2 = me.getDateMask();
+			String mask2 = CMLib.genEd().prompt(mob,oldMask2,++showNumber,showFlag,L("Date Mask (?)"), true, CMLib.masking().maskHelp("\n\r", "disallow"));
+			if(!mask2.equals(oldMask2))
+			{
+				final String[] maskKeys2 = CMLib.masking().parseMaskKeys(mask2);
+				boolean requiredTags = maskKeys2.length>0;
+				for(final String key : maskKeys2)
+					requiredTags = requiredTags && CMParms.contains(dateKeys, key);
+				if(!requiredTags)
+				{
+					mob.tell(L("Date Masks must only contain date fields.\n\r"));
+					mask2 = oldMask2;
+				}
+			}
+			final PairArrayList<String,String> props = new PairArrayList<String,String>();
+			props.addAll(Arrays.asList(me.getProps()));
+			CMLib.genEd().genAffectsList(mob,props,++showNumber,showFlag);
+			me = new AutoPropertiesImpl(mask1,mask2,props);
+			if (showFlag < -900)
+			{
+				ok = true;
+				break;
+			}
+			if (showFlag > 0)
+			{
+				showFlag = -1;
+				continue;
+			}
+			showFlag=CMath.s_int(mob.session().prompt(L("Edit which? "),""));
+			if(showFlag<=0)
+			{
+				showFlag=-1;
+				ok=true;
+			}
 		}
-		if(!found)
-			return false;
-		else
-		{
-			autoPropHash	= null;
-			autoProperties	= null;
-			return F.saveText(buf);
-		}
+		return ok?me:null;
 	}
 }

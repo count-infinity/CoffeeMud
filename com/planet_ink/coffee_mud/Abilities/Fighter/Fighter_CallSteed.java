@@ -13,6 +13,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -222,6 +223,13 @@ public class Fighter_CallSteed extends StdAbility
 	protected volatile MOB	lastSteedM	= null;
 	protected List<MOB>		favored		= null;
 
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because never re-cast; sharing collection with parent OK
+	}
+
 	protected MOB getLastSteed(final MOB mob)
 	{
 		getNames(mob);
@@ -244,9 +252,9 @@ public class Fighter_CallSteed extends StdAbility
 			favored = new Vector<MOB>();
 			if (super.text().trim().startsWith("<MOBS>"))
 			{
-				final List<XMLLibrary.XMLTag> pieces = CMLib.xml().parseAllXML(super.text());
+				final List<XMLTag> pieces = CMLib.xml().parseAllXML(super.text());
 				CMLib.coffeeMaker().addMOBsFromXML(pieces, favored, null);
-				for (final XMLLibrary.XMLTag tag : pieces)
+				for (final XMLTag tag : pieces)
 				{
 					if (tag.tag().equals("LAST"))
 					{
@@ -327,6 +335,12 @@ public class Fighter_CallSteed extends StdAbility
 		else
 			str.append("</MOBS>");
 		return str.toString();
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Steed XML data/colh=Steed)...])";
 	}
 
 	@Override
@@ -431,7 +445,8 @@ public class Fighter_CallSteed extends StdAbility
 				mob.tell(str.toString());
 				return false;
 			}
-			else if (commands.get(0).equalsIgnoreCase("dismiss"))
+			else
+			if (commands.get(0).equalsIgnoreCase("dismiss"))
 			{
 				if (!dismissLastSteed(mob, lastSteedM))
 					mob.tell(L("You have no called steeds to dismiss."));
@@ -452,7 +467,8 @@ public class Fighter_CallSteed extends StdAbility
 							raceR = p.second;
 							break;
 						}
-						else if (o instanceof MOB)
+						else
+						if (o instanceof MOB)
 						{
 							final MOB M = (MOB) o;
 							raceR = M.baseCharStats().getMyRace();
@@ -586,14 +602,17 @@ public class Fighter_CallSteed extends StdAbility
 		newMOB.baseCharStats().setMyRace(R);
 		newMOB.baseCharStats().setStat(CharStats.STAT_GENDER, caster.charStats().getStat(CharStats.STAT_GENDER) == 'M' ? 'M' : 'F');
 		newMOB.baseCharStats().getMyRace().startRacing(newMOB, false);
+		if((R.racialCategory().equals(L("Fish")))&&(newMOB instanceof Rideable))
+			((Rideable)newMOB).setRideBasis(Rideable.Basis.WATER_BASED);
 		newMOB.basePhyStats().setArmor(CMLib.leveler().getLevelMOBArmor(newMOB));
 		newMOB.basePhyStats().setAttackAdjustment(CMLib.leveler().getLevelAttack(newMOB));
 		newMOB.basePhyStats().setSpeed(CMLib.leveler().getLevelMOBSpeed(newMOB));
 		newMOB.basePhyStats().setDamage(CMLib.leveler().getLevelMOBDamage(newMOB));
-		newMOB.setName(L(CMLib.english().startWithAorAn(R.name().toLowerCase())));
+		newMOB.setName(CMLib.english().startWithAorAn(R.name().toLowerCase()));
 		newMOB.setDisplayText(L("@x1 is here", CMStrings.capitalizeAndLower(newMOB.name())));
 		newMOB.addNonUninvokableEffect(CMClass.getAbility("Prop_ModExperience", "0 RIDEOK"));
 		newMOB.addTattoo("SYSTEM_SUMMONED");
+		newMOB.addTattoo("SUMMONED_BY:"+caster.name());
 		ride.setRiderCapacity(3);
 		newMOB.recoverCharStats();
 		newMOB.recoverPhyStats();

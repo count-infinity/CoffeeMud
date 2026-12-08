@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -83,6 +83,13 @@ public class Play extends StdAbility
 	protected volatile int		playDepth		= 0;
 
 	protected volatile Pair<Double,Integer> bonusCache		= null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because sharing collection with parent OK
+	}
 
 	// needs to be area-only, because of the aggro-tracking rule
 	private static final TrackingLibrary.TrackingFlags scopeFlags = CMLib.tracking().newFlags()
@@ -256,7 +263,7 @@ public class Play extends StdAbility
 					&&(mob.fetchFirstWornItem(Wearable.WORN_WIELD)==null)
 					&&(mob.fetchHeldItem()==null));
 		}
-		return mob.isMine(I)&&(!I.amWearingAt(Wearable.IN_INVENTORY));
+		return mob.isMine(I)&&(I.amBeingWornProperly());
 	}
 
 	@Override
@@ -638,6 +645,17 @@ public class Play extends StdAbility
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
+		if((mob.fetchAbility(ID())!=null)
+		&&(mob.fetchAbility("Play_Break")==null))
+		{
+			final Ability A = CMClass.getAbility("Play_Break");
+			A.setProficiency(100);
+			A.setSavable(false);
+			A.setProficiency(proficiency);
+			A.setMiscText("");
+			mob.addAbility(A);
+		}
+
 		if(skipStandardSongInvoke())
 			return true;
 
@@ -727,6 +745,7 @@ public class Play extends StdAbility
 										}
 										else
 											inpersistentAffect(follower);
+										gmcpAddNotify(follower);
 									}
 								}
 							}

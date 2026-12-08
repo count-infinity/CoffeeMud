@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -92,8 +92,10 @@ public class AreaData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("BEHAV"+(i+1)));
 				str.append("</TD><TD WIDTH=50%>");
-				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=BDATA"+(i+1)+" VALUE=\""+theparm+"\">");
+				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=BDATA"+(i+1)+" VALUE=\""+theparm+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("BEHAV"+(i+1))+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 				str.append("</TD></TR>");
 				alreadyHave.add(theclass.toLowerCase());
 			}
@@ -120,7 +122,8 @@ public class AreaData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=50%>");
-			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=BDATA"+(theclasses.size()+1)+" VALUE=\"\">");
+			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=BDATA"+(theclasses.size()+1)+" VALUE=\"\""
+					+AbilityParmsCheck.parmsEditorAttrs("BEHAV"+(theclasses.size()+1))+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}
@@ -177,8 +180,10 @@ public class AreaData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("AFFECT"+(i+1)));
 				str.append("</TD><TD WIDTH=50%>");
-				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=ADATA"+(i+1)+" VALUE=\""+theparm+"\">");
+				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=ADATA"+(i+1)+" VALUE=\""+theparm+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("AFFECT"+(i+1))+" ONKEYUP=\"EditAdata(this);\" ONCHANGE=\"EditAdata(this);\">");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=50%>");
@@ -194,7 +199,8 @@ public class AreaData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=50%>");
-			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=ADATA"+(theclasses.size()+1)+" VALUE=\"\">");
+			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=ADATA"+(theclasses.size()+1)+" VALUE=\"\""
+					+AbilityParmsCheck.parmsEditorAttrs("AFFECT"+(theclasses.size()+1))+" ONKEYUP=\"EditAdata(this);\" ONCHANGE=\"EditAdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}
@@ -204,7 +210,7 @@ public class AreaData extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final java.util.Map<String,String> parms=parseParms(parm);
@@ -249,9 +255,11 @@ public class AreaData extends StdWebMacro
 				}
 				if(parms.containsKey("HELP"))
 				{
-					String s=CMLib.help().getHelpText("AREA_"+A.Name(),null,false);
+					String s=CMLib.help().getHelpText("AREAHELP_"+A.Name(),null,false);
 					if(s==null)
-						s=CMLib.help().getHelpText("AREAHELP_"+A.Name(),null,false);
+						s=CMLib.help().getHelpText(A.Name(),null,false);
+					if(s==null)
+						s=CMLib.help().getHelpText("AREA_"+A.Name(),null,false);
 					int limit=78;
 					if(parms.containsKey("LIMIT"))
 						limit=CMath.s_int(parms.get("LIMIT"));
@@ -377,7 +385,7 @@ public class AreaData extends StdWebMacro
 					str.append("<OPTION VALUE=\"\"");
 					if((A.getRawCurrency()!=null)&&(A.getRawCurrency().length()==0))
 						str.append(" SELECTED");
-					str.append(L(">Default"));
+					str.append(">Default");
 					for(int i=1;i<CMLib.beanCounter().getAllCurrencies().size();i++)
 					{
 						final String s=CMLib.beanCounter().getAllCurrencies().get(i);
@@ -514,14 +522,14 @@ public class AreaData extends StdWebMacro
 					str.append(A.text());
 
 				if(parms.containsKey("COORDINATES") && (A instanceof SpaceObject))
-					str.append(CMParms.toListString(((SpaceObject)A).coordinates()));
+					str.append(CMParms.toListString(((SpaceObject)A).coordinates().toLongs()));
 
 				if(parms.containsKey("COORDINATES0") && (A instanceof SpaceObject))
-					str.append(((SpaceObject)A).coordinates()[0]);
+					str.append(((SpaceObject)A).coordinates().x().longValue());
 				if(parms.containsKey("COORDINATES1") && (A instanceof SpaceObject))
-					str.append(((SpaceObject)A).coordinates()[1]);
+					str.append(((SpaceObject)A).coordinates().y().longValue());
 				if(parms.containsKey("COORDINATES2") && (A instanceof SpaceObject))
-					str.append(((SpaceObject)A).coordinates()[2]);
+					str.append(((SpaceObject)A).coordinates().z().longValue());
 
 				if(parms.containsKey("RADIUS") && (A instanceof SpaceObject))
 					str.append(((SpaceObject)A).radius());
@@ -530,12 +538,14 @@ public class AreaData extends StdWebMacro
 					str.append(((SpaceObject)A).getMass());
 
 				if(parms.containsKey("DIRECTION") && (A instanceof SpaceObject))
-					str.append(CMParms.toListString(((SpaceObject)A).direction()));
+					str.append(CMParms.toListString(((SpaceObject)A).direction().toDoubles()));
 
 				if(parms.containsKey("DIRECTION0") && (A instanceof SpaceObject))
-					str.append(((SpaceObject)A).direction()[0]);
+					str.append(((SpaceObject)A).direction().xyd());
 				if(parms.containsKey("DIRECTION1") && (A instanceof SpaceObject))
-					str.append(((SpaceObject)A).direction()[1]);
+					str.append(((SpaceObject)A).direction().zd());
+
+				str.append(RoomData.getTags(A,httpReq,parms));
 
 				if(parms.containsKey("SPEED") && (A instanceof SpaceObject))
 					str.append(((SpaceObject)A).speed());

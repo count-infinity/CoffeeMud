@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -558,6 +558,15 @@ public interface MaterialLibrary extends CMLibrary
 	 */
 	public void adjustResourceName(Item I);
 
+	/**
+	 * Returns the simplest name/word for the resource, considering
+	 * its subtype.
+	 *
+	 * @param rscCode the resource code
+	 * @param subType the subtype
+	 * @return the simple resource word/name.
+	 */
+	public String makeResourceWord(final int rscCode, String subType);
 	/**
 	 * Returns a simplistic name for a raw material item of the given
 	 * resource and subtype.  The name is always broad, like "iron ore".

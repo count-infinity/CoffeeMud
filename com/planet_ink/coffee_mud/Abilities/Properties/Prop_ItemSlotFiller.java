@@ -3,6 +3,7 @@ package com.planet_ink.coffee_mud.Abilities.Properties;
 import com.planet_ink.coffee_mud.core.CMClass;
 import com.planet_ink.coffee_mud.core.CMLib;
 import com.planet_ink.coffee_mud.core.CMParms;
+import com.planet_ink.coffee_mud.core.CMStrings;
 import com.planet_ink.coffee_mud.core.collections.Converter;
 import com.planet_ink.coffee_mud.core.collections.ConvertingEnumeration;
 import com.planet_ink.coffee_mud.core.collections.IteratorEnumeration;
@@ -23,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.Race;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,6 +60,7 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 
 	protected int 			slotCount	= 1;
 	protected String		slotType	= "";
+	protected boolean		removable	= true;
 	protected Ability[] 	affects		= new Ability[0];
 	protected Physical		affected2	= null;
 	protected List<String>	skips		= new Vector<String>(0);
@@ -176,11 +178,44 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 		return affects;
 	}
 
+	protected String newText()
+	{
+		final StringBuilder str = new StringBuilder("");
+		if(slotCount>1)
+			str.append("NUM="+slotCount+" ");
+		if(slotType.length()>0)
+			str.append("TYPE=\""+slotType+"\" ");
+		str.append("REMOVABLE="+(""+removable).toUpperCase()+" ");
+		final StringBuilder skips = new StringBuilder("");
+		for(final String s : this.skips)
+			skips.append(","+CMStrings.escapeDQuotes(s));
+		if(skips.toString().trim().length()>0)
+			str.append("SKIPS=\""+skips.toString().substring(1).trim()+"\" ");
+		final StringBuilder adds = new StringBuilder("");
+		for(final Pair<String,String> p : this.adds)
+			adds.append(",").append(p.first).append("(").append(p.second).append(")");
+		if(adds.toString().trim().length()>0)
+			str.append("ADDS=\""+adds.toString().substring(1).trim()+"\" ");
+		return str.toString().trim();
+	}
+
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((NUM=[NUMBER(prompt=Slot Count/colh=Slots)])/"
+				+"(REMOVABLE=[CONFIRM(prompt=Removable/colh=Rem)])/"
+				+"(TYPE=(\")[STRING(prompt=Type/colh=Type)...](\"))/"
+				+"(SKIPS=(\")([ABILITY_ID(prompt=Skip/colh=Skip)]..,)(\"))/"
+				+"(ADDS=(\")(([ABILITY_ID(prompt=Ability ID/colh=Ability ID)](\\([STRINGORNULL(prompt=Args/colh=Arg)..\\)]\\)))..,)(\"))"
+				+")...)";
+	}
 	@Override
 	public void setMiscText(final String text)
 	{
 		slotCount = CMParms.getParmInt(text, "NUM", 1);
 		slotType= CMParms.getParmStr(text, "TYPE", "");
+		removable = CMParms.getParmBool(text, "REMOVABLE", true);
 		skips.clear();
 		skips.addAll(CMParms.parseCommas(CMParms.getParmStr(text, "SKIPS", "").toUpperCase(), true));
 		adds.clear();
@@ -299,15 +334,24 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 	{
 		if(isSlotted())
 		{
-			final Physical P=(affected2 != null)?affected2:host;
-			for(final Ability A : getAffects())
+			if(host instanceof MOB)
 			{
-				if((A!=null)&&(!A.ID().startsWith("Prop_ItemSlot")))
+				for(final Ability A : getAffects())
 				{
-					if(A.bubbleAffect())
+					if((A!=null)
+					&&(A.bubbleAffect())
+					&&(!A.ID().startsWith("Prop_ItemSlot")))
 						A.affectPhyStats(host, affectableStats);
-					else
-						A.affectPhyStats(P, affectableStats);
+				}
+			}
+			else
+			{
+				for(final Ability A : getAffects())
+				{
+					if((A!=null)
+					&&(!A.bubbleAffect())
+					&&(!A.ID().startsWith("Prop_ItemSlot")))
+						A.affectPhyStats(host, affectableStats);
 				}
 			}
 		}
@@ -321,7 +365,9 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 		{
 			for(final Ability A : getAffects())
 			{
-				if((A!=null)&&(!A.ID().startsWith("Prop_ItemSlot")))
+				if((A!=null)
+				&&(A.bubbleAffect())
+				&&(!A.ID().startsWith("Prop_ItemSlot")))
 					A.affectCharStats(affectedMOB, affectedStats);
 			}
 		}
@@ -335,7 +381,9 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 		{
 			for(final Ability A : getAffects())
 			{
-				if((A!=null)&&(!A.ID().startsWith("Prop_ItemSlot")))
+				if((A!=null)
+				&&(A.bubbleAffect())
+				&&(!A.ID().startsWith("Prop_ItemSlot")))
 					A.affectCharState(affectedMOB, affectedState);
 			}
 		}
@@ -345,13 +393,22 @@ public class Prop_ItemSlotFiller extends Property implements AbilityContainer
 	@Override
 	public void addAbility(final Ability to)
 	{
-		throw new java.lang.UnsupportedOperationException();
+		adds.add(new Pair<String,String>(to.ID(),to.text()));
+		super.miscText = newText();
+		this.affects = null;
 	}
 
 	@Override
 	public void delAbility(final Ability to)
 	{
-		throw new java.lang.UnsupportedOperationException();
+		for(final Iterator<Pair<String,String>> i=adds.iterator();i.hasNext();)
+		{
+			final Pair<String,String> p=i.next();
+			if(p.first.equalsIgnoreCase(to.ID()) && p.second.equalsIgnoreCase(to.text()))
+				i.remove();
+		}
+		super.miscText = newText();
+		this.affects = null;
 	}
 
 	@Override

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,13 @@ public class WimpyAggressive extends Aggressive
 		super.setParms(newParms);
 		tickWait=CMParms.getParmInt(newParms,"delay",0);
 		tickDown=tickWait;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		// does not need to handle 'delay' as superclass already does.
+		return super.parmsFormat();
 	}
 
 	public static void pickAWimpyFight(final MOB observer, final boolean mobKiller, final boolean misBehave, final String attackMsg, final CompiledZMask zapMask)

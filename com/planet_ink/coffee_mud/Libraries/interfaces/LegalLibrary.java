@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -43,29 +43,6 @@ import java.util.*;
  */
 public interface LegalLibrary extends CMLibrary
 {
-	/**
-	 * The default room description for a room for sale
-	 * These get localized later.
-	 */
-	public final static String SALESTR=" This lot is for sale (look id).";
-
-	/**
-	 * The default room description for a room for rent
-	 * These get localized later.
-	 */
-	public final static String RENTSTR=" This lot (look id) is for rent on a monthly basis.";
-
-	/**
-	 * The default room title for an indoor room
-	 * These get localized later.
-	 */
-	public final static String INDOORSTR=" An empty room";
-
-	/**
-	 * The default room title for an outdoor room
-	 * These get localized later.
-	 */
-	public final static String OUTDOORSTR=" An empty plot";
 
 	/**
 	 * If a room is in an area subject to law and order,
@@ -480,10 +457,10 @@ public interface LegalLibrary extends CMLibrary
 	 * @see LegalLibrary#doesHaveWeakPrivilegesWith(MOB, PrivateProperty)
 	 *
 	 * @param mob the mob to check possible item ownership of
-	 * @param item the item to check
+	 * @param E the item to check
 	 * @return true if there is some sort of ownership privilege
 	 */
-	public boolean mayOwnThisItem(MOB mob, Item item);
+	public boolean mayOwnThisItem(MOB mob, Environmental E);
 
 	/**
 	 * Someone is considered the direct owner if they are the named owner.

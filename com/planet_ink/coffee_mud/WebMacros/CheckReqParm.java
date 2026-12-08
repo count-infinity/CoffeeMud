@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -44,13 +44,14 @@ public class CheckReqParm extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		final java.util.Map<String,String> parms=parseParms(parm);
+		final PairSVector<String,String> parms=parseOrderedParms(parm,false);
 		Boolean finalCondition=null;
-		for(String key : parms.keySet())
+		for(final Pair<String,String> p : parms)
 		{
+			String key = p.first;
 			if(key.length()==0)
 				continue;
-			final String equals=parms.get(key);
+			final String equals=p.second;
 			boolean not=false;
 			boolean thisCondition=true;
 			boolean orCondition=false;

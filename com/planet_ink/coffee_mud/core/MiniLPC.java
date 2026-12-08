@@ -9,7 +9,7 @@ import java.util.TreeMap;
 import java.lang.reflect.*;
 
 /*
-   Copyright 2024-2024 Bo Zimmerman
+   Copyright 2024-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -942,20 +942,21 @@ public class MiniLPC
 	 */
 	public String fromPOJOtoLPC(final Object o)
 	{
+		if((o==null)||(o.getClass()==null))
+			return "";
 		final StringBuilder str=new StringBuilder("");
 		str.append("([");
 		final Field[] fields = o.getClass().getDeclaredFields();
+		if(fields==null)
+			return "([])";
 		for(final Field field : fields)
 		{
 			try
 			{
-				field.setAccessible(true);
-				if(field.isAccessible())
-				{
-					str.append("\"").append(field.getName()).append("\":");
-					str.append(fromPOJOFieldtoLPC(field.getType(),field.get(o)));
-					str.append(",");
-				}
+				try {  field.setAccessible(true);}catch(final Exception e) {}
+				str.append("\"").append(field.getName()).append("\":");
+				str.append(fromPOJOFieldtoLPC(field.getType(),field.get(o)));
+				str.append(",");
 			}
 			catch (final IllegalArgumentException e)
 			{
@@ -991,10 +992,9 @@ public class MiniLPC
 		{
 			try
 			{
-				field.setAccessible(true);
-				if(field.isAccessible() && lpcObj.containsKey(field.getName()))
+				try {  field.setAccessible(true);}catch(final Exception e) {}
+				if(lpcObj.containsKey(field.getName()))
 				{
-
 					final Object jo = lpcObj.get(field.getName());
 					if((jo == null) || (jo == MiniLPC.NULL))
 						field.set(o, null);
@@ -1131,7 +1131,7 @@ public class MiniLPC
 			}
 			catch (final IllegalAccessException e)
 			{
-				throw new MLPCException(e.getMessage(),e);
+				// just continue
 			}
 			catch (final InstantiationException e)
 			{

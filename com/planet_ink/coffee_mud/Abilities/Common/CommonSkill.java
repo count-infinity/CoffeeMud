@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -68,13 +68,15 @@ public class CommonSkill extends StdAbility
 	protected static Item						fakeFire		= null;
 	protected static final List<String>			uninvokeEmpties	= new ReadOnlyList<String>(new ArrayList<String>(0));
 
+	private static final String DEFAULT_WORKING_WORD = CMLib.lang().L("working");
+
 	protected volatile Room	activityRoom	= null;
 	protected boolean		aborted			= false;
 	protected boolean		helping			= false;
 	protected boolean		bundling		= false;
 	public Ability			helpingAbility	= null;
 	protected volatile int	tickUp			= 0;
-	protected String		verb			= L("working");
+	protected String		verb			= DEFAULT_WORKING_WORD;
 	protected String		playSound		= null;
 	protected int			bonusYield		= 0;
 	protected volatile int	lastBaseDuration= 0;
@@ -90,7 +92,10 @@ public class CommonSkill extends StdAbility
 		return Ability.QUALITY_INDIFFERENT;
 	}
 
-	protected String displayText = L("(Doing something productive)");
+
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Doing something productive)");
+
+	protected String displayText = DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public String displayText()
@@ -296,8 +301,13 @@ public class CommonSkill extends StdAbility
 		List<List<String>> V=(List<List<String>>)Resources.getResource("PARSED_RECIPE: "+filename);
 		if(V==null)
 		{
-			final StringBuffer str=new CMFile(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS).text();
-			V=new ReadOnlyList<List<String>>(loadList(str));
+			final List<List<String>> frecipes = new ArrayList<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				frecipes.addAll(loadList(str));
+			}
+			V=new ReadOnlyList<List<String>>(frecipes);
 			if((V.size()==0)
 			&&(!ID().equals("GenCraftSkill"))
 			&&(!ID().endsWith("Costuming")))
@@ -363,35 +373,7 @@ public class CommonSkill extends StdAbility
 		if(buildingI instanceof RawMaterial)
 			buildingI.setSecretIdentity(buildingI.name());
 		else
-			buildingI.setSecretIdentity(getBrand(mob));
-	}
-
-	protected String getBrand(final Item buildingI)
-	{
-		if(buildingI != null)
-		{
-			final Ability A=buildingI.fetchEffect("Copyright");
-			if((A!=null)&&(A.text().length()>0))
-				return A.text();
-			final int x=buildingI.rawSecretIdentity().indexOf(ItemCraftor.CRAFTING_BRAND_STR_PREFIX);
-			if(x>=0)
-			{
-				final int y=buildingI.rawSecretIdentity().indexOf('.',x+ItemCraftor.CRAFTING_BRAND_STR_PREFIX.length());
-				if(y>=0)
-				{
-					return buildingI.rawSecretIdentity().substring(x,y);
-				}
-			}
-		}
-		return "";
-	}
-
-	protected String getBrand(final MOB mob)
-	{
-		if(mob==null)
-			return L(ItemCraftor.CRAFTING_BRAND_STR_ANON);
-		else
-			return L(ItemCraftor.CRAFTING_BRAND_STR_NAME,mob.Name());
+			buildingI.setSecretIdentity(CMLib.ableParms().createCraftingBrand(mob));
 	}
 
 	protected void commonEmote(final MOB mob, final String str)
@@ -519,7 +501,7 @@ public class CommonSkill extends StdAbility
 	public Item getRequiredFire(final MOB mob,final int autoGenerate)
 	{
 		if((autoGenerate>0)
-		||((this instanceof CraftingSkill)&&(!((CraftingSkill)this).fireRequired)))
+		||((this instanceof CraftingSkill)&&(!((CraftingSkill)this).isFireRequired())))
 		{
 			if(fakeFire != null)
 				return fakeFire;
@@ -896,13 +878,13 @@ public class CommonSkill extends StdAbility
 			if((!allowedInTheDark())
 			&&(!CMLib.flags().canBeSeenBy(mob.location(),mob)))
 			{
-				commonTelL(mob,"<S-NAME> can't see to do that!");
+				commonFaiL(mob,commands,"<S-NAME> can't see to do that!");
 				return false;
 			}
 			if((CMLib.flags().isSitting(mob)&&(!canBeDoneSittingDown()))
 			||CMLib.flags().isSleeping(mob))
 			{
-				commonTelL(mob,"You need to stand up!");
+				commonFaiL(mob,commands,"You need to stand up!");
 				return false;
 			}
 			for(final Enumeration<Ability> a=mob.personalEffects();a.hasMoreElements();)
@@ -928,28 +910,28 @@ public class CommonSkill extends StdAbility
 		if(mob.curState().getMana()<consumed[Ability.USAGEINDEX_MANA])
 		{
 			if(mob.maxState().getMana()==consumed[Ability.USAGEINDEX_MANA])
-				mob.tell(L("You must be at full mana to do that."));
+				commonTelL(mob,"You must be at full mana to do that.");
 			else
-				mob.tell(L("You don't have enough mana to do that."));
+				commonFaiL(mob,commands,"You don't have enough mana to do that.");
 			return false;
 		}
 		if(mob.curState().getMovement()<consumed[Ability.USAGEINDEX_MOVEMENT])
 		{
 			if(mob.maxState().getMovement()==consumed[Ability.USAGEINDEX_MOVEMENT])
-				mob.tell(L("You must be at full movement to do that."));
+				commonTelL(mob,"You must be at full movement to do that.");
 			else
-				mob.tell(L("You don't have enough movement to do that.  You are too tired."));
+				commonFaiL(mob,commands,"You don't have enough movement to do that.  You are too tired.");
 			return false;
 		}
 		if(mob.curState().getHitPoints()<consumed[Ability.USAGEINDEX_HITPOINTS])
 		{
 			if(mob.maxState().getHitPoints()==consumed[Ability.USAGEINDEX_HITPOINTS])
-				mob.tell(L("You must be at full health to do that."));
+				commonTelL(mob,"You must be at full health to do that.");
 			else
-				mob.tell(L("You don't have enough hit points to do that."));
+				commonFaiL(mob,commands,"You don't have enough hit points to do that.");
 			return false;
 		}
-		if(!checkComponents(mob))
+		if(!checkComponents(mob,commands))
 			return false;
 		mob.curState().adjMana(-consumed[0],mob.maxState());
 		mob.curState().adjMovement(-consumed[1],mob.maxState());

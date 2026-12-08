@@ -2,6 +2,7 @@ package com.planet_ink.coffee_mud.core.database;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMProps.Bool;
+import com.planet_ink.coffee_mud.core.CMProps.HostState;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.database.DBConnector.DBPreparedBatchEntry;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -23,7 +24,7 @@ import java.sql.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -102,7 +103,7 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -121,7 +122,10 @@ public class RoomLoader
 			while(R.next())
 			{
 				final String areaName=DBConnections.getRes(R,"CMAREA");
+				final String oldName = A.Name();
 				A.setName(areaName);
+				if(!oldName.equals(areaName))
+					CMLib.map().renamedArea(A);
 				A.setClimateType((int)DBConnections.getLongRes(R,"CMCLIM"));
 				A.setSubOpList(DBConnections.getRes(R,"CMSUBS"));
 				A.setDescription(DBConnections.getRes(R,"CMDESC"));
@@ -131,7 +135,7 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -166,6 +170,39 @@ public class RoomLoader
 			thisRoom.recoverRoomStats();
 		}
 		return true;
+	}
+
+	public List<String> findTaggedObjectRooms(final String tag)
+	{
+		final String cleanTag = DB.injectionClean(tag);
+		final Set<String> rooms = new TreeSet<String>();
+		DBConnection D = null;
+		try
+		{
+			D = DB.DBFetch();
+			ResultSet R = D.query("SELECT CMROID FROM CMROOM WHERE CMROTX LIKE '%<TAG>" + cleanTag + "</TAG>%'");
+			while (R.next())
+				rooms.add(DBConnections.getRes(R, "CMROID"));
+			R = D.query("SELECT CMROID FROM CMROIT WHERE CMITTX LIKE '%<TAG>" + cleanTag + "</TAG>%'");
+			while (R.next())
+				rooms.add(DBConnections.getRes(R, "CMROID"));
+			R = D.query("SELECT CMROID FROM CMROCH WHERE CMCHTX LIKE '%<TAG>" + cleanTag + "</TAG>%'");
+			while (R.next())
+				rooms.add(DBConnections.getRes(R, "CMROID"));
+			R = D.query("SELECT CMROID FROM CMROEX WHERE CMEXTX LIKE '%<TAG>" + cleanTag + "</TAG>%'");
+			while (R.next())
+				rooms.add(DBConnections.getRes(R, "CMROID"));
+		}
+		catch (final SQLException sqle)
+		{
+			Log.errOut("RoomSet", sqle);
+			return null;
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		return new XArrayList<String>(rooms);
 	}
 
 	public Area DBReadAreaObject(String areaName)
@@ -206,11 +243,11 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		catch(final Exception sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -269,11 +306,11 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		catch(final Exception sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -718,8 +755,8 @@ public class RoomLoader
 				{
 					if((unloadedRooms!=null)&&(!unloadedRooms.contains(roomID)))
 					{
-						if((!CMProps.getBoolVar(Bool.MUDSTARTED))
-						&&(!CMProps.getBoolVar(Bool.MUDSHUTTINGDOWN)))
+						if((!CMProps.isState(HostState.RUNNING))
+						&&(!CMProps.isState(HostState.SHUTTINGDOWN)))
 							badRoomIDs.add(roomID);
 						else
 							Log.errOut("Room","Couldn't set "+direction+" exit for unknown room '"+roomID+"'");
@@ -859,7 +896,7 @@ public class RoomLoader
 		for(final String badRoomId : badRoomIDs)
 		{
 			Log.errOut("RoomLoader","Deleted exits for unknown room #"+badRoomId);
-			DB.update("DELETE FROM CMROEX WHERE CMROID='"+badRoomId+"';");
+			DB.update("DELETE FROM CMROEX WHERE CMROID='"+badRoomId+"'");
 		}
 	}
 
@@ -1154,7 +1191,7 @@ public class RoomLoader
 					else
 					{
 						room.addInhabitant((MOB)P);
-						((MOB)P).recoverPhyStats();
+						P.recoverPhyStats();
 						((MOB)P).recoverMaxState();
 						((MOB)P).recoverCharStats();
 						((MOB)P).resetToMaxState();
@@ -1627,6 +1664,87 @@ public class RoomLoader
 		return contents;
 	}
 
+	public List<Room> DBReadAreaNavStructure(final String areaName)
+	{
+		final List<Room> rooms = new ArrayList<Room>();
+		DBConnection D = null;
+		try
+		{
+			final Area fakeArea = CMClass.getAreaType("StdArea");
+			fakeArea.setName(areaName);
+			D = DB.DBFetch();
+			final TreeMap<String, Room> areaRooms = new TreeMap<String, Room>();
+			final Set<String> idStarts = new TreeSet<String>();
+			ResultSet R = D.query("SELECT CMROID, CMLOID, CMROTX FROM CMROOM WHERE CMAREA='" + DB.injectionClean(areaName) + "'");
+			while (R.next())
+			{
+				final String roomID = R.getString("CMROID");
+				final int x = roomID.indexOf('#');
+				if(x<0)
+					idStarts.add(roomID);
+				else
+					idStarts.add(roomID.substring(0,x));
+				Room room = CMClass.getLocale(R.getString("CMLOID"));
+				if(room instanceof AutoGenArea)
+					room = CMClass.getLocale("StdGrid");
+				if (room != null)
+				{
+					room.setRoomID(roomID);
+					room.setArea(fakeArea);
+					rooms.add(room);
+					room.setMiscText(R.getString("CMROTX"));
+					room.delAllBehaviors();
+					areaRooms.put(roomID, room);
+				}
+			}
+			R.close();
+			final StringBuilder whereClause = new StringBuilder("");
+			for(final String idStart : idStarts)
+			{
+				if(whereClause.length() > 0)
+					whereClause.append(" OR ");
+				whereClause.append("CMROID LIKE '").append(idStart).append("%'");
+			}
+			R = D.query("SELECT * FROM CMROEX WHERE " + whereClause.toString());
+			while (R.next())
+			{
+				final String roomID = R.getString("CMROID");
+				final Room room = areaRooms.get(roomID);
+				if (room != null)
+				{
+					final String exitID = R.getString("CMEXID");
+					final Exit exit = CMClass.getExit(exitID);
+					if (exit != null)
+					{
+						final String nextRoomID = R.getString("CMNRID");
+						if (nextRoomID.length() > 0)
+						{
+							Room nextRoom = areaRooms.get(nextRoomID);
+							if(nextRoom == null)
+								nextRoom = CMLib.map().getRoom(nextRoomID);
+							if(nextRoom != null)
+							{
+								final int dir  = R.getInt("CMDIRE");
+								room.setRawExit(dir, exit);
+								room.setRawDoor(dir, nextRoom);
+							}
+						}
+					}
+				}
+			}
+			R.close();
+		}
+		catch (final SQLException sqle)
+		{
+			Log.errOut( sqle);
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		return rooms;
+	}
+
 	protected List<String> DBReadAreaRoomIDs(final String areaName)
 	{
 		final List<String> lst=new ArrayList<String>();
@@ -1644,7 +1762,7 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -1721,7 +1839,7 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -1800,7 +1918,7 @@ public class RoomLoader
 		}
 		catch(final SQLException sqle)
 		{
-			Log.errOut("Area",sqle);
+			Log.errOut(sqle);
 		}
 		finally
 		{
@@ -2305,6 +2423,46 @@ public class RoomLoader
 		+"AND CMITNM='"+keyName+"'");
 	}
 
+	public List<String> DBFindRoomItemLocs(final String roomMask, final String classID, final String textLike)
+	{
+		final StringBuilder sql = new StringBuilder("SELECT CMROID FROM CMROIT ");
+		final List<String> clauses = new ArrayList<String>(3);
+		if((roomMask != null) && (roomMask.length()>0))
+			clauses.add("CMROID LIKE '"+DB.injectionClean(roomMask)+"%' ");
+		if((classID != null)&&(classID.length()>0))
+			clauses.add("CMITID = '"+DB.injectionClean(classID)+"' ");
+		if((textLike != null)&&(textLike.length()>0))
+			clauses.add("CMITTX LIKE '%"+DB.injectionClean(textLike)+"%' ");
+		if(clauses.size()>0)
+		{
+			sql.append("WHERE ");
+			for(int i=0;i<clauses.size();i++)
+			{
+				if(i>0)
+					sql.append("AND ");
+				sql.append(clauses.get(i));
+			}
+		}
+		final List<String> rooms = new Vector<String>();
+		DBConnection D=null;
+		try
+		{
+			D=DB.DBFetch();
+			final ResultSet R=D.query(sql.toString());
+			while(R.next())
+				rooms.add(R.getString("CMROID"));
+		}
+		catch(final SQLException e)
+		{
+
+		}
+		finally
+		{
+			DB.DBDone(D);
+		}
+		return rooms;
+	}
+
 	public void DBUpdateRoomItem(final String roomID, final Item item)
 	{
 		if((roomID==null)||(!item.isSavable())||(item.amDestroyed()))
@@ -2375,21 +2533,21 @@ public class RoomLoader
 	protected List<String> getRoomDeleteStrings(final String roomID)
 	{
 		return new XVector<String>(
-			"DELETE FROM CMROEX WHERE CMROID='"+roomID+"';",
-			"DELETE FROM CMROEX WHERE CMNRID='"+roomID+"';",
-			"DELETE FROM CMROCH WHERE CMROID='"+roomID+"';",
-			"DELETE FROM CMROIT WHERE CMROID='"+roomID+"';"
+			"DELETE FROM CMROEX WHERE CMROID='"+roomID+"'",
+			"DELETE FROM CMROEX WHERE CMNRID='"+roomID+"'",
+			"DELETE FROM CMROCH WHERE CMROID='"+roomID+"'",
+			"DELETE FROM CMROIT WHERE CMROID='"+roomID+"'"
 		);
 	}
 
 	protected List<String> getRoomDeleteQueries(final String roomID)
 	{
 		return new XVector<String>(
-			"SELECT * FROM CMROCH WHERE CMROID='"+roomID+"';",
-			"SELECT * FROM CMROEX WHERE CMROID='"+roomID+"';",
-			"SELECT * FROM CMROEX WHERE CMNRID='"+roomID+"';",
-			"SELECT * FROM CMROIT WHERE CMROID='"+roomID+"';",
-			"SELECT * FROM CMROOM WHERE CMROID='"+roomID+"';"
+			"SELECT * FROM CMROCH WHERE CMROID='"+roomID+"'",
+			"SELECT * FROM CMROEX WHERE CMROID='"+roomID+"'",
+			"SELECT * FROM CMROEX WHERE CMNRID='"+roomID+"'",
+			"SELECT * FROM CMROIT WHERE CMROID='"+roomID+"'",
+			"SELECT * FROM CMROOM WHERE CMROID='"+roomID+"'"
 		);
 	}
 
@@ -2408,7 +2566,7 @@ public class RoomLoader
 		{
 			for(final String update : getRoomDeleteStrings(room.roomID()))
 				DB.update(update);
-			DB.update("DELETE FROM CMROOM WHERE CMROID='"+room.roomID()+"';");
+			DB.update("DELETE FROM CMROOM WHERE CMROID='"+room.roomID()+"'");
 			total = 0;
 			for(final String query : getRoomDeleteQueries(room.roomID()))
 				total += (DB.queryRows(query)>0?1:0);
@@ -2426,7 +2584,7 @@ public class RoomLoader
 	{
 		return new XVector<String>(
 			"DELETE FROM CMAREA WHERE CMAREA='"+areaName+"'",
-			"DELETE FROM CMPDAT WHERE CMPLID='"+areaName+"' AND CMSECT='TIMECLOCK'"
+			"DELETE FROM CMADAT WHERE CMAREA='"+areaName+"'"
 		);
 	}
 

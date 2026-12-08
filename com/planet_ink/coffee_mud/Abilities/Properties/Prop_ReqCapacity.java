@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -92,6 +92,17 @@ public class Prop_ReqCapacity extends Property implements TriggeredAffect
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			   +"[NUMBER(prompt=Num People/colh=People)])"
+			   +"/(([PEOPLE/players/mobs/items/siegeweapons/rooms/room/weight]"
+			   +"=[NUMBER(prompt=Count/colh=Count)](, ))"
+			   +"/([indoor/droponly/containersok]=[CONFIRM(prompt=Boolean/colh=Bool)](, )))"
+			   +")...)";
+	}
+
+	@Override
 	public void setMiscText(final String txt)
 	{
 		super.setMiscText(txt);
@@ -115,7 +126,7 @@ public class Prop_ReqCapacity extends Property implements TriggeredAffect
 			mobCap=CMParms.getParmInt(txt,"mobs",mobCap);
 			itemCap=CMParms.getParmInt(txt,"items",itemCap);
 			siegeCap=CMParms.getParmInt(txt,"siegeweapons",itemCap);
-			roomLimit=CMParms.getParmInt(txt,"rooms",roomLimit);
+			roomLimit=CMParms.getParmInt(txt,"room",roomLimit);
 			maxWeight=CMParms.getParmInt(txt,"weight",maxWeight);
 			indoorOnly=CMParms.getParmBool(txt,"indoor",indoorOnly);
 			containersOk=CMParms.getParmBool(txt,"droponly",containersOk)||CMParms.getParmBool(txt,"containersok",containersOk);
@@ -400,8 +411,8 @@ public class Prop_ReqCapacity extends Property implements TriggeredAffect
 						msg.source().tell(L("No more people can fit in there."));
 						if(msg.source().isMonster())
 						{
-							final MOB M=msg.source().amUltimatelyFollowing();
-							if((M!=null)&&(!M.isMonster())&&(M.location()==(Room)msg.target()))
+							final MOB M=msg.source().getGroupLeader();
+							if((M!=msg.source())&&(!M.isMonster())&&(M.location()==(Room)msg.target()))
 								M.tell(L("No more people can fit in here."));
 						}
 						return false;
@@ -415,8 +426,8 @@ public class Prop_ReqCapacity extends Property implements TriggeredAffect
 					&& (((Room)msg.target()).numInhabitants()-((Room)msg.target()).numPCInhabitants())>=mobCap)
 					{
 						msg.source().tell(L("No more MOBs can fit in there."));
-						final MOB M=msg.source().amUltimatelyFollowing();
-						if((M!=null)
+						final MOB M=msg.source().getGroupLeader();
+						if((M!=msg.source())
 						&&(!M.isMonster())
 						&&(M.location()==(Room)msg.target()))
 							M.tell(L("No more people can fit in here."));

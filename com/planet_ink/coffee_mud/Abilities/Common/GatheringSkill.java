@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,7 +66,8 @@ public class GatheringSkill extends CommonSkill
 	protected static final Map<String, int[]>			supportedMaterials	= new Hashtable<String, int[]>();
 	protected static final Map<String, int[]>			supportedUseRscs	= new Hashtable<String, int[]>();
 
-	protected static TreeMap<Room,Quad<Room,Integer,short[],Long>> roomSpamCounter = new TreeMap<Room,Quad<Room,Integer,short[],Long>>();
+	protected static final long EXPIRE_DURATION = (30 * 60 * 1000);
+	protected static Map<Room,Quad<Room,Integer,short[],Long>> roomSpamCounter = new ExpireHashMap<Room,Quad<Room,Integer,short[],Long>>(EXPIRE_DURATION);
 
 	public GatheringSkill()
 	{
@@ -132,7 +133,7 @@ public class GatheringSkill extends CommonSkill
 			final Quad<Room,Integer,short[],Long> curRecord = roomSpamCounter.get(R);
 			if(curRecord == null)
 			{
-				final Long expirationTime = Long.valueOf(now + (30 * 60 * 1000)); // intentional
+				final Long expirationTime = Long.valueOf(now + EXPIRE_DURATION); // intentional
 				final short[] first = new short[] {1};
 				final Quad<Room,Integer,short[],Long> record = new Quad<Room,Integer,short[],Long>(R,Integer.valueOf(R.myResource()),first,expirationTime);
 				roomSpamCounter.put(R, record);
@@ -275,7 +276,7 @@ public class GatheringSkill extends CommonSkill
 			supportedResources.put(ID(), empty);
 			return empty;
 		}
-		final List<Integer> maskV=new Vector<Integer>();
+		final List<Integer> finalListV=new Vector<Integer>();
 		String str=mask;
 		while(mask.length()>0)
 		{
@@ -296,7 +297,7 @@ public class GatheringSkill extends CommonSkill
 					final int rsc=RawMaterial.CODES.FIND_IgnoreCase(str.substring(1));
 					if(rsc>=0)
 					{
-						maskV.add(Integer.valueOf(rsc));
+						finalListV.add(Integer.valueOf(rsc));
 						found=true;
 					}
 				}
@@ -318,9 +319,9 @@ public class GatheringSkill extends CommonSkill
 					final RawMaterial.Material m=RawMaterial.Material.findIgnoreCase(str);
 					if(m!=null)
 					{
-						final List<Integer> rscs=new XVector<Integer>(RawMaterial.CODES.COMPOSE_RESOURCES(m.mask()));
-						maskV.addAll(rscs);
-						maskV.removeAll(notResources);
+						final List<Integer> rscs=new XArrayList<Integer>(RawMaterial.CODES.COMPOSE_RESOURCES(m.mask()));
+						finalListV.addAll(rscs);
+						finalListV.removeAll(notResources);
 						found=rscs.size()>0;
 					}
 				}
@@ -328,12 +329,12 @@ public class GatheringSkill extends CommonSkill
 				{
 					final int rsc=RawMaterial.CODES.FIND_IgnoreCase(str);
 					if(rsc>=0)
-						maskV.add(Integer.valueOf(rsc));
+						finalListV.add(Integer.valueOf(rsc));
 				}
 			}
 		}
 		// sort, reverse, so most freq->least
-		Collections.sort(maskV,new Comparator<Integer>()
+		Collections.sort(finalListV,new Comparator<Integer>()
 		{
 			@Override
 			public int compare(final Integer o1, final Integer o2)
@@ -357,8 +358,8 @@ public class GatheringSkill extends CommonSkill
 				return 1;
 			}
 		});
-		supportedResources.put(ID(),maskV);
-		return maskV;
+		supportedResources.put(ID(),finalListV);
+		return finalListV;
 	}
 
 	public boolean bundle(final MOB mob, final List<String> what)
@@ -377,6 +378,7 @@ public class GatheringSkill extends CommonSkill
 			commonTelL(mob,"@x1 is not an appropriate amount.",""+amount);
 			return false;
 		}
+		int weightHere=0;
 		int numHere=0;
 		final Room R=mob.location();
 		if(R==null)
@@ -388,7 +390,7 @@ public class GatheringSkill extends CommonSkill
 		Item foundAnyway=null;
 		final List<RawMaterial> allFound=new ArrayList<RawMaterial>();
 		final List<Integer> maskV=myResources();
-		final Hashtable<String,Ability> foundAblesH=new Hashtable<String,Ability>();
+		final Map<String,Ability> foundAblesH=new TreeMap<String,Ability>();
 		Ability A=null;
 		long lowestNonZeroFoodNumber=Long.MAX_VALUE;
 		int count=name.lastIndexOf('.');
@@ -431,15 +433,19 @@ public class GatheringSkill extends CommonSkill
 							foundAblesH.put(A.ID(),A);
 					}
 					foundResource=I.material();
-					numHere+=I.phyStats().weight();
+					weightHere+=I.phyStats().weight();
+					numHere++;
 					foundSubType=((RawMaterial)I).getSubType();
 					foundSecret=I.rawSecretIdentity();
 					allFound.add((RawMaterial)I);
 				}
 			}
 		}
-		if((numHere==0)||(foundResource<0))
+		if((weightHere==0)||(foundResource<0))
 		{
+			if((numHere > 0)&&(foundAnyway!=null))
+				commonTelL(mob,"You can't bundle weightless @x1 with this skill.",foundAnyway.name());
+			else
 			if(foundAnyway!=null)
 				commonTelL(mob,"You can't bundle @x1 with this skill.",foundAnyway.name());
 			else
@@ -447,10 +453,10 @@ public class GatheringSkill extends CommonSkill
 			return false;
 		}
 		if(amount==Integer.MAX_VALUE)
-			amount=numHere;
-		if(numHere<amount)
+			amount=weightHere;
+		if(weightHere<amount)
 		{
-			commonTelL(mob,"You only see @x1 pounds of @x2 on the ground here.",""+numHere,name);
+			commonTelL(mob,"You only see @x1 pounds of @x2 on the ground here.",""+weightHere,name);
 			return false;
 		}
 		if(allFound.size()==1)
@@ -460,7 +466,8 @@ public class GatheringSkill extends CommonSkill
 		}
 		if(lowestNonZeroFoodNumber==Long.MAX_VALUE)
 			lowestNonZeroFoodNumber=0;
-		final Item I=(Item)CMLib.materials().makeResource(foundResource,Integer.toString(mob.location().domainType()),true,foundSecret,foundSubType);
+		final Item I=(Item)CMLib.materials().makeResource(foundResource,
+				Integer.toString(mob.location().domainType()),true,foundSecret,foundSubType);
 		if(I==null)
 		{
 			commonTelL(mob,"You could not bundle @x1 due to @x2 being an invalid resource code.  Bug it!",name,""+foundResource);
@@ -493,8 +500,13 @@ public class GatheringSkill extends CommonSkill
 		}
 		if(I instanceof Decayable)
 			((Decayable)I).setDecayTime(lowestNonZeroFoodNumber);
-		for(final Enumeration<String> e=foundAblesH.keys();e.hasMoreElements();)
-			I.addNonUninvokableEffect((Ability)((Environmental)foundAblesH.get(e.nextElement())).copyOf());
+		for(final String key : foundAblesH.keySet())
+		{
+			final Ability oldA = foundAblesH.get(key);
+			final Ability newA = (Ability)oldA.copyOf();
+			newA.setMiscText(oldA.text());
+			I.addNonUninvokableEffect(newA);
+		}
 		R.recoverRoomStats();
 		return true;
 	}

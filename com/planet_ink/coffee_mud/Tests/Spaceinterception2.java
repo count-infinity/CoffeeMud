@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -75,17 +75,17 @@ public class Spaceinterception2 extends StdTest
 			final long radius=obj1.radius()+obj2.radius();
 			for(int i=0;i<3;i++)
 			{
-				obj1.coordinates()[i]=Math.abs(rand.nextInt(50000));
-				obj2.coordinates()[i]=Math.abs(rand.nextInt(50000));
+				obj1.coordinates().set(i,Math.abs(rand.nextInt(50000)));
+				obj2.coordinates().set(i,Math.abs(rand.nextInt(50000)));
 			}
-			obj2.direction()[0]=Math.abs(rand.nextDouble() * Math.PI * 2);
-			obj2.direction()[1]=Math.abs(rand.nextDouble() * Math.PI);
+			obj2.direction().xy(Math.abs(rand.nextDouble() * Math.PI * 2));
+			obj2.direction().z(Math.abs(rand.nextDouble() * Math.PI));
 			obj2.setSpeed(300+rand.nextInt(300));
-			final Pair<double[], Long> pair = space.calculateIntercept(obj1, obj2, 1000, maxTicks);
+			final Pair<Dir3D, Long> pair = space.calculateIntercept(obj1, obj2, 1000, maxTicks);
 			if(pair == null)
 			{
-				return ("Failed #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates())
-						+": "+CMLib.english().directionDescShort(obj2.direction())
+				return ("Failed #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates().toLongs())
+						+": "+CMLib.english().directionDescShort(obj2.direction().toDoubles())
 						+": "+obj2.speed());
 			}
 			else
@@ -95,9 +95,11 @@ public class Spaceinterception2 extends StdTest
 				obj1.setSpeed(pair.second.longValue());
 				if(!space.canMaybeIntercept(obj1, obj2, maxTicks, pair.second.longValue()))
 				{
-					mob.tell("Stupid #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates())
-							+": "+CMLib.english().directionDescShort(obj2.direction())
-							+": "+obj2.speed());
+					mob.tell(L("Stupid #@x1: @x2: @x3: @x4",
+							""+tests,
+							CMLib.english().coordDescShort(obj2.coordinates().toLongs()),
+							CMLib.english().directionDescShort(obj2.direction().toDoubles()),
+							""+obj2.speed()));
 					continue;
 				}
 				int atti=0;
@@ -113,7 +115,7 @@ public class Spaceinterception2 extends StdTest
 					{
 						CMLib.space().delObjectInSpace(obj1);
 					}
-					final long[] oldCoords1=obj1.coordinates().clone();
+					final Coord3D oldCoords1=obj1.coordinates().copyOf();
 					obj1.setCoords(space.moveSpaceObject(oldCoords1, obj1.direction(), Math.round(obj1.speed())));
 					final double x=space.getMinDistanceFrom(oldCoords1, obj1.coordinates(), obj2.coordinates());
 					if(x<radius)
@@ -125,21 +127,21 @@ public class Spaceinterception2 extends StdTest
 				}
 				if(atti>=maxTicks)
 				{
-					return ("Failed #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates())
-							+": "+CMLib.english().directionDescShort(obj2.direction())
+					return ("Failed #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates().toLongs())
+							+": "+CMLib.english().directionDescShort(obj2.direction().toDoubles())
 							+": "+obj2.speed());
 				}
 				else
 				{
-					//mob.tell("Passed #"+tests+": "+CMLib.english().coordDescShort(obj2.coordinates())
-					//		+": "+CMLib.english().directionDescShort(obj2.direction())
-					//		+": "+obj2.speed());
+					//mob.tell(L("Passed #@x1: @x2: @x3: @x4",tests,CMLib.english().coordDescShort(obj2.coordinates())
+					//,CMLib.english().directionDescShort(obj2.direction())
+					//,obj2.speed()));
 					passed++;
 				}
 			}
 		}
 		if(passed < numTests)
-			mob.tell("Failed "+(numTests-passed));
+			mob.tell(L("Failed @x1",""+(numTests-passed)));
 		return null;
 	}
 }

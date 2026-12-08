@@ -23,7 +23,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,6 +85,7 @@ public class StdArea implements Area
 	protected SVector<Behavior>			behaviors		= new SVector<Behavior>(1);
 	protected SVector<String>			subOps			= new SVector<String>(1);
 	protected SVector<ScriptingEngine>	scripts			= new SVector<ScriptingEngine>(1);
+	protected STreeSet<String>			tags			= null;
 	protected Area						me				= this;
 	protected TimeClock					myClock			= null;
 	protected Climate					climateObj		= (Climate) CMClass.getCommon("DefaultClimate");
@@ -357,6 +358,7 @@ public class StdArea implements Area
 	public void destroy()
 	{
 		CMLib.map().registerWorldObjectDestroyed(this, null, this);
+		CMLib.threads().deleteTick(this, -1);
 		phyStats = (PhyStats) CMClass.getCommon("DefaultPhyStats");
 		Resources.removeResource("HELP_" + Name().toUpperCase());
 		Resources.removeResource("STATS_" + Name().toUpperCase());
@@ -1405,6 +1407,47 @@ public class StdArea implements Area
 	}
 
 	@Override
+	public void addTag(final String tag)
+	{
+		if(tags == null)
+			tags = new STreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+		if(!tags.contains(tag))
+		{
+			tags.add(tag);
+			CMLib.map().addObjectTag(tag, this);
+		}
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+		if(tags == null)
+			return;
+		if(tags.contains(tag))
+		{
+			tags.remove(tag);
+			CMLib.map().delObjectTag(tag, this);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if (tags == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<String>(tags.iterator());
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if (tags == null)
+			return false;
+		return tags.contains(tag);
+	}
+
+	@Override
 	public void addEffect(final Ability to)
 	{
 		if (to == null)
@@ -1480,7 +1523,7 @@ public class StdArea implements Area
 		{
 			return affects.elementAt(index);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -1677,76 +1720,6 @@ public class StdArea implements Area
 		return Integer.MIN_VALUE;
 	}
 
-	protected static final class IStatContext
-	{
-		final Faction		theFaction;
-		final int[]			statData		= new int[Area.Stats.values().length];
-		final List<Integer>	levelRanges		= new Vector<Integer>();
-		final List<Integer>	alignRanges		= new Vector<Integer>();
-		final long[]		totalAlignments	= new long[] { 0 };
-
-		public IStatContext(final Faction theFaction)
-		{
-			this.theFaction = theFaction;
-		}
-	}
-
-	protected void buildAreaIMobStats(final IStatContext ctx, final MOB mob)
-	{
-		if ((mob != null) && mob.isMonster())
-		{
-			if (!CMLib.flags().isUnattackable(mob))
-			{
-				final int lvl = mob.basePhyStats().level();
-				ctx.levelRanges.add(Integer.valueOf(lvl));
-				if ((ctx.theFaction != null)
-				&& (mob.fetchFaction(ctx.theFaction.factionID()) != Integer.MAX_VALUE))
-				{
-					ctx.alignRanges.add(Integer.valueOf(mob.fetchFaction(ctx.theFaction.factionID())));
-					ctx.totalAlignments[0] += mob.fetchFaction(ctx.theFaction.factionID());
-				}
-				ctx.statData[Area.Stats.POPULATION.ordinal()]++;
-				ctx.statData[Area.Stats.TOTAL_LEVELS.ordinal()] += lvl;
-				if (!CMLib.flags().isAnimalIntelligence(mob))
-				{
-					ctx.statData[Area.Stats.TOTAL_INTELLIGENT_LEVELS.ordinal()] += lvl;
-					ctx.statData[Area.Stats.INTELLIGENT_MOBS.ordinal()]++;
-				}
-				else
-				{
-					ctx.statData[Area.Stats.ANIMALS.ordinal()]++;
-				}
-				if (lvl < ctx.statData[Area.Stats.MIN_LEVEL.ordinal()])
-					ctx.statData[Area.Stats.MIN_LEVEL.ordinal()] = lvl;
-				if (lvl >= ctx.statData[Area.Stats.MAX_LEVEL.ordinal()])
-				{
-					if (lvl > ctx.statData[Area.Stats.MAX_LEVEL.ordinal()])
-					{
-						ctx.statData[Area.Stats.MAX_LEVEL.ordinal()] = lvl;
-						ctx.statData[Area.Stats.MAX_LEVEL_MOBS.ordinal()] = 0;
-					}
-					ctx.statData[Area.Stats.MAX_LEVEL_MOBS.ordinal()]++;
-				}
-				/*
-				 * if(CMLib.factions().isAlignmentLoaded(Faction.Align.GOOD)) {
-				 * if(CMLib.flags().isGood(mob))
-				 * ctx.statData[Area.Stats.GOOD_MOBS.ordinal()]++; else
-				 * if(CMLib.flags().isEvil(mob))
-				 * ctx.statData[Area.Stats.EVIL_MOBS.ordinal()]++; }
-				 * if(CMLib.factions().isAlignmentLoaded(Faction.Align.LAWFUL)) {
-				 * if(CMLib.flags().isLawful(mob))
-				 * ctx.statData[Area.Stats.LAWFUL_MOBS.ordinal()]++; else
-				 * if(CMLib.flags().isChaotic(mob))
-				 * ctx.statData[Area.Stats.CHAOTIC_MOBS.ordinal()]++; }
-				 * if(mob.fetchEffect("Prop_ShortEffects")!=null)
-				 * ctx.statData[Area.Stats.BOSS_MOBS.ordinal()]++;
-				 * if(" Humanoid Elf Dwarf Halfling HalfElf ".indexOf(" "+mob.charStats().getMyRace().racialCategory()+" ")>=0)
-				 * ctx.statData[Area.Stats.HUMANOIDS.ordinal()]++;
-				 */
-			}
-		}
-	}
-
 	protected Map<String,int[]> buildAreaPiety()
 	{
 		getAreaIStats();
@@ -1806,7 +1779,7 @@ public class StdArea implements Area
 
 	protected AreaIStats getAreaIStats()
 	{
-		if (!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if (!CMProps.isState(CMProps.HostState.RUNNING))
 			return emptyStats;
 		AreaIStats statData = (AreaIStats) Resources.getResource("STATS_" + Name().toUpperCase());
 		if (statData != null)
@@ -1936,7 +1909,7 @@ public class StdArea implements Area
 	@Override
 	public synchronized StringBuffer getAreaStats()
 	{
-		if (!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if (!CMProps.isState(CMProps.HostState.RUNNING))
 			return new StringBuffer("");
 		StringBuffer s = (StringBuffer) Resources.getResource("HELP_" + Name().toUpperCase());
 		if (s != null)
@@ -1954,7 +1927,7 @@ public class StdArea implements Area
 		{
 			return behaviors.elementAt(index);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -2180,20 +2153,17 @@ public class StdArea implements Area
 		}
 	}
 
-	protected Room getRoomBase(String roomID)
+	protected Room getRoomBase(final String roomID)
 	{
 		final Map<String,Room> prooms;
 		synchronized (properRooms)
 		{
 			prooms = properRooms;
 		}
-		if (prooms.size() == 0)
+		if((prooms.size() == 0)
+		||(roomID.length() == 0))
 			return null;
-		if (roomID.length() == 0)
-			return null;
-		if ((!roomID.startsWith(Name()))
-		&& (roomID.toUpperCase().startsWith(Name().toUpperCase() + "#")))
-			roomID = Name() + roomID.substring(Name().length()); // for case sensitive situations
+		// properRooms compares roomids case-insensitively, so no further checks needed.
 		return prooms.get(roomID);
 	}
 
@@ -2247,15 +2217,21 @@ public class StdArea implements Area
 	{
 		if (isProperlyEmpty())
 			return null;
-		String roomID = getProperRoomnumbers().random();
-		if ((roomID != null)
-		&& (!roomID.startsWith(Name()))
-		&& (roomID.startsWith(Name().toUpperCase())))
-			roomID = Name() + roomID.substring(Name().length());
+		final String roomID = getProperRoomnumbers().random();
+		// properRooms compares roomids case-insensitively, so no normalization necessary
+		int grid;
+		Room R = null;
+		if(roomID.endsWith(")") && ((grid = roomID.lastIndexOf("#("))>0))
+		{
+			R = getRoom(roomID.substring(0,grid));
+			if(R instanceof GridLocale)
+				R = ((GridLocale)R).getGridChild(roomID);
+		}
+		else
+			R=getRoom(roomID);
 		// looping back through CMMap is unnecc because the roomID comes
 		// directly from getProperRoomnumbers()
 		// which means it will never be a grid sub-room.
-		Room R = getRoom(roomID);
 		if (R == null)
 		{
 			R = CMLib.map().getRoom(roomID); // BUT... it's ok to hit CMLib.map() if you fail.
@@ -2415,7 +2391,7 @@ public class StdArea implements Area
 
 	protected Map<String,int[]> getPiety()
 	{
-		if (!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if (!CMProps.isState(CMProps.HostState.RUNNING))
 			return emptyPiety;
 		@SuppressWarnings("unchecked")
 		Map<String,int[]> piety=(Map<String,int[]>)Resources.getResource("PIETY_"+Name().toUpperCase());
@@ -2439,6 +2415,15 @@ public class StdArea implements Area
 				return pietyNum[0];
 		}
 		return 0;
+	}
+
+	@Override
+	public Race getAreaRace()
+	{
+		final AreaIStats stats = this.getAreaIStats();
+		if(stats.isFinished())
+			return stats.getCommonRace();
+		return null;
 	}
 
 	public SLinkedList<Area> loadAreas(final Collection<String> loadableSet)
@@ -2478,6 +2463,19 @@ public class StdArea implements Area
 	public Enumeration<Area> getChildren()
 	{
 		return new IteratorEnumeration<Area>(getChildrenIterator());
+	}
+
+	@Override
+	public List<Area> getChildrenRecurse()
+	{
+		final LinkedList<Area> V = new LinkedList<Area>();
+		for (final Iterator<Area> a = getChildrenIterator(); a.hasNext();)
+		{
+			final Area A = a.next();
+			V.add(A);
+			V.addAll(A.getChildrenRecurse());
+		}
+		return V;
 	}
 
 	@Override
@@ -2699,7 +2697,7 @@ public class StdArea implements Area
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override
@@ -2712,7 +2710,7 @@ public class StdArea implements Area
 			"CLASS", "CLIMATE", "DESCRIPTION", "TEXT", "THEME", "BLURBS",
 			"PREJUDICE", "BUDGET", "DEVALRATE", "INVRESETRATE", "IGNOREMASK",
 			"PRICEMASKS", "ATMOSPHERE",	"AUTHOR", "NAME", "PLAYERLEVEL", "PASSIVEMINS",
-			"CURRENCY", "AFFBEHAV"
+			"CURRENCY", "AFFBEHAV", "TAGS"
 			};
 	private static String[]			codes			= null;
 
@@ -2778,6 +2776,8 @@ public class StdArea implements Area
 			return this.getRawCurrency();
 		case 18:
 			return CMLib.coffeeMaker().getExtraEnvironmentalXML(this);
+		case 19:
+			return CMParms.toListString(tags());
 		default:
 			return CMProps.getStatCodeExtensionValue(getStatCodes(), xtraValues, code);
 		}
@@ -2878,6 +2878,12 @@ public class StdArea implements Area
 			delAllEffects(true);
 			delAllBehaviors();
 			CMLib.coffeeMaker().unpackExtraEnvironmentalXML(this, CMLib.xml().parseAllXML(val));
+			break;
+		case 19:
+			for (final Enumeration<String> e = tags(); e.hasMoreElements();)
+				delTag(e.nextElement());
+			for (final String s : CMParms.parseCommas(val, true))
+				addTag(s);
 			break;
 		default:
 			CMProps.setStatCodeExtensionValue(getStatCodes(), xtraValues, code, val);

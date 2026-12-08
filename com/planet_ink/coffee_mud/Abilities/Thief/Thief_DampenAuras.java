@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -112,8 +112,7 @@ public class Thief_DampenAuras extends ThiefSkill
 		super.executeMsg(host,msg);
 		if(super.canBeUninvoked())
 		{
-			if((affected!=null)
-			&&(affected instanceof MOB)
+			if((affected instanceof MOB)
 			&&(msg.amISource((MOB)affected))
 			&&(msg.sourceMinor()==CMMsg.TYP_QUIT))
 				unInvoke();
@@ -141,7 +140,7 @@ public class Thief_DampenAuras extends ThiefSkill
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> can't dampen <S-YOUPOSS> auras again so soon."));
+			failureTell(mob,target,auto,L("<S-NAME> can't dampen <S-YOUPOSS> auras again so soon."), commands);
 			return false;
 		}
 

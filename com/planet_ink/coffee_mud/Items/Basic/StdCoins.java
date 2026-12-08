@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -58,6 +58,7 @@ public class StdCoins extends StdItem implements Coins
 		myWornCode=0;
 		basePhyStats.setWeight(0);
 		recoverPhyStats();
+		_name = "some coins";
 	}
 
 	@Override
@@ -121,6 +122,18 @@ public class StdCoins extends StdItem implements Coins
 		else
 			basePhyStats().setAbility(Integer.MAX_VALUE);
 		phyStats().setAbility(basePhyStats().ability());
+	}
+
+	@Override
+	public int getBundleSize()
+	{
+		return (int)getNumberOfCoins();
+	}
+
+	@Override
+	public void setBundleSize(final int size)
+	{
+		setNumberOfCoins(size);
 	}
 
 	@Override
@@ -229,7 +242,7 @@ public class StdCoins extends StdItem implements Coins
 	}
 
 	@Override
-	public boolean putCoinsBack()
+	public boolean autoBundle()
 	{
 		if(amDestroyed())
 			return false;

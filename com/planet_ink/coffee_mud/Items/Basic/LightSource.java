@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -126,6 +126,7 @@ public class LightSource extends StdItem implements Light
 		switch(msg.targetMinor())
 		{
 		case CMMsg.TYP_HOLD:
+		{
 			if(durationTickDown==0)
 			{
 				mob.tell(L("@x1 looks used up.",name()));
@@ -143,14 +144,15 @@ public class LightSource extends StdItem implements Light
 					return false;
 				}
 			}
-			return super.okMessage(myHost,msg);
+			break;
+		}
 		case CMMsg.TYP_EXTINGUISH:
 			if((durationTickDown==0)||(!isLit()))
 			{
 				mob.tell(L("@x1 is not lit!",name()));
 				return false;
 			}
-			return true;
+			break;
 		}
 		return super.okMessage(myHost,msg);
 	}

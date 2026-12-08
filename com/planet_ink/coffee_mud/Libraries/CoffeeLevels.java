@@ -1,8 +1,10 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMProps.Bool;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ExpLevelLibrary.ModXP;
@@ -13,7 +15,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Common.interfaces.Clan.Trophy;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -25,7 +27,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -53,17 +55,17 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 	public int getManaBonusNextLevel(final MOB mob)
 	{
 		final CharClass charClass = mob.baseCharStats().getCurrentClass();
-		final double[] variables={
-				mob.phyStats().level(),
-				mob.charStats().getStat(CharStats.STAT_WISDOM),
-				CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(CharStats.STAT_WISDOM)),
-				mob.charStats().getStat(CharStats.STAT_INTELLIGENCE),
-				CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(CharStats.STAT_INTELLIGENCE)),
-				mob.charStats().getStat(charClass.getAttackAttribute()),
-				CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(charClass.getAttackAttribute())),
-				mob.charStats().getStat(CharStats.STAT_CHARISMA),
-				mob.charStats().getStat(CharStats.STAT_CONSTITUTION)
-			};
+		final double[] variables= {
+			mob.phyStats().level(),
+			mob.charStats().getStat(CharStats.STAT_WISDOM),
+			CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(CharStats.STAT_WISDOM)),
+			mob.charStats().getStat(CharStats.STAT_INTELLIGENCE),
+			CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(CharStats.STAT_INTELLIGENCE)),
+			mob.charStats().getStat(charClass.getAttackAttribute()),
+			CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)+mob.charStats().getStat(CharStats.CODES.toMAXBASE(charClass.getAttackAttribute())),
+			mob.charStats().getStat(CharStats.STAT_CHARISMA),
+			mob.charStats().getStat(CharStats.STAT_CONSTITUTION)
+		};
 		return (int)Math.round(CMath.parseMathExpression(charClass.getManaFormula()+CMProps.getVar(Str.FORMULA_CLASSMNADD), variables));
 	}
 
@@ -145,7 +147,16 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		final double armLevel = ((103 - M.phyStats().armor()) / 3.0);
 		final double bonus = (1.0 + getAttackBonusNextLevel(M));
 		final double attLevel = (bonus!=0)?(M.phyStats().attackAdjustment() / bonus) : 0;
-		return (int)Math.round((dmgLevel+speedLevel+armLevel+attLevel)/4.0);
+		double hpLevel = CMath.div(M.phyStats().ability(),11.0)
+							 * CMath.div(M.maxState().getHitPoints(),M.baseState().getHitPoints());
+		for(final Enumeration<Behavior> b=M.behaviors();b.hasMoreElements();)
+		{
+			final Behavior B = b.nextElement();
+			final String s = (B==null)?"":B.getStat("COMBATMODE");
+			if(CMath.isInteger(s))
+				hpLevel += 0.1;
+		}
+		return (int)Math.round(hpLevel*((dmgLevel+speedLevel+armLevel+attLevel)/4.0));
 	}
 
 	public int getMoveBonusNextLevel(final MOB mob)
@@ -335,14 +346,14 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		if(gained<50)
 			gained=50;
 
-		costGains[CostDef.CostType.XP.ordinal()] = gained;
+		costGains[CostType.XP.ordinal()] = gained;
 		final StringBuilder theNews=new StringBuilder("");
 
 		mob.recoverCharStats();
 		mob.recoverPhyStats();
 		theNews.append("^HYou are now a "+mob.charStats().displayClassLevel(mob,false)+".^N\n\r");
 
-		final int oldHpCost = costGains[CostDef.CostType.HITPOINT.ordinal()];
+		final int oldHpCost = costGains[CostType.HITPOINT.ordinal()];
 		final int newHitPointGain = (gain||oldHpCost==0)?getPlayerHPBonusNextLevel(mob) : -oldHpCost;
 		if(mob.getWimpHitPoint() > 0)
 		{
@@ -353,29 +364,29 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		if(mob.baseState().getHitPoints()<CMProps.getIntVar(CMProps.Int.STARTHP))
 			mob.baseState().setHitPoints(CMProps.getIntVar(CMProps.Int.STARTHP));
 		mob.curState().setHitPoints(mob.curState().getHitPoints()+newHitPointGain);
-		costGains[CostDef.CostType.HITPOINT.ordinal()] = newHitPointGain;
+		costGains[CostType.HITPOINT.ordinal()] = newHitPointGain;
 		theNews.append("^NYou have gained ^H"+newHitPointGain+"^? hit " +
 			(newHitPointGain!=1?"points":"point") + ", ^H");
 
-		final int oldMvCost = costGains[CostDef.CostType.MOVEMENT.ordinal()];
+		final int oldMvCost = costGains[CostType.MOVEMENT.ordinal()];
 		final int mvGain = (gain||oldMvCost==0)?getMoveBonusNextLevel(mob) : -oldMvCost;
 		mob.baseState().setMovement(mob.baseState().getMovement()+mvGain);
 		mob.curState().setMovement(mob.curState().getMovement()+mvGain);
-		costGains[CostDef.CostType.MOVEMENT.ordinal()] = mvGain;
+		costGains[CostType.MOVEMENT.ordinal()] = mvGain;
 		theNews.append(mvGain+"^N move " + (mvGain!=1?"points":"point") + ", ^H");
 
-		final int oldAttCost = costGains[CostDef.CostType.QP.ordinal()];
+		final int oldAttCost = costGains[CostType.QP.ordinal()];
 		final int attGain=(gain||oldAttCost==0)?getAttackBonusNextLevel(mob) : -oldAttCost;
 		mob.basePhyStats().setAttackAdjustment(mob.basePhyStats().attackAdjustment()+attGain);
 		mob.phyStats().setAttackAdjustment(mob.phyStats().attackAdjustment()+attGain);
-		costGains[CostDef.CostType.QP.ordinal()] = attGain;
+		costGains[CostType.QP.ordinal()] = attGain;
 		if(attGain>0)
 			theNews.append(attGain+"^N attack " + (attGain!=1?"points":"point") + ", ^H");
 
-		final int oldManaCost = costGains[CostDef.CostType.MANA.ordinal()];
+		final int oldManaCost = costGains[CostType.MANA.ordinal()];
 		final int manaGain = (gain||oldManaCost==0)?getManaBonusNextLevel(mob) : -oldManaCost;
 		mob.baseState().setMana(mob.baseState().getMana()+manaGain);
-		costGains[CostDef.CostType.MANA.ordinal()] = manaGain;
+		costGains[CostType.MANA.ordinal()] = manaGain;
 		theNews.append(manaGain+"^N " + (manaGain!=1?"points":"point") + " of mana,");
 
 		if(curClass.getLevelsPerBonusDamage()!=0)
@@ -412,13 +423,13 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 			final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.LOSTLEVELS, mob);
 			if(!CMLib.flags().isCloaked(mob))
 			for(int i=0;i<channels.size();i++)
-				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just lost a level.",mob.Name()),true);
+				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just lost a level.",mob.Name()),true,mob);
 		}
 
 		final int level = mob.basePhyStats().level();
 		if(adjustXP && (mob.getExperience() >= getLevelExperience(mob, level-2)))
 			mob.setExperience(mob.getExperience() - mob.getExpNeededDelevel());
-		int[] costGains = new int[CostDef.CostType.values().length];
+		int[] costGains = new int[CostType.values().length];
 		if(mob.playerStats() != null)
 			costGains = Arrays.copyOf(mob.playerStats().leveledCostGains(level), costGains.length);
 		final CharClass prevClass=mob.baseCharStats().getCurrentClass();
@@ -432,14 +443,14 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		if(prac2Stat>maxPrac2Stat)
 			prac2Stat=maxPrac2Stat;
 		int practiceGain=(int)Math.floor(CMath.div(prac2Stat,6.0))+curClass.getBonusPracLevel();
-		if(costGains[CostDef.CostType.PRACTICE.ordinal()]!=0)
-			practiceGain = costGains[CostDef.CostType.PRACTICE.ordinal()];
+		if(costGains[CostType.PRACTICE.ordinal()]!=0)
+			practiceGain = costGains[CostType.PRACTICE.ordinal()];
 		if(practiceGain<=0)
 			practiceGain=1;
 		mob.setPractices(mob.getPractices()-practiceGain);
 		int trainGain=0;
-		if(costGains[CostDef.CostType.TRAIN.ordinal()]!=0)
-			trainGain = costGains[CostDef.CostType.TRAIN.ordinal()];
+		if(costGains[CostType.TRAIN.ordinal()]!=0)
+			trainGain = costGains[CostType.TRAIN.ordinal()];
 		if(trainGain<=0)
 			trainGain=1;
 		mob.setTrains(mob.getTrains()-trainGain);
@@ -476,6 +487,8 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		mob.delExpertise(null); // clears the cache
 		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.LEVELSGAINED, -1, mob);
 		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.CLASSLEVELSGAINED, -1, mob);
+		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.LEVELDOWN, 1, mob);
+		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.CLASSLEVELDOWN, 1, mob);
 		if(mob.isPlayer()
 		&&(!CMLib.flags().isInTheGame(mob, true)))
 			CMLib.database().DBUpdatePlayerMOBOnly(mob);
@@ -551,7 +564,10 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 			{
 				int sireShare=(int)Math.round(CMath.div(amount,10.0));
 				if((sireShare=-postExperience(sire,"LIEGE:"+mob.name(),null,"",-sireShare, true))>0)
-					sire.tell(L("^N^!You lose ^H@x1^N^! experience points from @x2.^N",""+sireShare,mob.Name()));
+				{
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						sire.tell(L("^N^!You lose ^H@x1^N^! experience points from @x2.^N",CMLib.leveler().getXPAmountTerm(sireShare),mob.Name()));
+				}
 				return amount - sireShare;
 			}
 		}
@@ -598,8 +614,9 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		return amount;
 	}
 
-	protected int gainLeigeExperience(final MOB mob, final int amount, final boolean quiet)
+	protected int gainLeigeExperience(final MOB mob, final int amount, boolean quiet)
 	{
+		quiet = quiet || CMSecurity.isDisabled(CMSecurity.DisFlag.SHOWXPGAINS);
 		if((mob.getLiegeID().length()>0)&&(amount>2))
 		{
 			final MOB sire=CMLib.players().getLoadPlayer(mob.getLiegeID());
@@ -854,10 +871,43 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		return newMods.toArray(new ModXP[newMods.size()]);
 	}
 
-	protected void gainExperience(final MOB mob, final String sourceId, final MOB victim, String homageMessage, int amount, final boolean quiet)
+	@Override
+	public String getXPAmountTerm(int amount)
+	{
+		amount = Math.abs(amount);
+		if(CMProps.Int.Prowesses.EXP_WORDS.is(CMProps.getIntVar(CMProps.Int.COMBATPROWESS)))
+		{
+			@SuppressWarnings("unchecked")
+			PairList<Integer,String> xpChart=(PairList<Integer,String>)Resources.getResource("LISTS_EXPERIENCE_AMOUNTS");
+			if(xpChart == null)
+			{
+				xpChart = new PairVector<Integer,String>();
+				for (final Pair<String,String> element : CMProps.getListFileStringPairsList(CMProps.ListFile.EXPERIENCE_AMOUNTS))
+					xpChart.add(Integer.valueOf(CMath.s_int(element.first)), element.second);
+				xpChart.sort(new Comparator<Pair<Integer,String>>()
+				{
+					@Override
+					public int compare(final Pair<Integer, String> o1, final Pair<Integer, String> o2)
+					{
+						return o1.first.compareTo(o2.first);
+					}
+				});
+				Resources.submitResource("LISTS_EXPERIENCE_AMOUNTS", xpChart);
+			}
+			for(final Pair<Integer,String> p : xpChart)
+			{
+				if(amount < p.first.intValue())
+					return p.second;
+			}
+		}
+		return ""+amount;
+	}
+
+	protected void gainExperience(final MOB mob, final String sourceId, final MOB victim, String homageMessage, int amount, boolean quiet)
 	{
 		if(mob==null)
 			return;
+		quiet = quiet || CMSecurity.isDisabled(CMSecurity.DisFlag.SHOWXPGAINS);
 		if((Log.combatChannelOn())
 		&&((mob.location()!=null)
 			||((victim!=null)&&(victim.location()!=null))))
@@ -916,13 +966,13 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 					if(!quiet)
 					{
 						if(amount>1)
-							mob.tell(L("^N^!You've earned ^H@x1^N^! deferred experience points@x2.^N",""+amount,homageMessage));
+							mob.tell(L("^N^!You've earned ^H@x1^N^! deferred experience points@x2.^N",getXPAmountTerm(amount),homageMessage));
 						else
 						if(amount>0)
-							mob.tell(L("^N^!You've earned ^H@x1^N^! deferred experience point@x2.^N",""+amount,homageMessage));
+							mob.tell(L("^N^!You've earned ^H@x1^N^! deferred experience point@x2.^N",getXPAmountTerm(amount),homageMessage));
 						if(((mob.getExperience()+pStats.getDeferredXP() + pStats.getRolePlayXP())>=mob.getExpNextLevel())
 						&&(mob.getExpNeededLevel()<Integer.MAX_VALUE))
-							mob.tell(L("^N^!You've earned enough experience to gain a level.^N",""+amount));
+							mob.tell(L("^N^!You've earned enough experience to gain a level.^N"));
 					}
 				}
 				//else
@@ -941,19 +991,20 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 			if(!quiet)
 			{
 				if(amount>1)
-					mob.tell(L("^N^!You gain ^H@x1^N^! experience points@x2.^N",""+amount,homageMessage));
+					mob.tell(L("^N^!You gain ^H@x1^N^! experience points@x2.^N",getXPAmountTerm(amount),homageMessage));
 				else
 				if(amount>0)
-					mob.tell(L("^N^!You gain ^H@x1^N^! experience point@x2.^N",""+amount,homageMessage));
+					mob.tell(L("^N^!You gain ^H@x1^N^! experience point@x2.^N",getXPAmountTerm(amount),homageMessage));
 			}
 		}
 		checkedLevelGains(mob);
 	}
 
-	protected void gainRPExperience(final MOB mob, final String sourceId, final MOB target, final String homageMessage, int amount, final boolean quiet)
+	protected void gainRPExperience(final MOB mob, final String sourceId, final MOB target, final String homageMessage, int amount, boolean quiet)
 	{
 		if(mob==null)
 			return;
+		quiet = quiet || CMSecurity.isDisabled(CMSecurity.DisFlag.SHOWXPGAINS);
 
 		amount=modGlobalExperience(mob,target,sourceId,amount);
 		//amount=gainLeigeExperience(mob, amount, quiet);
@@ -1024,8 +1075,9 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 	}
 
 	@Override
-	public int postExperience(final MOB mob,final String sourceID,final MOB victim,final String homage,final int amount, final boolean quiet)
+	public int postExperience(final MOB mob,final String sourceID,final MOB victim,final String homage,final int amount, boolean quiet)
 	{
+		quiet = quiet || CMSecurity.isDisabled(CMSecurity.DisFlag.SHOWXPGAINS);
 		if((mob==null)
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.EXPERIENCE))
 		||mob.charStats().getCurrentClass().expless()
@@ -1055,8 +1107,9 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 	}
 
 	@Override
-	public boolean postRPExperience(final MOB mob, final String sourceID, final MOB target, final String homage, final int amount, final boolean quiet)
+	public boolean postRPExperience(final MOB mob, final String sourceID, final MOB target, final String homage, final int amount, boolean quiet)
 	{
+		quiet = quiet || CMSecurity.isDisabled(CMSecurity.DisFlag.SHOWXPGAINS);
 		if((mob==null)
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.EXPERIENCE))
 		||mob.charStats().getCurrentClass().expless()
@@ -1158,7 +1211,7 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 			}
 		}
 
-		final int[] costGains = new int[CostDef.CostType.values().length];
+		final int[] costGains = new int[CostType.values().length];
 		final String levelAdjustmentMsg = doBaseLevelAdjustment(mob,costGains,true);
 
 		final StringBuilder theNews=new StringBuilder("^xYou have L E V E L E D ! ! ! ! ! ^.^N\n\r\n\r"+CMLib.protocol().msp("levelgain.wav",60));
@@ -1174,7 +1227,7 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		if(practiceGain<=0)
 			practiceGain=1;
 		mob.setPractices(mob.getPractices()+practiceGain);
-		costGains[CostDef.CostType.PRACTICE.ordinal()] = practiceGain;
+		costGains[CostType.PRACTICE.ordinal()] = practiceGain;
 		theNews.append(" ^H" + practiceGain+"^N practice " +
 			( practiceGain != 1? "points" : "point" ) + ", ");
 
@@ -1182,7 +1235,7 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		if(trainGain<=0)
 			trainGain=1;
 		mob.setTrains(mob.getTrains()+trainGain);
-		costGains[CostDef.CostType.TRAIN.ordinal()] = trainGain;
+		costGains[CostType.TRAIN.ordinal()] = trainGain;
 		theNews.append("and ^H"+trainGain+"^N training "+ (trainGain != 1? "sessions" : "session" )+".\n\r^N");
 
 		if(mob.playerStats()!=null)
@@ -1193,10 +1246,10 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 			channels2.removeAll(channels);
 			if(!CMLib.flags().isCloaked(mob))
 			for(int i=0;i<channels.size();i++)
-				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just gained a level at @x2.",mob.Name(),CMLib.map().getDescriptiveExtendedRoomID(room)),true);
+				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just gained a level at @x2.",mob.Name(),CMLib.map().getDescriptiveExtendedRoomID(room)),true,mob);
 			if(!CMLib.flags().isCloaked(mob))
 			for(int i=0;i<channels2.size();i++)
-				CMLib.commands().postChannel(channels2.get(i),mob.clans(),L("@x1 has just gained a level.",mob.Name()),true);
+				CMLib.commands().postChannel(channels2.get(i),mob.clans(),L("@x1 has just gained a level.",mob.Name()),true,mob);
 			if(mob.soulMate()==null)
 				CMLib.coffeeTables().bump(mob,CoffeeTableRow.STAT_LEVELSGAINED);
 			for(final Pair<Clan,Integer> p : mob.clans())
@@ -1307,6 +1360,8 @@ public class CoffeeLevels extends StdLibrary implements ExpLevelLibrary
 		}
 
 		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.LEVELSGAINED, 1, mob);
+		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.LEVELUP, 1, mob);
+		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.CLASSLEVELUP, 1, mob);
 		CMLib.achievements().possiblyBumpAchievement(mob, AchievementLibrary.Event.CLASSLEVELSGAINED, 1, mob);
 		if(mob.isPlayer()
 		&&(!CMLib.flags().isInTheGame(mob, true)))

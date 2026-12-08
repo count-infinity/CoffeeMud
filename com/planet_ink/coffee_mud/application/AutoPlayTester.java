@@ -4,12 +4,14 @@ import java.io.*;
 import java.net.*;
 import java.util.regex.*;
 
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ScriptableObject;
 
+import com.planet_ink.coffee_mud.Common.interfaces.Session;
 import com.planet_ink.coffee_mud.core.CMStrings;
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2010-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -24,24 +26,41 @@ import com.planet_ink.coffee_mud.core.CMStrings;
    limitations under the License.
 */
 /**
- * Work in progress.
+ * A simple telnet client that can be scripted using javascript
+ * to automate testing of a CoffeeMud server.
+ * Usage: AutoPlayTester [host] [port] [character name] [script path]
+ * The script path should point to a javascript file.
+ *
  * @author Bo Zimmerman
  *
  */
 public class AutoPlayTester
 {
-	private Socket 				sock=null;
-	private BufferedReader 		in = null;
-	private BufferedWriter		out = null;
-	private final LinkedList<String> 	inbuffer = new LinkedList<String>();
-	private final LinkedList<String> 	outbuffer = new LinkedList<String>();
-	private String 				name="boobie";
-	private String 				host="localhost";
-	private int 				port = 5555;
-	private String				filename="resources/autoplayer/autoplay.js";
+	private Socket						sock			= null;
+	private BufferedReader				in				= null;
+	private BufferedWriter				out				= null;
+	private final LinkedList<String>	inbuffer		= new LinkedList<String>();
+	private final LinkedList<String>	outbuffer		= new LinkedList<String>();
+	private final LinkedList<String>	gmcpMessages	= new LinkedList<String>();
+	private String						name			= "boobie";
+	private String						host			= "localhost";
+	private int							port			= 5555;
+	private String						filename		= "resources/autoplayer/autoplay.js";
+	private int							lastc			= 0;
+	private int							telnetState		= 0;
+	private int							telnetCommand	= -1;
+	private int							telnetOption	= -1;
 
 	private static final PrintStream	outStream = System.out;
 
+	/**
+	 * Constructs a new AutoPlayTester object
+	 *
+	 * @param host the host to connect to
+	 * @param port the port to connect to
+	 * @param charName the character name to use
+	 * @param script the script file path to use
+	 */
 	public AutoPlayTester(final String host, final int port, final String charName, final String script)
 	{
 		this.host=host;
@@ -50,45 +69,187 @@ public class AutoPlayTester
 		this.filename=script;
 	}
 
+	/**
+	 * Fills the input buffer with any available data from the socket. Handles
+	 * telnet negotiation and GMCP messages.
+	 *
+	 * @return the input buffer
+	 * @throws IOException if an I/O error occurs
+	 */
 	public LinkedList<String> bufferFill() throws IOException
 	{
 		int c;
 		final StringBuffer buf=new StringBuffer("");
-		int lastc=0;
-
+		final StringBuffer telnetSubBuf = new StringBuffer("");
 		try
 		{
 			while((c=in.read()) >=0)
 			{
-				if(c==13 || c==10)
+				switch(telnetState)
 				{
-					if((c==13 && lastc != 10)
-					||(c==10 && lastc != 13))
+				case 0:
+					if(c==Session.TELNET_IAC)
+						telnetState=1;
+					else
 					{
-						inbuffer.add(globalReactionary(buf.toString()));
-						buf.setLength(0);
+						if(c==13 || c==10)
+						{
+							if((c==13 && lastc != 10)
+							||(c==10 && lastc != 13))
+							{
+								inbuffer.add(globalReactionary(buf.toString()));
+								buf.setLength(0);
+							}
+						}
+						else
+							buf.append((char)c);
+						lastc=c;
 					}
+					break;
+				case 1: // IAC seen
+					switch(c)
+					{
+					case Session.TELNET_IAC:
+						{
+							buf.append((char)Session.TELNET_IAC);
+							lastc=Session.TELNET_IAC;
+							telnetState=0;
+							break;
+						}
+					case Session.TELNET_WILL:
+					case Session.TELNET_WONT:
+					case Session.TELNET_DO:
+					case Session.TELNET_DONT:
+						{
+							telnetCommand=c;
+							telnetState=2;
+							break;
+						}
+					case Session.TELNET_SB:
+						telnetState=3;
+						break;
+					case Session.TELNET_GA:
+					case Session.TELNET_AYT:
+					case Session.TELNET_EC:
+					case Session.TELNET_NOP:
+					default:
+						telnetState=0;
+						break;
+					}
+					break;
+				case 2: // after WILL/WONT/DO/DONT, option received
+					telnetOption=c;
+					switch(telnetCommand)
+					{
+					case Session.TELNET_WILL:
+						switch(telnetOption)
+						{
+						case Session.TELNET_GMCP:
+							{
+								byte[] response= {(byte)Session.TELNET_IAC,(byte)Session.TELNET_DO,(byte)Session.TELNET_GMCP};
+								sock.getOutputStream().write(response);
+								sock.getOutputStream().flush();
+								response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SB,(byte)Session.TELNET_GMCP};
+								sock.getOutputStream().write(response);
+								sock.getOutputStream().write("Core.Hello {\"client\":\"CoffeeMud AutoPlayer\",\"version\":\"1.0\"}".getBytes());
+								response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SE};
+								sock.getOutputStream().write(response);
+								sock.getOutputStream().flush();
+								response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SB,(byte)Session.TELNET_GMCP};
+								sock.getOutputStream().write(response);
+								sock.getOutputStream().write("Core.Supports.Set [\"Core 1\", \"Char 1\", \"Room 1\", \"Group 1\", \"Comm 1\", \"Room.Info 1\", \"Char.Login 1\"]".getBytes());
+								response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SE};
+								sock.getOutputStream().write(response);
+								sock.getOutputStream().flush();
+								break;
+							}
+						}
+						break;
+					case Session.TELNET_WONT:
+						switch(telnetOption)
+						{
+						case Session.TELNET_GMCP:
+							break;
+						}
+						break;
+					case Session.TELNET_DO:
+						switch(telnetOption)
+						{
+						case Session.TELNET_GMCP:
+							break;
+						}
+						break;
+					case Session.TELNET_DONT:
+						switch(telnetOption)
+						{
+						case Session.TELNET_GMCP:
+							break;
+						}
+						break;
+					}
+					telnetState=0;
+					break;
+				case 3: // after SB, option received
+					telnetOption=c;
+					telnetSubBuf.setLength(0);
+					telnetState=4;
+					break;
+				case 4: // subnegotiation data
+					if(c==Session.TELNET_IAC)
+						telnetState=5;
+					else
+						telnetSubBuf.append((char)c);
+					break;
+				case 5: // IAC in subnegotiation
+					if(c==Session.TELNET_SE)
+					{
+						switch(telnetOption)
+						{
+						case Session.TELNET_GMCP:
+							gmcpMessages.add(telnetSubBuf.toString());
+							break;
+						case Session.TELNET_MPCP:
+							break;
+						}
+						telnetState=0;
+					}
+					else
+					if(c==Session.TELNET_IAC)
+					{
+						telnetSubBuf.append((char)Session.TELNET_IAC);
+						telnetState=4;
+					}
+					else
+						telnetState=0;
+					break;
 				}
-				else
-					buf.append((char)c);
-				lastc=c;
 			}
 		}
 		catch(final Exception e)
-		{
-
-		}
+		{}
 		if(buf.length()>0)
 			inbuffer.add(globalReactionary(buf.toString()));
 		return inbuffer;
 	}
 
+	/**
+	 * A hook for reacting to any incoming text before it is placed in the input
+	 * buffer.
+	 *
+	 * @param s the incoming text
+	 * @return the text to be placed in the input buffer
+	 */
 	public String globalReactionary(final String s)
 	{
 		outStream.println(s);
 		return s;
 	}
 
+	/**
+	 * Sleeps for the given amount of time, ignoring any exceptions.
+	 *
+	 * @param time the time to sleep in milliseconds
+	 */
 	public void s_sleep(final long time)
 	{
 		try
@@ -100,6 +261,18 @@ public class AutoPlayTester
 		}
 	}
 
+	/**
+	 * Waits for a line matching the given regular expression to appear in the
+	 * input buffer. If the regular expression contains capturing groups, the
+	 * contents of those groups are returned in an array.
+	 *
+	 * @param regEx the regular expression to match
+	 * @param num the number of capturing groups to return
+	 * @return an array of strings containing the contents of the capturing
+	 *         groups, or a single element array containing the entire line if
+	 *         there are no capturing groups
+	 * @throws IOException if an I/O error occurs or if the wait times out
+	 */
 	public String[] waitFor(final String regEx, final int num) throws IOException
 	{
 		final long waitUntil = System.currentTimeMillis() + (60 * 1000);
@@ -109,9 +282,7 @@ public class AutoPlayTester
 		{
 			bufferFill();
 			if(inbuffer.size()==0)
-			{
 				s_sleep(100);
-			}
 			else
 			{
 				final String s=inbuffer.removeFirst();
@@ -140,6 +311,13 @@ public class AutoPlayTester
 		throw new IOException("wait for "+regEx+" timed out.");
 	}
 
+	/**
+	 * Writes a line to the output stream, followed by a newline, and flushes
+	 * the stream.
+	 *
+	 * @param s the line to write
+	 * @throws IOException if an I/O error occurs
+	 */
 	public void writeln(final String s) throws IOException
 	{
 		outStream.println(s);
@@ -148,7 +326,11 @@ public class AutoPlayTester
 		out.flush();
 	}
 
-	public boolean login()
+	/**
+	 * Connects to the server using the established host and port
+	 * @return true if the connection was successful, false otherwise
+	 */
+	public boolean connect()
 	{
 		try
 		{
@@ -166,6 +348,12 @@ public class AutoPlayTester
 		return false;
 	}
 
+	/**
+	 * Reads in a javascript file, processing any //include directives
+	 *
+	 * @param filename the file to read
+	 * @return the contents of the file, with any includes processed
+	 */
 	public String getJavaScript(final String filename)
 	{
 		final StringBuilder js=new StringBuilder("");
@@ -191,6 +379,9 @@ public class AutoPlayTester
 		return js.toString();
 	}
 
+	/**
+	 * Runs the script specified in the constructor
+	 */
 	public void run()
 	{
 		outStream.println("Executing: "+filename);
@@ -203,6 +394,25 @@ public class AutoPlayTester
 			cx.initStandardObjects(scope);
 			scope.defineFunctionProperties(JScriptEvent.functions, JScriptEvent.class,
 										   ScriptableObject.DONTENUM);
+			cx.setClassShutter(new ClassShutter()
+			{
+				@Override
+				public boolean visibleToScripts(final String fullClassName)
+				{
+					if(fullClassName.startsWith("java.io.")
+					||fullClassName.startsWith("java.nio.")
+					||fullClassName.startsWith("java.lang.Runtime")
+					||fullClassName.startsWith("java.lang.ProcessBuilder")
+					||fullClassName.startsWith("java.lang.reflect")
+					||fullClassName.startsWith("java.security")
+					||fullClassName.startsWith("sun.")
+					||fullClassName.startsWith("com.sun.")
+					||fullClassName.startsWith("org.mozilla.javascript")
+					||fullClassName.startsWith("java.rmi."))
+						return false;
+					return true;
+				}
+			});
 			cx.evaluateString(scope, js.toString(),"<cmd>", 1, null);
 		}
 		catch(final Exception e)
@@ -212,6 +422,12 @@ public class AutoPlayTester
 		Context.exit();
 	}
 
+	/**
+	 * A Rhino context class that exposes certain AutoPlayTester methods to javascript
+	 *
+	 * @author Bo Zimmerman
+	 *
+	 */
 	protected static class JScriptEvent extends ScriptableObject
 	{
 		@Override
@@ -222,9 +438,10 @@ public class AutoPlayTester
 
 		static final long serialVersionUID=43;
 		protected AutoPlayTester testObj;
-		public static final String[] functions={ "tester", "toJavaString", "writeLine", "login", "stdout",
+		public static final String[] functions={ "tester", "toJavaString", "writeLine", "connect", "stdout",
 												 "stderr", "waitFor", "waitForOptions","waitForMultiMatch", "startsWith",
-												 "name","rand","sleep","clearOutbuffer","getAccumulated"};
+												 "name","rand","sleep","clearOutbuffer","getAccumulated", "pollGMCP",
+												 "sendGMCP"};
 
 		public AutoPlayTester tester()
 		{
@@ -248,9 +465,9 @@ public class AutoPlayTester
 			}
 		}
 
-		public boolean login()
+		public boolean connect()
 		{
-			return testObj.login();
+			return testObj.connect();
 		}
 
 		public String name()
@@ -269,6 +486,30 @@ public class AutoPlayTester
 			for(final String s : testObj.outbuffer)
 				str.append(s).append("\n");
 			return str.toString();
+		}
+
+		public String pollGMCP()
+		{
+			if (testObj.gmcpMessages.size() == 0)
+				return "";
+			return testObj.gmcpMessages.removeFirst();
+		}
+
+		public void sendGMCP(final String json)
+		{
+			try
+			{
+				byte[] response;
+				response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SB,(byte)Session.TELNET_GMCP};
+				testObj.sock.getOutputStream().write(response);
+				testObj.sock.getOutputStream().write(json.getBytes());
+				response= new byte[]{(byte)Session.TELNET_IAC,(byte)Session.TELNET_SE};
+				testObj.sock.getOutputStream().write(response);
+				testObj.sock.getOutputStream().flush();
+			}
+			catch (final IOException e)
+			{
+			}
 		}
 
 		public void stdout(final Object O)
@@ -367,6 +608,12 @@ public class AutoPlayTester
 		}
 	}
 
+	/**
+	 * Converts a string to an integer, returning 0 if the conversion fails
+	 *
+	 * @param INT the string to convert
+	 * @return the integer value of the string, or 0 if the conversion fails
+	 */
 	public final static int s_int(final String INT)
 	{
 		try
@@ -379,6 +626,12 @@ public class AutoPlayTester
 		}
 	}
 
+	/**
+	 * Usage: AutoPlayTester [host] [port] [character name] [script path] The
+	 * script path should point to a javascript file.
+	 *
+	 * @param args the command line arguments
+	 */
 	public static void main(final String[] args)
 	{
 		if(args.length<4)

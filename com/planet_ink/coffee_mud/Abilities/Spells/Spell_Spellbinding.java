@@ -23,7 +23,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -105,6 +105,14 @@ public class Spell_Spellbinding extends Spell
 	protected final static int COST_STATIC=50;
 
 	@Override
+	public CMObject copyOf()
+	{
+		Spell_Spellbinding A = (Spell_Spellbinding)super.copyOf();
+		A.spellbindings = new PairVector<String,PairList<String,Integer>>(spellbindings);
+		return A;
+	}
+	
+	@Override
 	public void affectCharState(final MOB affected, final CharState affectableState)
 	{
 		super.affectCharState(affected,affectableState);
@@ -120,6 +128,12 @@ public class Spell_Spellbinding extends Spell
 			affectableState.setMana(affectableState.getMana()-total);
 		else
 			affectableState.setMana(0);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Spellbinding data/colh=Data).. ])";
 	}
 
 	@Override
@@ -367,16 +381,24 @@ public class Spell_Spellbinding extends Spell
 
 		if(success)
 		{
-			final CMMsg msg = CMClass.getMsg(mob, null, this, verbalCastCode(mob,target,auto),L(auto?"":"^S<S-NAME> shout(s) the magic of spellbinding!^?"));
+			final CMMsg msg = CMClass.getMsg(mob, null, this, verbalCastCode(mob,target,auto),
+					L(auto?"":"^S<S-NAME> shout(s) the magic of spellbinding!^?"));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);
 				if(priorBinding==null)
 				{
+					if(spellbindings.size()==0)
+						spellbindings.add(key,V); //temporary to prevent uninvoke
 					beneficialAffect(mob,target,asLevel,0);
 					priorBinding=(Spell_Spellbinding)target.fetchEffect(ID());
+					spellbindings.clear();
 					if(priorBinding==null)
+					{
+						mob.tell(L(".. something went wrong."));
 						return false;
+					}
+					priorBinding.spellbindings.clear();
 					priorBinding.makeLongLasting();
 				}
 				if(thePriorKey==null)

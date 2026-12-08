@@ -1,12 +1,13 @@
 package com.planet_ink.coffee_mud.Libraries;
 import com.planet_ink.coffee_mud.core.exceptions.BadEmailAddressException;
 import com.planet_ink.coffee_mud.core.interfaces.*;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMProps.Int;
 import com.planet_ink.coffee_mud.core.CMProps.ListFile;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.AchievementLoadFlag;
@@ -21,6 +22,7 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount.AccountFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionStatus;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
@@ -38,7 +40,7 @@ import java.net.SocketException;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,8 +76,9 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected CMath.CompiledFormula					maxCarryFormula			= null;
 	protected CMath.CompiledFormula					maxItemsFormula			= null;
 	protected CMath.CompiledFormula					maxFollowersFormula		= null;
+	protected final Map<String,List<String>>		charCrScripts			= new Hashtable<String,List<String>>();
 
-	protected final String RECONFIRMSTR="\n\r^WTry entering ^HY^W or ^HN^W: ";
+	protected static final long						REDIRECT_TIMEOUT_MS		= 20000;
 
 	public final static String[] DEFAULT_BADNAMES = new String[]
 	{
@@ -97,6 +100,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		LOGIN_NEWACCOUNT_CONFIRM,
 		LOGIN_NEWCHAR_CONFIRM,
 		LOGIN_PASS_RECEIVED,
+		LOGIN_REDIRECT,
 		LOGIN_EMAIL_PASSWORD,
 		LOGIN_ACCTCONV_CONFIRM,
 		ACCTMENU_COMMAND,
@@ -150,6 +154,11 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		CHARCR_FINISH
 	}
 
+	protected final String getReconfirmStr()
+	{
+		return L("\n\r^WTry entering ^HY^W or ^HN^W: ");
+	}
+
 	private class LoginSessionImpl implements LoginSession
 	{
 		public boolean 		 wizi	   = false;
@@ -167,7 +176,10 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		public int			 statPoints= 0;
 		public CharStats	 baseStats = null;
 		public int			 index	   = 0;
-		public ThinnerPlayer player = null;
+		public ThinnerPlayer player	   = null;
+		public long			 redirStart= 0;
+		public boolean		 redirALogn= false;
+		public MOB			 redirM    = null;
 
 		@Override
 		public String login()
@@ -205,7 +217,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		public String acceptInput(final Session session) throws SocketException, IOException
 		{
 			final boolean wasNull = (lastInput == null) || (session == null);
-			lastInput=(session == null) ? null : session.readlineContinue();
+			lastInput=(session == null) ? null : session.readlineContinue(500);
 			if(wasNull && (lastInput != null))
 				lastInput=CMLib.lang().rawInputParser(lastInput);
 			return lastInput;
@@ -276,14 +288,24 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	@Override
 	public boolean canChangeToThisClass(final MOB mob, final CharClass thisClass, final int theme)
 	{
-		if((isAvailableCharClass(thisClass)||(isTattooedLike(mob,"CHARCLASS_"+thisClass.ID().toUpperCase())))
-		&&((theme<0)||((thisClass.availabilityCode()&theme)>0))
-		&&((mob==null)||(thisClass.qualifiesForThisClass(mob,true))))
+		if((isAvailableCharClass(thisClass)
+			||(isTattooedLike(mob,"CHARCLASS_"+thisClass.ID().toUpperCase()))
+			||(isTattooedLike(mob,"CHARCLASS_ALL")))
+		&&((theme<0)
+			||((thisClass.availabilityCode()&theme)>0))
+		&&((mob==null)
+			||(thisClass.qualifiesForThisClass(mob,true)))
+		&&((mob==null)
+			||(mob.charStats().getClassLevel(thisClass)>=0)
+			||(mob.charStats().getAllClassInfo().first.length()+thisClass.ID().length()+1<=250)))
+		{
 			return true;
+		}
 		return false;
 	}
 
-	protected boolean isTattooedLike(final MOB mob, final String fullID)
+	@Override
+	public boolean isTattooedLike(final MOB mob, final String fullID)
 	{
 		if(mob==null)
 			return false;
@@ -573,7 +595,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				for(final Enumeration<PlayerAccount> e = CMLib.players().accounts(null,null); e.hasMoreElements(); )
 				{
 					final PlayerAccount A=e.nextElement();
-					if(A.isSet(PlayerAccount.AccountFlag.NOEXPIRE))
+					if(A.isSet(AccountFlag.NOEXPIRE))
 						continue;
 					if(now>=A.getAccountExpiration())
 						expired.add(A.getAccountName());
@@ -601,7 +623,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	{
 		if(!CMProps.getBoolVar(CMProps.Bool.ACCOUNTEXPIRATION))
 			return false;
-		if((acct!=null)&&(acct.isSet(PlayerAccount.AccountFlag.NOEXPIRE)))
+		if((acct!=null)&&(acct.isSet(AccountFlag.NOEXPIRE)))
 			return false;
 		long expiration;
 		if(mob!=null)
@@ -646,10 +668,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		}
 	}
 
-	private Map<String,List<String>> getLoginScripts()
+	private Map<String,List<String>> initCharCrScripts()
 	{
 		final Hashtable<String,List<String>> extraScripts=new Hashtable<String,List<String>>();
-		final String[] VALID_SCRIPT_CODES={"PASSWORD","EMAIL","ANSI","THEME","RACE","GENDER","STATS","CLASS","FACTIONS","END"};
+		final String[] VALID_SCRIPT_CODES={"PASSWORD","EMAIL","ANSI","THEME","RACE","GENDER",
+											"STATS","CLASS","FACTIONS","AUTHENTICATE",
+											"CHARLOGIN", "ALLCHARLOGIN","END"};
 		final List<String> extras=CMParms.parseCommas(CMProps.getVar(CMProps.Str.CHARCREATIONSCRIPTS),true);
 		for(int e=0;e<extras.size();e++)
 		{
@@ -717,7 +741,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				acct.getAccountName(),password,CMProps.getVar(CMProps.Str.MUDDOMAIN),CMProps.getVar(CMProps.Str.ALLMUDPORTS)));
 			session.println(L("Your account has been created.  You will receive an email with your password shortly."));
 			CMLib.s_sleep(2000);
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			Log.sysOut("Created account: "+acct.getAccountName());
 			session.setAccount(null);
 			loginObj.state=LoginState.LOGIN_START;
@@ -881,7 +905,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			if((rejectText!=null)&&(rejectText.length()>0))
 				mob.session().println(rejectText.toString());
 			CMLib.s_sleep(1000);
-			mob.session().stopSession(false,false,false);
+			mob.session().stopSession(true,false,false, false);
 			return true;
 		}
 		return false;
@@ -893,13 +917,13 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		if(CMSecurity.isBanned(login))
 		{
 			session.println(L("\n\rYou are unwelcome.  No one likes you here. Go away.\n\r\n\r"));
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			return LoginResult.NO_LOGIN;
 		}
 		if((email!=null)&&CMSecurity.isBanned(email))
 		{
 			session.println(L("\n\rYou are unwelcome.  No one likes you here. Go away.\n\r\n\r"));
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			return LoginResult.NO_LOGIN;
 		}
 		for(final Enumeration<CMLibrary> e=CMLib.libraries(CMLib.Library.SESSIONS);e.hasMoreElements();)
@@ -924,7 +948,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 					S.setMob(null);
 					if(M!=pickedMOB)
 						M.setSession(null);
-					S.stopSession(false,false,false);
+					S.stopSession(true,false,false, false);
 					Log.sysOut("Session swap for "+pickedMOB.Name()+".");
 					reloadTerminal(pickedMOB);
 					pickedMOB.bringToLife(oldRoom,false);
@@ -1014,6 +1038,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			return loginNewcharConfirm(loginObj, session);
 		case LOGIN_PASS_RECEIVED:
 			return loginPassReceived(loginObj, session);
+		case LOGIN_REDIRECT:
+			return loginRedirect(loginObj, session);
 		case LOGIN_EMAIL_PASSWORD:
 			return loginEmailPassword(loginObj, session);
 		case ACCTMENU_START:
@@ -1113,7 +1139,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		loginObj.attempt++;
 		if(loginObj.attempt>=4)
 		{
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			loginObj.reset=true;
 			loginObj.state=LoginState.LOGIN_START;
 			return LoginResult.NO_LOGIN;
@@ -1125,12 +1151,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		{
 			try
 			{
-				final String s = session.readlineContinue();
+				final String s = session.readlineContinue(500);
 				if((s!=null) && s.equalsIgnoreCase("MSSP-REQUEST")
 				&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSSP)))
 				{
 					session.rawOut(getMSSPPacket());
-					session.stopSession(false,false,false);
+					session.stopSession(true,false,false, false);
 					loginObj.reset=true;
 					loginObj.state=LoginState.LOGIN_START;
 					return LoginResult.NO_LOGIN;
@@ -1142,6 +1168,14 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 		}
 
+		final String cachedName =session.getStat("LOGIN_ACCOUNT");
+		if((cachedName!=null)&&(cachedName.length()>0))
+		{
+			loginObj.state=LoginState.LOGIN_NAME;
+			session.setStat("LOGIN_ACCOUNT", "");
+			loginObj.lastInput = cachedName;
+			return null;
+		}
 		if(CMProps.isUsingAccountSystem())
 			session.promptPrint(L("\n\raccount name: "));
 		else
@@ -1185,7 +1219,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		if(ogLogin.equalsIgnoreCase("MSSP-REQUEST")&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MSSP)))
 		{
 			session.rawOut(getMSSPPacket());
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			loginObj.reset=true;
 			loginObj.state=LoginState.LOGIN_START;
 			return LoginResult.NO_LOGIN;
@@ -1222,6 +1256,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				loginObj.player=CMLib.database().DBUserSearch(loginObj.login);
 				if(loginObj.player != null)
 				{
+					session.changeTelnetMode(Session.TELNET_ECHO, true);
+					session.setClientTelnetMode(Session.TELNET_ECHO, false);
 					session.promptPrint(L("password for @x1: ",loginObj.player.name()));
 					loginObj.state=LoginState.LOGIN_ACCTCHAR_PWORD;
 					return LoginResult.INPUT_REQUIRED;
@@ -1252,12 +1288,14 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		return null;
 	}
 
-	protected LoginResult loginAcctcharPword(final LoginSessionImpl loginObj, final Session session)
+	protected LoginResult loginAcctcharPword(final LoginSessionImpl loginObj, final Session session) throws IOException
 	{
 		loginObj.password=loginObj.lastInput;
+		session.changeTelnetMode(Session.TELNET_ECHO, false);
 		if(CMLib.encoder().passwordCheck(loginObj.password, loginObj.player.password()))
 		{
-			if((loginObj.player.accountName()==null)||(loginObj.player.accountName().trim().length()==0))
+			if((loginObj.player.accountName()==null)
+			||(loginObj.player.accountName().trim().length()==0))
 			{
 				session.println(L("\n\rThis mud is now using an account system.  Please create a new account "
 								+ "and use the IMPORT command to add your character(s) to your account."));
@@ -1269,6 +1307,20 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			{
 				session.println(L("\n\rThis mud uses an account system.  Your account name is `^H@x1^N`.\n\r"
 								+ "Please use this account name when logging in.",loginObj.player.accountName()));
+				final LoginResult completeResult=completeCharacterLogin(session,loginObj.login, loginObj.wizi, loginObj);
+				if(completeResult == LoginResult.NO_LOGIN)
+				{
+					if(loginObj.redirM != null)
+					{
+						loginObj.state=LoginState.LOGIN_REDIRECT;
+						loginObj.redirStart=System.currentTimeMillis();
+						loginObj.skipInput=true;
+						return null;
+					}
+					loginObj.state=LoginState.LOGIN_START;
+					return null;
+				}
+				return LoginResult.NORMAL_LOGIN;
 			}
 		}
 		loginObj.state=LoginState.LOGIN_START;
@@ -1287,7 +1339,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		loginObj.state=LoginState.LOGIN_START;
@@ -1305,9 +1357,37 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			return acctcreateANSIConfirm(loginObj, session);
 		}
 		else
+		if(!session.isMTTS())
 		{
 			session.promptPrint(L("\n\rDo you want ANSI colors (Y/n)?"));
 			return LoginResult.INPUT_REQUIRED;
+		}
+		else
+		if((!session.getMTTS(Session.MTTS_ANSI))
+		&&(!session.getMTTS(Session.MTTS_256COLORS)))
+		{
+			loginObj.lastInput = "N";
+			return acctcreateANSIConfirm(loginObj, session);
+		}
+		else
+		{
+			final PlayerAccount acct=loginObj.acct;
+			loginObj.lastInput = "Y";
+			if(acct != null)
+			{
+				acct.setFlag(AccountFlag.ANSI, true);
+				acct.setFlag(AccountFlag.ANSI16ONLY, true);
+				acct.setFlag(AccountFlag.ANSI256ONLY, true);
+				if(session.getMTTS(Session.MTTS_TRUECOLOR) && (acct != null))
+				{
+					acct.setFlag(AccountFlag.ANSI256ONLY, false);
+					acct.setFlag(AccountFlag.ANSI16ONLY, false);
+				}
+				else
+				if(session.getMTTS(Session.MTTS_256COLORS) && (acct != null))
+					acct.setFlag(AccountFlag.ANSI16ONLY, false);
+			}
+			return acctcreateANSIConfirm(loginObj, session);
 		}
 	}
 
@@ -1317,7 +1397,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		final String input=loginObj.lastInput.toUpperCase().trim();
 		if(input.startsWith("N"))
 		{
-			acct.setFlag(PlayerAccount.AccountFlag.ANSI, false);
+			acct.setFlag(AccountFlag.ANSI, false);
 			session.setServerTelnetMode(Session.TELNET_ANSI,false);
 			session.setClientTelnetMode(Session.TELNET_ANSI,false);
 			session.setServerTelnetMode(Session.TELNET_ANSI16,false);
@@ -1326,12 +1406,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("Y")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		else
 		{
-			acct.setFlag(PlayerAccount.AccountFlag.ANSI, true);
+			acct.setFlag(AccountFlag.ANSI, true);
 		}
 		StringBuffer introText=new CMFile(Resources.buildResourcePath("text")+"newacct.txt",null,CMFile.FLAG_LOGERRORS).text();
 		try
@@ -1473,7 +1553,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				if((otherSess!=session)&&(otherSess.isPendingLogin(otherLoginName)))
 				{
 					session.println(L("A previous login is still pending.  Please be patient."));
-					session.stopSession(false, false, false);
+					session.stopSession(true, false, false, false);
 					loginObj.reset=true;
 					loginObj.state=LoginState.LOGIN_START;
 					return LoginResult.NO_LOGIN;
@@ -1486,6 +1566,16 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			catch (final IOException e)
 			{
 			}
+			final String cachedPw =session.getStat("LOGIN_PASSWORD");
+			if((cachedPw!=null)&&(cachedPw.length()>0))
+			{
+				loginObj.state=LoginState.LOGIN_PASS_RECEIVED;
+				session.setStat("LOGIN_PASSWORD", "");
+				loginObj.lastInput = cachedPw;
+				return null;
+			}
+			session.changeTelnetMode(Session.TELNET_ECHO, true);
+			session.setClientTelnetMode(Session.TELNET_ECHO, false);
 			session.promptPrint(L("password: "));
 			loginObj.state=LoginState.LOGIN_PASS_RECEIVED;
 			return LoginResult.INPUT_REQUIRED;
@@ -1503,7 +1593,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		loginObj.state=LoginState.LOGIN_START;
@@ -1523,7 +1613,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		if(result==LoginResult.NO_LOGIN)
@@ -1535,9 +1625,44 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		return result;
 	}
 
+	protected LoginResult loginRedirect(final LoginSessionImpl loginObj, final Session session) throws IOException
+	{
+		final PlayerStats.IMudTransferData xfer=(loginObj.redirM!=null)&&(loginObj.redirM.playerStats()!=null)
+				? loginObj.redirM.playerStats().getIMudTransferData() : null;
+		if((xfer!=null)
+		&&(xfer.isLocal)
+		&&((System.currentTimeMillis()-loginObj.redirStart)<REDIRECT_TIMEOUT_MS))
+		{
+			loginObj.skipInput=true;
+			return LoginResult.INPUT_REQUIRED;
+		}
+		loginObj.redirM=null;
+		MOB mob=CMLib.players().getPlayer(loginObj.login);
+		if((mob==null)||(mob.playerStats()==null))
+			mob=CMLib.players().getLoadPlayer(loginObj.login);
+		if((mob!=null)&&(mob.playerStats()!=null))
+			clearRedirectedTransfer(mob);
+		Log.errOut("Session","Redirect of "+loginObj.login+" failed; completing local login.");
+		final boolean accountLogin=loginObj.redirALogn;
+		loginObj.redirALogn=false;
+		loginObj.state=LoginState.LOGIN_START;
+		final LoginResult result;
+		if(accountLogin)
+		{
+			session.setMob(mob);
+			result=completePlayerLogin(session, loginObj.wizi);
+		}
+		else
+			result=completeCharacterLogin(session, loginObj.login, loginObj.wizi, loginObj);
+		if(result!=LoginResult.NORMAL_LOGIN)
+			loginObj.reset=true;
+		return result;
+	}
+
 	protected LoginResult loginPassReceived(final LoginSessionImpl loginObj, final Session session) throws IOException
 	{
 		loginObj.password=loginObj.lastInput;
+		session.changeTelnetMode(Session.TELNET_ECHO, false);
 		if(CMLib.encoder().passwordCheck(loginObj.password, loginObj.player.password()))
 		{
 			final LoginResult prelimResults = prelimChecks(session,loginObj.mob,loginObj.login,loginObj.player.email());
@@ -1590,7 +1715,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 						if((mob==null)||(!CMLib.flags().isCloaked(mob)))
 						{
 							for(int i=0;i<channels.size();i++)
-								CMLib.commands().postChannel(channels.get(i),null,L("Account @x1 has logged on.",loginObj.acct.getAccountName()),true);
+								CMLib.commands().postChannel(channels.get(i),null,L("Account @x1 has logged on.",loginObj.acct.getAccountName()),true,mob);
 						}
 					}
 				}
@@ -1602,9 +1727,16 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			else
 			{
-				final LoginResult completeResult=completeCharacterLogin(session,loginObj.login, loginObj.wizi);
+				final LoginResult completeResult=completeCharacterLogin(session,loginObj.login, loginObj.wizi, loginObj);
 				if(completeResult == LoginResult.NO_LOGIN)
 				{
+					if(loginObj.redirM != null)
+					{
+						loginObj.state=LoginState.LOGIN_REDIRECT;
+						loginObj.redirStart=System.currentTimeMillis();
+						loginObj.skipInput=true;
+						return null;
+					}
 					loginObj.state=LoginState.LOGIN_START;
 					return null;
 				}
@@ -1664,7 +1796,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			CMLib.smtp().emailOrJournal(loginObj.player.name(), "noreply",
 				loginObj.player.name(), L("Password for @x1",loginObj.player.name()),
 				L("Your password for @x1 at @x2 is '@x3'.",loginObj.player.name(),CMProps.getVar(CMProps.Str.MUDDOMAIN),password));
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			loginObj.reset=true;
 			loginObj.state=LoginState.LOGIN_START;
 			return LoginResult.NO_LOGIN;
@@ -1672,7 +1804,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		loginObj.state=LoginState.LOGIN_START;
@@ -1682,10 +1814,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected LoginResult acctmenuStart(final LoginSessionImpl loginObj, final Session session)
 	{
 		final PlayerAccount acct=loginObj.acct;
-		session.setServerTelnetMode(Session.TELNET_ANSI,acct.isSet(PlayerAccount.AccountFlag.ANSI));
-		session.setClientTelnetMode(Session.TELNET_ANSI,acct.isSet(PlayerAccount.AccountFlag.ANSI));
-		session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(PlayerAccount.AccountFlag.ANSI16));
-		session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(PlayerAccount.AccountFlag.ANSI16));
+		session.setServerTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
+		session.setClientTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
+		session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+		session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+		session.setServerTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
+		session.setClientTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
 		// if its not a new account, do this?
 		StringBuffer introText=new CMFile(Resources.buildResourcePath("text")+"selchar.txt",null,CMFile.FLAG_LOGERRORS).text();
 		try
@@ -1696,7 +1830,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		{
 		}
 		session.println(null,null,null,"\n\r\n\r"+introText.toString());
-		if(acct.isSet(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF))
+		if(acct.isSet(AccountFlag.ACCOUNTMENUSOFF))
 		{
 			loginObj.state=LoginState.ACCTMENU_SHOWCHARS;
 		}
@@ -1710,91 +1844,16 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected LoginResult acctmenuShowChars(final LoginSessionImpl loginObj, final Session session)
 	{
 		final PlayerAccount acct=loginObj.acct;
-		final StringBuffer buf = new StringBuffer("");
-		int longest = 12;
-		for(final Enumeration<PlayerLibrary.ThinPlayer> p = acct.getThinPlayers(); p.hasMoreElements();)
+		final Command acctCmd = CMClass.getCommand("Account");
+		try
 		{
-			final PlayerLibrary.ThinPlayer player = p.nextElement();
-			if(player.name().length()+2 > longest)
-				longest = player.name().length()+2;
+			final String list = (acctCmd==null)?"":(String)acctCmd.executeInternal(null,0,session,"NAME,LAST,REMAIN", acct);
+			if(list != null)
+				session.println(list);
 		}
-		longest = CMLib.lister().fixColWidth(longest, session);
-		buf.append("^X");
-		buf.append(CMStrings.padRight(L("Character"),longest));
-		buf.append(" " + CMStrings.padRight(L("Race"),10));
-		buf.append(" " + CMStrings.padRight(L("Level"),5));
-		buf.append(" " + CMStrings.padRight(L("Class"),15));
-		buf.append("^.^N\n\r");
-		for(final Enumeration<PlayerLibrary.ThinPlayer> p = acct.getThinPlayers(); p.hasMoreElements();)
+		catch (final IOException e)
 		{
-			final PlayerLibrary.ThinPlayer player = p.nextElement();
-			buf.append("^H");
-			final MOB mob=CMLib.players().getPlayer(player.name());
-			final String onc = ((mob == null)||(mob.session()==null)||(mob.session().isStopped())) ?"":" ^y*^?";
-			buf.append(CMStrings.padRight(player.name()+onc,longest));
-			buf.append("^.^N");
-			if(mob != null)
-				buf.append(" " + CMStrings.padRight(mob.baseCharStats().raceName(),10));
-			else
-				buf.append(" " + CMStrings.padRight(player.race(),10));
-			if(mob != null)
-				buf.append(" " + CMStrings.padRight(""+mob.basePhyStats().level(),5));
-			else
-				buf.append(" " + CMStrings.padRight(""+player.level(),5));
-			if(mob!=null)
-				buf.append(" " + CMStrings.padRight(mob.baseCharStats().displayClassName(),15));
-			else
-				buf.append(" " + CMStrings.padRight(player.charClass(),15));
-			if((mob != null)
-			&&(mob.session() != null))
-			{
-				final PlayerStats pStats=mob.playerStats();
-				final Session sess = mob.session();
-				if((pStats != null)
-				&&(sess != null)
-				&&(sess.isAfk()))
-				{
-					final int tells=pStats.queryTellStack(null, mob.Name(), Long.valueOf(System.currentTimeMillis()-sess.getIdleMillis())).size();
-					final int gtells=pStats.queryGTellStack(null, mob.Name(), Long.valueOf(System.currentTimeMillis()-sess.getIdleMillis())).size();
-					if((tells>0)||(gtells>0))
-						buf.append(" ^T(tells)^?");
-				}
-			}
-			if((player.email().length()>0)
-			&&(CMProps.getVar(CMProps.Str.MAILBOX).length()>0)
-			&&(CMLib.database().DBCountJournalMsgsNewerThan(CMProps.getVar(CMProps.Str.MAILBOX), player.name(), 0)>0))
-				buf.append(" ^H(mail)^?");
-			final List<String> postalChains=new ArrayList<String>();
-			PostOffice P=null;
-			boolean postFound=false;
-			for(final Enumeration<PostOffice> e=CMLib.city().postOffices();e.hasMoreElements();)
-			{
-				P=e.nextElement();
-				if((P!=null)
-				&&(!postalChains.contains(P.postalChain()))
-				&&(!postFound))
-				{
-					postalChains.add(P.postalChain());
-					final List<String> keys = CMLib.database().DBReadPlayerDataKeys(player.name(), P.postalChain());
-					for(String key : keys)
-					{
-						final int x=key.indexOf(';');
-						if(x<0)
-							continue;
-						key=key.substring(0,x);
-						final PostOffice P2=CMLib.city().getPostOffice(P.postalChain(),key);
-						if(P2==null)
-							continue;
-						buf.append(" ^r(post)^?");
-						postFound=true;
-						break;
-					}
-				}
-			}
-			buf.append("^.^N\n\r");
 		}
-		session.println(buf.toString());
-		buf.setLength(0);
 		loginObj.state=LoginState.ACCTMENU_PROMPT;
 		return null;
 	}
@@ -1803,13 +1862,13 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	{
 		final PlayerAccount acct=loginObj.acct;
 		final StringBuffer buf = new StringBuffer("");
-		if(!acct.isSet(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF))
+		if(!acct.isSet(AccountFlag.ACCOUNTMENUSOFF))
 		{
 			StringBuffer accountHelp=new CMFile(Resources.buildResourcePath("help")+"acctmenu.txt",null,CMFile.FLAG_LOGERRORS).text();
 			try
 			{
 				final Map<String,String> map=new HashMap<String,String>();
-				map.put("canexport", Boolean.toString((acct.isSet(PlayerAccount.AccountFlag.CANEXPORT))));
+				map.put("canexport", Boolean.toString((acct.isSet(AccountFlag.CANEXPORT))));
 				map.put("emailok", Boolean.toString(!CMProps.getVar(CMProps.Str.EMAILREQ).toUpperCase().startsWith("DISABLE")));
 				accountHelp = CMLib.webMacroFilter().virtualPageFilter(accountHelp,map,new HashMap<String,Object>());
 			}
@@ -1857,7 +1916,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		else
@@ -1867,6 +1926,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 
 	protected LoginResult acctmenuAddToCommand(final LoginSessionImpl loginObj, final Session session)
 	{
+		session.changeTelnetMode(Session.TELNET_ECHO, false);
 		if(loginObj.lastInput.length()>0)
 		{
 			loginObj.lastInput=loginObj.savedInput+" "+loginObj.lastInput;
@@ -1902,7 +1962,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			try
 			{
 				final Map<String,String> map=new HashMap<String,String>();
-				map.put("canexport", Boolean.toString((acct.isSet(PlayerAccount.AccountFlag.CANEXPORT))));
+				map.put("canexport", Boolean.toString((acct.isSet(AccountFlag.CANEXPORT))));
 				map.put("emailok", Boolean.toString(!CMProps.getVar(CMProps.Str.EMAILREQ).toUpperCase().startsWith("DISABLE")));
 				accountHelp = CMLib.webMacroFilter().virtualPageFilter(accountHelp,map,new HashMap<String,Object>());
 			}
@@ -1930,7 +1990,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			if((parms.length>1)&&(parms[parms.length-1].equalsIgnoreCase("<CONFIRMED>")))
 			{
 				session.println(L("Bye Bye!"));
-				session.stopSession(false,false,false);
+				session.stopSession(true,false,false, false);
 				return LoginResult.NO_LOGIN;
 			}
 			session.promptPrint(L("Quit -- are you sure (y/N)?"));
@@ -1978,23 +2038,23 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		{
 			if((parms.length>1)&&(parms[parms.length-1].equalsIgnoreCase("<CONFIRMED>")))
 			{
-				if(acct.isSet(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF))
+				if(acct.isSet(AccountFlag.ACCOUNTMENUSOFF))
 				{
 					session.println(L("Menus are back on."));
-					acct.setFlag(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF, false);
+					acct.setFlag(AccountFlag.ACCOUNTMENUSOFF, false);
 				}
 				else
-				if(!acct.isSet(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF))
+				if(!acct.isSet(AccountFlag.ACCOUNTMENUSOFF))
 				{
 					session.println(L("Menus are now off."));
-					acct.setFlag(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF, true);
+					acct.setFlag(AccountFlag.ACCOUNTMENUSOFF, true);
 				}
 				loginObj.state=LoginState.ACCTMENU_SHOWMENU;
 
 			}
 			else
 			{
-				final String promptStr=acct.isSet(PlayerAccount.AccountFlag.ACCOUNTMENUSOFF)?L("Turn menus back on (y/N)?"):"Turn menus off (y/N)?";
+				final String promptStr=acct.isSet(AccountFlag.ACCOUNTMENUSOFF)?L("Turn menus back on (y/N)?"):"Turn menus off (y/N)?";
 				session.promptPrint(promptStr);
 				loginObj.state=LoginState.ACCTMENU_CONFIRMCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
@@ -2008,10 +2068,13 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				acct.setFlag(AccountFlag.ANSI, !acct.isSet(AccountFlag.ANSI));
 				if(acct.isSet(AccountFlag.ANSI))
 				{
-					if(acct.isSet(AccountFlag.ANSI16))
+					if(acct.isSet(AccountFlag.ANSI16ONLY))
 						session.println(L("ANSI 16 color is now ON."));
 					else
+					if(acct.isSet(AccountFlag.ANSI256ONLY))
 						session.println(L("ANSI 256 color is now ON."));
+					else
+						session.println(L("ANSI True color is now ON."));
 				}
 				else
 					session.println(L("ANSI color is now OFF."));
@@ -2023,44 +2086,83 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			{
 				if(acct.isSet(AccountFlag.ANSI))
 				{
-					acct.setFlag(AccountFlag.ANSI16, !acct.isSet(AccountFlag.ANSI16));
-					if(acct.isSet(AccountFlag.ANSI16))
+					acct.setFlag(AccountFlag.ANSI16ONLY, !acct.isSet(AccountFlag.ANSI16ONLY));
+					if(acct.isSet(AccountFlag.ANSI16ONLY))
 						session.println(L("ANSI 16 color is now ON."));
 					else
+					if(acct.isSet(AccountFlag.ANSI256ONLY))
 						session.println(L("ANSI 256 color is now ON."));
+					else
+						session.println(L("ANSI True color is now ON."));
 				}
 				else
 				{
 					acct.setFlag(AccountFlag.ANSI, true);
-					acct.setFlag(AccountFlag.ANSI16, true);
+					acct.setFlag(AccountFlag.ANSI16ONLY, true);
 					session.println(L("ANSI 16 color is now ON."));
 				}
 				session.setServerTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
 				session.setClientTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
-				session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16));
-				session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16));
+				session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setServerTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
 			}
 			else
 			if(cmd.equals("ANSI256")||cmd.equals("COLOR256"))
 			{
 				if(acct.isSet(AccountFlag.ANSI))
 				{
-					acct.setFlag(AccountFlag.ANSI16, !acct.isSet(AccountFlag.ANSI16));
-					if(acct.isSet(AccountFlag.ANSI16))
+					acct.setFlag(AccountFlag.ANSI16ONLY, !acct.isSet(AccountFlag.ANSI16ONLY));
+					if(acct.isSet(AccountFlag.ANSI16ONLY))
 						session.println(L("ANSI 16 color is now ON."));
 					else
+					if(acct.isSet(AccountFlag.ANSI256ONLY))
 						session.println(L("ANSI 256 color is now ON."));
+					else
+						session.println(L("ANSI True color is now ON."));
 				}
 				else
 				{
 					acct.setFlag(AccountFlag.ANSI, true);
-					acct.setFlag(AccountFlag.ANSI16, false);
+					acct.setFlag(AccountFlag.ANSI16ONLY, false);
+					acct.setFlag(AccountFlag.ANSI256ONLY, true);
 					session.println(L("ANSI 256 color is now ON."));
 				}
 				session.setServerTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
 				session.setClientTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
-				session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16));
-				session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16));
+				session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setServerTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
+			}
+			else
+			if(cmd.equals("ANSITRUE")||cmd.equals("COLORTRUE"))
+			{
+				if(acct.isSet(AccountFlag.ANSI))
+				{
+					acct.setFlag(AccountFlag.ANSI256ONLY, !acct.isSet(AccountFlag.ANSI256ONLY));
+					if(acct.isSet(AccountFlag.ANSI16ONLY))
+						session.println(L("ANSI 16 color is now ON."));
+					else
+					if(acct.isSet(AccountFlag.ANSI256ONLY))
+						session.println(L("ANSI 256 color is now ON."));
+					else
+						session.println(L("ANSI TRUE color is now ON."));
+				}
+				else
+				{
+					acct.setFlag(AccountFlag.ANSI, true);
+					acct.setFlag(AccountFlag.ANSI16ONLY, false);
+					acct.setFlag(AccountFlag.ANSI256ONLY, false);
+					session.println(L("ANSI TRUE color is now ON."));
+				}
+				session.setServerTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
+				session.setClientTelnetMode(Session.TELNET_ANSI,acct.isSet(AccountFlag.ANSI));
+				session.setServerTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI16,acct.isSet(AccountFlag.ANSI16ONLY));
+				session.setServerTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
+				session.setClientTelnetMode(Session.TELNET_ANSI256,acct.isSet(AccountFlag.ANSI256ONLY));
 			}
 			else
 			if((parms.length>1)&&(parms[1].equalsIgnoreCase("ON")))
@@ -2070,7 +2172,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				else
 				{
 					acct.setFlag(AccountFlag.ANSI, true);
-					if(acct.isSet(AccountFlag.ANSI16))
+					if(acct.isSet(AccountFlag.ANSI16ONLY))
 						session.println(L("ANSI 16 color is now ON."));
 					else
 						session.println(L("ANSI 256 color is now ON."));
@@ -2098,6 +2200,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		{
 			if(parms.length<2)
 			{
+				session.changeTelnetMode(Session.TELNET_ECHO, true);
+				session.setClientTelnetMode(Session.TELNET_ECHO, false);
 				session.promptPrint(L("\n\rPlease enter your existing password: "));
 				loginObj.state=LoginState.ACCTMENU_ADDTOCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
@@ -2110,7 +2214,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			if(parms.length<3)
 			{
-				session.promptPrint(L("\n\rPlease a new password: "));
+				try {
+					session.blockingIn(150, false);
+				} catch(final Exception e) {}
+				session.changeTelnetMode(Session.TELNET_ECHO, true);
+				session.setClientTelnetMode(Session.TELNET_ECHO, false);
+				session.promptPrint(L("\n\rPlease enter a new password: "));
 				loginObj.state=LoginState.ACCTMENU_ADDTOCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
 			}
@@ -2122,6 +2231,11 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			if(parms.length<4)
 			{
+				try {
+					session.blockingIn(150, false);
+				} catch(final Exception e) {}
+				session.changeTelnetMode(Session.TELNET_ECHO, true);
+				session.setClientTelnetMode(Session.TELNET_ECHO, false);
 				session.promptPrint(L("\n\rEnter the password again: "));
 				loginObj.state=LoginState.ACCTMENU_ADDTOCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
@@ -2195,9 +2309,9 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 					+ "After creating a character, you may use the PASSWORD command to change it once you are online.",
 					acct.getAccountName(),password,CMProps.getVar(CMProps.Str.MUDDOMAIN),CMProps.getVar(CMProps.Str.ALLMUDPORTS)));
 				session.println(L("Your account email address has been updated.  You will receive an email with your new password shortly."));
-				session.stopSession(false,false,false);
 				CMLib.s_sleep(1000);
 				CMLib.database().DBUpdateAccount(acct);
+				session.stopSession(true,false,false, false);
 				return LoginResult.NO_LOGIN;
 			}
 			CMLib.database().DBUpdateAccount(acct);
@@ -2254,7 +2368,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			loginObj.state=LoginState.ACCTMENU_SHOWMENU;
 			return null;
 		}
-		if(("EXPORT ").startsWith(cmd)&&(acct.isSet(PlayerAccount.AccountFlag.CANEXPORT)))
+		if(("EXPORT ").startsWith(cmd)&&(acct.isSet(AccountFlag.CANEXPORT)))
 		{
 			if(parms.length<2)
 			{
@@ -2283,6 +2397,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			if(parms.length<3)
 			{
+				session.changeTelnetMode(Session.TELNET_ECHO, true);
+				session.setClientTelnetMode(Session.TELNET_ECHO, false);
 				session.promptPrint(L("\n\rEnter a new password for this character: "));
 				loginObj.state=LoginState.ACCTMENU_ADDTOCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
@@ -2336,7 +2452,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			if(maxPlayersOnAccount < Integer.MAX_VALUE)
 				maxPlayersOnAccount += acct.getBonusCharsLimit();
 			if((maxPlayersOnAccount<=acct.numPlayers())
-			&&(!acct.isSet(PlayerAccount.AccountFlag.NUMCHARSOVERRIDE)))
+			&&(!acct.isSet(AccountFlag.NUMCHARSOVERRIDE)))
 			{
 				session.println(L("You may only have @x1 characters.  Please delete one to create another.",""+maxPlayersOnAccount));
 				loginObj.state=LoginState.ACCTMENU_SHOWMENU;
@@ -2346,6 +2462,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			final PlayerLibrary.ThinnerPlayer newCharT = CMLib.database().DBUserSearch(name);
 			if(parms.length<3)
 			{
+				session.changeTelnetMode(Session.TELNET_ECHO, true);
+				session.setClientTelnetMode(Session.TELNET_ECHO, false);
 				session.promptPrint(L("\n\rEnter the existing password for your character '@x1': ",name));
 				loginObj.state=LoginState.ACCTMENU_ADDTOCOMMAND;
 				return LoginResult.INPUT_REQUIRED;
@@ -2415,13 +2533,15 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			session.setMob(realMOB);
 			playMe.loadedMOB(realMOB);
-			if(this.completePlayerLogin(session, wizi)!=LoginResult.NORMAL_LOGIN)
+			if(this.completePlayerLogin(session, wizi, loginObj)!=LoginResult.NORMAL_LOGIN)
 			{
 				session.setMob(null);
 				playMe.loadedMOB(null);
-				loginObj.state=LoginState.ACCTMENU_SHOWMENU;
+				if(loginObj.redirM == null)
+					loginObj.state=LoginState.ACCTMENU_SHOWMENU;
 				return null;
 			}
+			session.doPing(SessionPing.PLAYERSAVE, null);
 		}
 		return LoginResult.NORMAL_LOGIN;
 	}
@@ -2429,9 +2549,50 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	@Override
 	public LoginResult completePlayerLogin(final Session session, final boolean wizi) throws IOException
 	{
+		return completePlayerLogin(session, wizi, null);
+	}
+
+	@Override
+	public boolean finishDirectLogin(final Session session, final MOB mob, final boolean fromAfar)
+	{
+		session.setMob(mob);
+		try
+		{
+			if(CMLib.login().completePlayerLogin(session, false) == CharCreationLibrary.LoginResult.NORMAL_LOGIN)
+			{
+				session.setLoggedInState(CharCreationLibrary.LoginResult.NORMAL_LOGIN);
+				CMLib.protocol().sendMPCPSwapResult(session, true, "");
+				return true;
+			}
+		}
+		catch(final IOException e)
+		{
+		}
+		CMLib.protocol().sendMPCPSwapResult(session, false, "login failed");
+		session.setMob(null);
+		session.println(L("Your transfer could not be completed."));
+		session.logout(false);
+		return false;
+	}
+
+	protected LoginResult completePlayerLogin(final Session session, final boolean wizi, final LoginSessionImpl loginObj) throws IOException
+	{
 		final MOB realMOB = session.mob();
 		if(realMOB==null || (realMOB.playerStats()==null))
 			return null;
+		if(transferRedirect(session,realMOB,loginObj))
+		{
+			if(loginObj!=null)
+			{
+				loginObj.state=LoginState.LOGIN_REDIRECT;
+				loginObj.redirStart=System.currentTimeMillis();
+				loginObj.skipInput=true;
+				loginObj.login=realMOB.Name();
+				loginObj.wizi=wizi;
+				loginObj.redirALogn=true;
+			}
+			return null;
+		}
 		final PlayerAccount acct = realMOB.playerStats().getAccount();
 		if(acct != null)
 		{
@@ -2457,7 +2618,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			&&(!CMProps.isOnWhiteList(CMProps.WhiteList.IPSCONN, session.getAddress()))
 			&&(!CMProps.isOnWhiteList(CMProps.WhiteList.LOGINS, acct.getAccountName()))
 			&&(!CMProps.isOnWhiteList(CMProps.WhiteList.LOGINS, realMOB.Name()))
-			&&(!acct.isSet(PlayerAccount.AccountFlag.MAXCONNSOVERRIDE)))
+			&&(!acct.isSet(AccountFlag.MAXCONNSOVERRIDE)))
 			{
 				session.println(L("You may only have @x1 of your characters on at one time.",""+CMProps.getIntVar(CMProps.Int.MAXCONNSPERACCOUNT)));
 				return null;
@@ -2469,7 +2630,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			return prelimResults;
 		if(isExpired(acct,session,realMOB))
 			return null;
-		final LoginResult completeResult=completeCharacterLogin(session,realMOB.Name(), wizi);
+		final LoginResult completeResult=completeCharacterLogin(session,realMOB.Name(), wizi, loginObj);
 		if(completeResult == LoginResult.NO_LOGIN)
 			return null;
 		return LoginResult.NORMAL_LOGIN;
@@ -2480,7 +2641,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		session.setStatus(Session.SessionStatus.CHARCREATE);
 
 		loginObj.login=CMStrings.capitalizeAndLower(loginObj.login.trim());
-		Log.sysOut("Creating user: "+loginObj.login);
+		Log.sysOut("Creating character: "+loginObj.login);
 
 		StringBuffer introText=new CMFile(Resources.buildResourcePath("text")+"newchar.txt",null,CMFile.FLAG_LOGERRORS).text();
 		try
@@ -2497,6 +2658,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				 &&(CMProps.getVar(CMProps.Str.MAILBOX).length()>0));
 		if((!emailPassword)&&(password.length()==0))
 		{
+			session.changeTelnetMode(Session.TELNET_ECHO, true);
+			session.setClientTelnetMode(Session.TELNET_ECHO, false);
 			session.promptPrint(L("\n\rEnter a password: "));
 			loginObj.state=LoginState.CHARCR_PASSWORDDONE;
 			return LoginResult.INPUT_REQUIRED;
@@ -2521,6 +2684,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				return LoginResult.INPUT_REQUIRED;
 			}
 		}
+		session.changeTelnetMode(Session.TELNET_ECHO, false);
 		loginObj.password=password;
 		final PlayerAccount acct=loginObj.acct;
 		final MOB mob=CMClass.getMOB("StdMOB");
@@ -2539,7 +2703,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		||(acct.getPasswordStr().length()==0))
 		{
 			mob.playerStats().setPassword(password);
-			executeScript(mob,getLoginScripts().get("PASSWORD"));
+			executeScript(mob,charCrScripts.get("PASSWORD"));
 		}
 
 		if((acct!=null)
@@ -2640,33 +2804,49 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		{
 			session.println(L("\n\rYou are unwelcome.  No one likes you here. Go away.\n\r\n\r"));
 			if(mob==session.mob())
-				session.stopSession(false,false,false);
+				session.stopSession(true,false,false, false);
 			return LoginResult.NO_LOGIN;
 		}
 		mob.playerStats().setAccount(acct);
 
-		executeScript(mob,getLoginScripts().get("EMAIL"));
-
-		if(acct!=null)
-		{
-			if(acct.isSet(PlayerAccount.AccountFlag.ANSI))
-				mob.setAttribute(MOB.Attrib.ANSI,true);
-			else
-			{
-				mob.setAttribute(MOB.Attrib.ANSI,false);
-				session.setServerTelnetMode(Session.TELNET_ANSI,false);
-				session.setClientTelnetMode(Session.TELNET_ANSI,false);
-				session.setServerTelnetMode(Session.TELNET_ANSI16,false);
-				session.setClientTelnetMode(Session.TELNET_ANSI16,false);
-			}
-			loginObj.state=LoginState.CHARCR_ANSIDONE;
-		}
-		else
+		executeScript(mob,charCrScripts.get("EMAIL"));
+		if((acct==null)&&(!session.isMTTS()))
 		{
 			session.promptPrint(L("\n\rDo you want ANSI colors (Y/n)?"));
 			loginObj.state=LoginState.CHARCR_ANSICONFIRMED;
 			return LoginResult.INPUT_REQUIRED;
 		}
+		if(acct!=null)
+		{
+			mob.setAttribute(MOB.Attrib.ANSI,acct.isSet(AccountFlag.ANSI));
+			mob.setAttribute(MOB.Attrib.ANSI16ONLY,acct.isSet(AccountFlag.ANSI16ONLY));
+			mob.setAttribute(MOB.Attrib.ANSI256ONLY,acct.isSet(AccountFlag.ANSI256ONLY));
+		}
+		if(session.isMTTS())
+		{
+			mob.setAttribute(MOB.Attrib.ANSI,true);
+			mob.setAttribute(MOB.Attrib.ANSI16ONLY,false);
+			mob.setAttribute(MOB.Attrib.ANSI256ONLY,false);
+			if(!session.getMTTS(Session.MTTS_TRUECOLOR))
+			{
+				if(!session.getMTTS(Session.MTTS_256COLORS))
+				{
+					if(!session.getMTTS(Session.MTTS_ANSI))
+						mob.setAttribute(MOB.Attrib.ANSI,false);
+					else
+						mob.setAttribute(MOB.Attrib.ANSI16ONLY,true);
+				}
+				else
+					mob.setAttribute(MOB.Attrib.ANSI256ONLY,true);
+			}
+		}
+		loginObj.state=LoginState.CHARCR_ANSIDONE;
+		session.setServerTelnetMode(Session.TELNET_ANSI,mob.isAttributeSet(Attrib.ANSI));
+		session.setClientTelnetMode(Session.TELNET_ANSI,mob.isAttributeSet(Attrib.ANSI));
+		session.setServerTelnetMode(Session.TELNET_ANSI16,mob.isAttributeSet(Attrib.ANSI16ONLY));
+		session.setClientTelnetMode(Session.TELNET_ANSI16,mob.isAttributeSet(Attrib.ANSI16ONLY));
+		session.setServerTelnetMode(Session.TELNET_ANSI256,mob.isAttributeSet(Attrib.ANSI256ONLY));
+		session.setClientTelnetMode(Session.TELNET_ANSI256,mob.isAttributeSet(Attrib.ANSI256ONLY));
 		return null;
 	}
 
@@ -2678,23 +2858,27 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		if(input.startsWith("N"))
 		{
 			mob.setAttribute(MOB.Attrib.ANSI,false);
-			mob.setAttribute(MOB.Attrib.ANSI16,false);
+			mob.setAttribute(MOB.Attrib.ANSI16ONLY,false);
+			mob.setAttribute(MOB.Attrib.ANSI256ONLY,false);
 			session.setServerTelnetMode(Session.TELNET_ANSI,false);
 			session.setClientTelnetMode(Session.TELNET_ANSI,false);
 			session.setServerTelnetMode(Session.TELNET_ANSI16,false);
 			session.setClientTelnetMode(Session.TELNET_ANSI16,false);
+			session.setServerTelnetMode(Session.TELNET_ANSI256,false);
+			session.setClientTelnetMode(Session.TELNET_ANSI256,false);
 		}
 		else
 		if((input.length()>0)
 		&&(!input.startsWith("Y")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		else
 		{
 			mob.setAttribute(MOB.Attrib.ANSI,true);
-			mob.setAttribute(MOB.Attrib.ANSI16,false);
+			mob.setAttribute(MOB.Attrib.ANSI16ONLY,false);
+			mob.setAttribute(MOB.Attrib.ANSI256ONLY,false);
 		}
 		loginObj.state=LoginState.CHARCR_ANSIDONE;
 		return null;
@@ -2711,7 +2895,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MXP)))
 			mob.setAttribute(MOB.Attrib.MXP,true);
 
-		executeScript(mob,getLoginScripts().get("ANSI"));
+		executeScript(mob,charCrScripts.get("ANSI"));
 
 		final int themeCode=CMProps.getIntVar(CMProps.Int.MUDTHEME);
 		switch(themeCode)
@@ -2789,7 +2973,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		CMLib.sessions().moveSessionToCorrectThreadGroup(session,loginObj.theme);
 		final MOB mob=loginObj.mob;
 		session.setMob(loginObj.mob);
-		executeScript(mob,getLoginScripts().get("THEME"));
+		executeScript(mob,charCrScripts.get("THEME"));
 		loginObj.state=LoginState.CHARCR_RACESTART;
 		return null;
 	}
@@ -2835,6 +3019,19 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	{
 		MOB mob=loginObj.mob;
 		session.setMob(loginObj.mob);
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.CHARCRRACE))
+		{
+			final List<Race> qualRaces = raceQualifies(mob, loginObj.theme);
+			Race newRace;
+			if(qualRaces.size()==0)
+				newRace = CMClass.randomRace();
+			else
+				newRace = qualRaces.get(CMLib.dice().roll(1, qualRaces.size(), -1));
+			mob.baseCharStats().setMyRace(newRace);
+			loginObj.state=LoginState.CHARCR_RACEDONE;
+			return null;
+		}
+		else
 		if(CMSecurity.isDisabled(CMSecurity.DisFlag.RACES))
 		{
 			Race newRace=CMClass.getRace("PlayerRace");
@@ -2852,7 +3049,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				Log.errOut("CharCreation","Races are disabled, but neither PlayerRace nor StdRace exists?!");
 			}
 		}
-		if(!CMSecurity.isDisabled(CMSecurity.DisFlag.RACES))
+		else
 		{
 			StringBuffer introText=new CMFile(Resources.buildResourcePath("text")+"races.txt",null,CMFile.FLAG_LOGERRORS).text();
 			try
@@ -2947,7 +3144,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("Y")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		else
@@ -2962,24 +3159,38 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		mob.baseState().setMovement(CMProps.getIntVar(CMProps.Int.STARTMOVE));
 		mob.baseState().setMana(CMProps.getIntVar(CMProps.Int.STARTMANA));
 
-		executeScript(mob,getLoginScripts().get("RACE"));
+		executeScript(mob,charCrScripts.get("RACE"));
 		loginObj.state=LoginState.CHARCR_GENDERSTART;
 		return null;
 	}
 
 	protected LoginResult charcrGenderStart(final LoginSessionImpl loginObj, final Session session)
 	{
-		final StringBuilder str = new StringBuilder("");
+		final List<Character> choices = new ArrayList<Character>();
 		for(final Object[] gset : CMProps.getListFileStringChoices(ListFile.GENDERS))
 		{
 			if((gset.length>0)
 			&&(gset[0].toString().length()>0)
 			&&(!gset[0].toString().trim().endsWith("-")))
-			{
-				if(str.length()>0)
-					str.append("/");
-				str.append(gset[0].toString().charAt(0));
-			}
+				choices.add(Character.valueOf(Character.toUpperCase(gset[0].toString().charAt(0))));
+		}
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.CHARCRGENDER))
+		{
+			final MOB mob = loginObj.mob;
+			char gender = 'N';
+			if(choices.size()>0)
+				gender = choices.get(CMLib.dice().roll(1, choices.size(), -1)).charValue();
+			mob.baseCharStats().setStat(CharStats.STAT_GENDER,gender);
+			mob.charStats().setStat(CharStats.STAT_GENDER,gender);
+			loginObj.state=LoginState.CHARCR_GENDERDONE;
+			return null;
+		}
+		final StringBuilder str = new StringBuilder("");
+		for(final Character c : choices)
+		{
+			if(str.length()>0)
+				str.append("/");
+			str.append(c);
 		}
 		StringBuffer genderIntro=new CMFile(Resources.buildResourcePath("text")+"gender.txt",null,0).text();
 		try
@@ -3001,28 +3212,31 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		final MOB mob=loginObj.mob;
 		final PlayerAccount acct=loginObj.acct;
 
-		final String gender=loginObj.lastInput.toUpperCase().trim();
-		boolean found=false;
-		for(final Object[] gset : CMProps.getListFileStringChoices(ListFile.GENDERS))
+		if(!CMSecurity.isDisabled(CMSecurity.DisFlag.CHARCRGENDER))
 		{
-			if((gset.length>0)
-			&&(gset.length>0)
-			&&(gset[0].toString().length()>0)
-			&&(gender.startsWith(""+gset[0].toString().charAt(0)))
-			&&(!gset[0].toString().trim().endsWith("-")))
-				found=true;
+			final String gender=loginObj.lastInput.toUpperCase().trim();
+			boolean found=false;
+			for(final Object[] gset : CMProps.getListFileStringChoices(ListFile.GENDERS))
+			{
+				if((gset.length>0)
+				&&(gset.length>0)
+				&&(gset[0].toString().length()>0)
+				&&(gender.startsWith(""+gset[0].toString().charAt(0)))
+				&&(!gset[0].toString().trim().endsWith("-")))
+					found=true;
+			}
+			if(!found)
+			{
+				loginObj.state=LoginState.CHARCR_GENDERSTART;
+				return null;
+			}
+			mob.baseCharStats().setStat(CharStats.STAT_GENDER,gender.toUpperCase().charAt(0));
+			mob.charStats().setStat(CharStats.STAT_GENDER,gender.toUpperCase().charAt(0));
 		}
-		if(!found)
-		{
-			loginObj.state=LoginState.CHARCR_GENDERSTART;
-			return null;
-		}
-		mob.baseCharStats().setStat(CharStats.STAT_GENDER,gender.toUpperCase().charAt(0));
-		mob.charStats().setStat(CharStats.STAT_GENDER,gender.toUpperCase().charAt(0));
 
 		mob.baseCharStats().getMyRace().startRacing(mob,false);
 
-		executeScript(mob,getLoginScripts().get("GENDER"));
+		executeScript(mob,charCrScripts.get("GENDER"));
 
 		if((CMProps.getBoolVar(CMProps.Bool.ACCOUNTEXPIRATION))&&(mob.playerStats()!=null)&&(acct==null))
 			mob.playerStats().setAccountExpiration(System.currentTimeMillis()+(1000l*60l*60l*24l*(CMProps.getIntVar(CMProps.Int.TRIALDAYS))));
@@ -3041,7 +3255,24 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			for(int i=0;i<bonusPoints;i++)
 			{
 				final int randStat=CMLib.dice().roll(1, CharStats.CODES.BASECODES().length, -1);
-				mob.baseCharStats().setStat(CharStats.CODES.BASECODES()[randStat], mob.baseCharStats().getStat(CharStats.CODES.BASECODES()[randStat])+1);
+				mob.baseCharStats().setStat(CharStats.CODES.BASECODES()[randStat],
+						mob.baseCharStats().getStat(CharStats.CODES.BASECODES()[randStat])+1);
+			}
+			mob.recoverCharStats();
+			loginObj.state=LoginState.CHARCR_STATDONE;
+		}
+		else
+		if(CMSecurity.isDisabled(DisFlag.CHARCRSTAT))
+		{
+			if(startStat < 0)
+				mob.baseCharStats().setAllBaseValues(CMProps.getIntVar(CMProps.Int.BASEMINSTAT));
+			else
+			for(final int i : CharStats.CODES.BASECODES())
+			{
+
+				final int statValue = CMProps.getIntVar(CMProps.Int.BASEMINSTAT)
+						+ CMLib.dice().roll(1,CMProps.getIntVar(CMProps.Int.BASEMAXSTAT) - CMProps.getIntVar(CMProps.Int.BASEMINSTAT),-1);
+				mob.baseCharStats().setStat(i,statValue);
 			}
 			mob.recoverCharStats();
 			loginObj.state=LoginState.CHARCR_STATDONE;
@@ -3108,15 +3339,23 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			final int max=CMProps.getIntVar(CMProps.Int.BASEMAXSTAT);
 			final StringBuffer statstr=new StringBuffer(L("Your current stats are: \n\r"));
 			final CharStats CT=mob.baseCharStats();
+			final Race R = mob.baseCharStats().getMyRace();
+			final CharStats RT=(CharStats)CT.copyOf();
+			R.affectCharStats(mob, RT);
 			int total=0;
+			int maxTotal=0;
 			for(final int i : CharStats.CODES.BASECODES())
 			{
-				total += CT.getStat(i);
+				final int statVal=RT.getStat(i);
+				final int statDiff=RT.getStat(i)-CT.getStat(i);
+				total += statVal;
+				maxTotal += (max+RT.getStat(CharStats.CODES.toMAXBASE(i)));
+				final String valDiff = (statDiff == 0)?"":(((statDiff>0)?("+"+statDiff):(""+statDiff))+" from "+R.name());
 				statstr.append("^H"+CMStrings.padRight(CMStrings.capitalizeAndLower(CharStats.CODES.DESC(i)),15)
-							  +"^N: ^w"+CMStrings.padRight(Integer.toString(CT.getStat(i)),2)
-							  +"^N/^w"+(max+CT.getStat(CharStats.CODES.toMAXBASE(i)))+"^N\n\r");
+							  +"^N: ^w"+CMStrings.padRight(Integer.toString(statVal),2)
+							  +"^N/^w"+(max+RT.getStat(CharStats.CODES.toMAXBASE(i)))+"^N "+valDiff+"\n\r");
 			}
-			statstr.append("^w"+CMStrings.padRight(L("STATS TOTAL"),15)+"^N: ^w"+total+"^N/^w"+(CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)*6)+"^.^N");
+			statstr.append("^w"+CMStrings.padRight(L("STATS TOTAL"),15)+"^N: ^w"+total+"^N/^w"+maxTotal+"^.^N");
 			session.println(statstr.toString());
 			if((qualifyingClassListV.size()==0)&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.CLASSES)))
 				qualifyingClassListV=classQualifies(mob,loginObj.theme);
@@ -3163,7 +3402,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		else
 		if((input.length()>0)&&(!input.startsWith("N")))
 		{
-			session.promptPrint(L(RECONFIRMSTR));
+			session.promptPrint(getReconfirmStr());
 			return LoginResult.INPUT_REQUIRED;
 		}
 		else
@@ -3178,16 +3417,16 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		return null;
 	}
 
-	protected CostDef.Cost[][] getStatCosts()
+	protected Cost[][] getStatCosts()
 	{
 		final String list = CMProps.getVar(CMProps.Str.STATCOSTS);
 		int maxStat = CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)*3;
 		if(maxStat < 101)
 			maxStat = 101;
 		if(!Resources.isResource("SYSTEM_STATCOST_CACHE"))
-			Resources.submitResource("SYSTEM_STATCOST_CACHE", new TreeMap<String,CostDef.Cost[][]>());
+			Resources.submitResource("SYSTEM_STATCOST_CACHE", new TreeMap<String,Cost[][]>());
 		@SuppressWarnings("unchecked")
-		final Map<String,CostDef.Cost[][]> costMap = (Map<String,CostDef.Cost[][]>)Resources.getResource("SYSTEM_STATCOST_CACHE");
+		final Map<String,Cost[][]> costMap = (Map<String,Cost[][]>)Resources.getResource("SYSTEM_STATCOST_CACHE");
 		if(!costMap.containsKey(list))
 			costMap.put(list, CMLib.utensils().compileConditionalCosts(CMParms.parseCommas(list.trim(),true), 1, 0, maxStat));
 		return costMap.get(list);
@@ -3297,7 +3536,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				loginObj.state=LoginState.CHARCR_STATSTART;
 				return null;
 			}
-			final CostDef.Cost[][] costs=getStatCosts();
+			final Cost[][] costs=getStatCosts();
 			int pointsCost=0;
 			int curStatValue=CT.getStat(statCode);
 			for(int i=0;i<statPointsChange;i++)
@@ -3308,8 +3547,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				&&(statPoint<costs.length)
 				&&(costs[statPoint]!=null)
 				&&(costs[statPoint].length>0)
-				&&(costs[statPoint][0].first.intValue()!=0))
-					statCost=costs[statPoint][0].first.intValue();
+				&&(costs[statPoint][0].priceI()!=0))
+					statCost=costs[statPoint][0].priceI();
 				pointsCost += remove ? -statCost : statCost;
 				curStatValue += remove ? -1 : 1;
 			}
@@ -3371,7 +3610,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected LoginResult charcrStatDone(final LoginSessionImpl loginObj, final Session session)
 	{
 		final MOB mob=loginObj.mob;
-		executeScript(mob,getLoginScripts().get("STATS"));
+		executeScript(mob,charCrScripts.get("STATS"));
 		return charcrClassInit(loginObj, session);
 	}
 
@@ -3455,6 +3694,15 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			loginObj.state=LoginState.CHARCR_CLASSDONE;
 			return null;
 		}
+		else
+		if(CMSecurity.isDisabled(CMSecurity.DisFlag.CHARCRCLASS)) // and qualClassesV.size() > 1
+		{
+			final CharClass newClass = qualClassesV.get(CMLib.dice().roll(1, qualClassesV.size(), -1));
+			mob.baseCharStats().setCurrentClass(newClass);
+			mob.charStats().setCurrentClass(newClass);
+			loginObj.state=LoginState.CHARCR_CLASSDONE;
+			return null;
+		}
 		if(!CMSecurity.isDisabled(CMSecurity.DisFlag.CLASSES)
 		&&!mob.baseCharStats().getMyRace().classless())
 			session.println(null,null,null,new CMFile(Resources.buildResourcePath("text")+"classes.txt",null,CMFile.FLAG_LOGERRORS).text().toString());
@@ -3465,8 +3713,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected LoginResult charcrClassStart(final LoginSessionImpl loginObj, final Session session)
 	{
 		final MOB mob=loginObj.mob;
-		mob.baseCharStats().setMyClasses("StdCharClass");
-		mob.baseCharStats().setMyLevels("0");
+		mob.baseCharStats().setAllClassInfo("StdCharClass", "0");
 		final List<CharClass> qualClassesV=classQualifies(mob,loginObj.theme);
 		final String listOfClasses = buildQualifyingClassList(mob, qualClassesV, "or");
 		session.println(L("\n\r^!Please choose from the following Classes:"));
@@ -3571,7 +3818,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		mob.recoverMaxState();
 		mob.resetToMaxState();
 
-		executeScript(mob,getLoginScripts().get("CLASS"));
+		executeScript(mob,charCrScripts.get("CLASS"));
 
 		loginObj.index=-1;
 		loginObj.state=LoginState.CHARCR_FACTIONNEXT;
@@ -3680,7 +3927,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	protected LoginResult charcrFactionDone(final LoginSessionImpl loginObj, final Session session)
 	{
 		final MOB mob=loginObj.mob;
-		executeScript(mob,getLoginScripts().get("FACTIONS"));
+		executeScript(mob,charCrScripts.get("FACTIONS"));
 
 		mob.baseCharStats().getCurrentClass().startCharacter(mob,false,false);
 		CMLib.utensils().outfit(mob,mob.baseCharStats().getCurrentClass().outfit(mob));
@@ -3899,7 +4146,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			session.println(L("Your character has been created.  You will receive an email with your password shortly."));
 			CMLib.s_sleep(1000);
 			if(mob==session.mob())
-				session.stopSession(false,false,false);
+				session.stopSession(true,false,false, false);
 		}
 		else
 		{
@@ -3913,7 +4160,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		CMLib.database().DBCreateCharacter(mob);
 		CMLib.players().addPlayer(mob);
 
-		executeScript(mob,getLoginScripts().get("END"));
+		executeScript(mob,charCrScripts.get("END"));
 
 		setGlobalBitmaps(mob);
 		mob.playerStats().setLastIP(session.getAddress());
@@ -3929,7 +4176,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		CMLib.database().DBUpdatePlayer(mob);
 		final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.NEWPLAYERS, mob);
 		for(int i=0;i<channels.size();i++)
-			CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just been created.",mob.Name()),true);
+			CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has just been created.",mob.Name()),true,mob);
 		CMLib.coffeeTables().bump(mob,CoffeeTableRow.STAT_NEWPLAYERS);
 		if(isExpired(mob.playerStats().getAccount(),session,mob))
 		{
@@ -3944,17 +4191,19 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		mob.setSession(session);
 		try
 		{
-			if((loginObj.acct!=null)&&(completePlayerLogin(session, false)!=LoginResult.NORMAL_LOGIN))
+			if((loginObj.acct!=null)&&(completePlayerLogin(session, false, loginObj)!=LoginResult.NORMAL_LOGIN))
 			{
 				session.setMob(null);
-				loginObj.state=LoginState.ACCTMENU_SHOWMENU;
+				if(loginObj.redirM == null)
+					loginObj.state=LoginState.ACCTMENU_SHOWMENU;
 				return null;
 			}
 		}
 		catch (final IOException e)
 		{
 			Log.errOut(e);
-			loginObj.state=LoginState.ACCTMENU_SHOWMENU;
+			if(loginObj.redirM == null)
+				loginObj.state=LoginState.ACCTMENU_SHOWMENU;
 			return null;
 		}
 		return LoginResult.NORMAL_LOGIN;
@@ -4038,25 +4287,22 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 							accessed.add(new Triad<String,Long,Integer>(address,Long.valueOf(System.currentTimeMillis()),Integer.valueOf(1)));
 					}
 				}
-				@SuppressWarnings("unchecked")
-				Set<String> autoblocked= (Set<String>)Resources.staticInstance()._getResource("SYSTEM_IPACCESS_AUTOBLOCK");
-				if(autoblocked == null)
+				final Set<String> autoblocked= CMSecurity.getIPAutoblockSet();
+				synchronized(autoblocked)
 				{
-					autoblocked= new TreeSet<String>();
-					Resources.staticInstance()._submitResource("SYSTEM_IPACCESS_AUTOBLOCK",autoblocked);
-				}
-				if(autoblocked.contains(address.toUpperCase()))
-				{
-					if(!anyAtThisAddress)
-						autoblocked.remove(address.toUpperCase());
+					if(autoblocked.contains(address.toUpperCase()))
+					{
+						if(!anyAtThisAddress)
+							autoblocked.remove(address.toUpperCase());
+						else
+							proceed=2;
+					}
 					else
+					if(numAtThisAddress>=maxAtThisAddress)
+					{
+						autoblocked.add(address.toUpperCase());
 						proceed=2;
-				}
-				else
-				if(numAtThisAddress>=maxAtThisAddress)
-				{
-					autoblocked.add(address.toUpperCase());
-					proceed=2;
+					}
 				}
 			}
 		}
@@ -4124,7 +4370,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				if(maxPlayersOnAccount < Integer.MAX_VALUE)
 					maxPlayersOnAccount += acct.getBonusCharsLimit();
 				if((maxPlayersOnAccount<=acct.numPlayers())
-				&&(!acct.isSet(PlayerAccount.AccountFlag.NUMCHARSOVERRIDE)))
+				&&(!acct.isSet(AccountFlag.NUMCHARSOVERRIDE)))
 				{
 					session.println(L("You may only have @x1 characters.  Please retire one to create another.",""+maxPlayersOnAccount));
 					return false;
@@ -4139,7 +4385,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		int maxPlayersOnAccount = CMProps.getIntVar(CMProps.Int.COMMONACCOUNTSYSTEM);
 		if(maxPlayersOnAccount < Integer.MAX_VALUE)
 			maxPlayersOnAccount += acct.getBonusCharsLimit();
-		if(acct.isSet(PlayerAccount.AccountFlag.NUMCHARSOVERRIDE))
+		if(acct.isSet(AccountFlag.NUMCHARSOVERRIDE))
 			return Integer.MAX_VALUE;
 		return maxPlayersOnAccount;
 	}
@@ -4196,15 +4442,20 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 	}
 
 	@Override
-	public LoginResult finishLogin(final Session session, final MOB mob, final Room startRoom, final boolean resetStats) throws IOException
+	public LoginResult finishLogin(final Session session, final MOB mob, Room startRoom, final boolean resetStats) throws IOException
 	{
 		if(loginsDisabled(mob)||(mob==null))
 			return LoginResult.NO_LOGIN;
 		if(startRoom == null)
 		{
-			Log.errOut("No start room for "+mob.Name());
-			return LoginResult.NO_LOGIN;
+			startRoom = this.getSpawnRoom(mob);
+			if(startRoom == null)
+			{
+				Log.errOut("No spawn room for "+mob.Name());
+				return LoginResult.NO_LOGIN;
+			}
 		}
+		executeScript(mob,charCrScripts.get("ALLCHARLOGIN"));
 		mob.bringToLife(startRoom,resetStats);
 		CMLib.coffeeTables().bump(mob,CoffeeTableRow.STAT_LOGINS);
 		for(final Pair<Clan,Integer> p : mob.clans())
@@ -4266,7 +4517,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			{
 				if(!C.execute(mob,null,0))
 				{
-					session.stopSession(false,false,false);
+					session.stopSession(true,false,false, false);
 					return LoginResult.NO_LOGIN;
 				}
 			}
@@ -4275,11 +4526,16 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		if((pstats.getEmail()!=null)&&CMSecurity.isBanned(pstats.getEmail()))
 		{
 			session.println(L("\n\rYou are unwelcome.  No one likes you here. Go away.\n\r\n\r"));
-			session.stopSession(false,false,false);
+			session.stopSession(true,false,false, false);
 			return LoginResult.NO_LOGIN;
 		}
 		if(mob.playerStats()!=null)
+		{
 			mob.playerStats().setLastIP(session.getAddress());
+			final PlayerAccount acct=mob.playerStats().getAccount();
+			if(acct != null)
+				acct.thinPlayerUpdated(mob.Name());
+		}
 		if(!mob.isAttributeSet(Attrib.PRIVACY))
 			notifyFriends(mob,L("^X@x1 has logged on.^.^?",mob.Name()));
 		if((CMProps.getVar(CMProps.Str.PKILL).startsWith("ALWAYS"))
@@ -4292,16 +4548,55 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		if(!CMLib.flags().isCloaked(mob))
 		{
 			for(int i=0;i<channels.size();i++)
-				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has logged on.",mob.Name()),true);
+				CMLib.commands().postChannel(channels.get(i),mob.clans(),L("@x1 has logged on.",mob.Name()),true,mob);
 		}
 		for(final Pair<Clan,Integer> clan : mob.clans())
 			clan.first.updateClanPrivileges(mob);
 		if(mob.location()!=null)
 			CMLib.players().changePlayersLocation(mob, mob.location());
+		CMLib.intermud().registerPlayerOnline(mob);
 		return LoginResult.NORMAL_LOGIN;
 	}
 
+	protected boolean transferRedirect(final Session session, final MOB mob, final LoginSessionImpl loginObj)
+	{
+		final PlayerStats.IMudTransferData outXfer=(mob.playerStats()!=null)?mob.playerStats().getIMudTransferData():null;
+		if((outXfer == null)||(!outXfer.isLocal))
+			return false;
+		if(session.getClientTelnetMode(Session.TELNET_MPCP))
+		{
+			session.println(L("..."));
+			Log.debugOut("Session","Redirecting login of "+mob.Name()+" to "+outXfer.host+":"+outXfer.port);
+			if(loginObj != null)
+				loginObj.redirM=mob;
+			session.setMob(mob);
+			session.doPing(Session.SessionPing.SESSIONSWAP, new Pair<String,Integer>(outXfer.host, Integer.valueOf(outXfer.port)));
+			if(mob.session()==session)
+				mob.setSession(null);
+			session.setMob(null);
+			session.setInputLoopTime();
+			return true;
+		}
+		clearRedirectedTransfer(mob);
+		return false;
+	}
+
+	protected void clearRedirectedTransfer(final MOB mob)
+	{
+		if((mob==null)||(mob.playerStats()==null))
+			return;
+		if(mob.playerStats().getIMudTransferData()==null)
+			return;
+		mob.playerStats().setIMudTransferData(null);
+		CMLib.players().savePlayer(mob);
+	}
+
 	public LoginResult completeCharacterLogin(final Session session, final String login, final boolean wiziFlag) throws IOException
+	{
+		return completeCharacterLogin(session, login, wiziFlag, null);
+	}
+
+	protected LoginResult completeCharacterLogin(final Session session, final String login, final boolean wiziFlag, final LoginSessionImpl loginObj) throws IOException
 	{
 		// count number of multiplays
 		int numAtAddress=0;
@@ -4328,11 +4623,12 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		}
 
 		final boolean resetStats;
-		Room startRoom;
 		MOB mob=CMLib.players().getPlayer(login);
 		if((mob != null)
 		&&(mob.playerStats()!=null))
 		{
+			if(transferRedirect(session,mob,loginObj))
+				return LoginResult.NO_LOGIN;
 			final LoginResult prelimResults = prelimChecks(session,mob,mob.Name(),mob.playerStats().getEmail());
 			if(prelimResults!=null)
 				return prelimResults;
@@ -4354,6 +4650,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				if((C!=null)&&(C.securityCheck(mob)||C.securityCheck(mob)))
 					C.execute(mob,new XVector<String>("WIZINV"),0);
 			}
+			session.doPing(SessionPing.PLAYERSAVE, null);
 			showTheNews(mob);
 			resetStats = false;
 		}
@@ -4373,6 +4670,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 				session.println(L("Error occurred trying to login as this player. Please contact your technical support."));
 				return LoginResult.NO_LOGIN;
 			}
+			if(transferRedirect(session,mob,loginObj))
+				return LoginResult.NO_LOGIN;
 			mob.setSession(session);
 			session.setMob(mob);
 			if(isExpired(mob.playerStats().getAccount(),session,mob))
@@ -4387,16 +4686,30 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 			}
 			showTheNews(mob);
 		}
-		startRoom = CMLib.map().getRoom(mob.location());
-		if(startRoom==null)
+		final Room spawnRoom = getSpawnRoom(mob);
+		executeScript(mob,charCrScripts.get("CHARLOGIN"));
+		return this.finishLogin(session, mob, spawnRoom, resetStats);
+	}
+
+	protected Room getSpawnRoom(final MOB mob)
+	{
+		Room spawnRoom = CMLib.map().getRoom(mob.location());
+		if(spawnRoom==null)
 		{
 			Log.debugOut("CharCreation",mob.name()+" has no/lost location.. sending to start room");
-			startRoom = CMLib.map().getRoom(mob.getStartRoom());
-			if(startRoom == null)
-				startRoom = CMLib.map().getStartRoom(mob);
-
+			spawnRoom = CMLib.map().getRoom(mob.getStartRoom());
+			if(spawnRoom == null)
+			{
+				spawnRoom = CMLib.map().getStartRoom(mob);
+				if(spawnRoom == null)
+					spawnRoom = getDefaultStartRoom(mob);
+				if(spawnRoom == null)
+					spawnRoom = CMLib.map().getRandomRoom();
+				if(spawnRoom != null)
+					mob.setStartRoom(spawnRoom);
+			}
 		}
-		return this.finishLogin(session, mob, startRoom, resetStats);
+		return spawnRoom;
 	}
 
 	@Override
@@ -4631,18 +4944,25 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		final int curStat=mob.baseCharStats().getRacialStat(mob, abilityCode);
 		final int maxStat = CMProps.getIntVar(CMProps.Int.BASEMAXSTAT)
 							+ mob.charStats().getStat(CharStats.CODES.toMAXBASE(abilityCode));
-		final CostDef.Cost[][] costs=getStatCosts();
+		final Cost[][] costs=getStatCosts();
 		int curStatIndex=curStat;
 		while((curStatIndex>0)
 		&&((curStatIndex>=costs.length)||(costs[curStatIndex]==null)||(costs[curStatIndex].length==0)))
 			curStatIndex--;
-		CostDef.Cost val=new CostDef.Cost(1,CostType.TRAIN);
+		Cost val=CMLib.utensils().createCost(CostType.TRAIN, 1.0, null);
 		if(curStatIndex>0)
 			val=costs[curStatIndex][0];
 		if(((curStat>=maxStat)&&(!quiet))
 		||(val == null))
 		{
-			mob.tell(L("You cannot train that any further."));
+			final String statName=CMStrings.capitalizeAndLower(CharStats.CODES.DESC(abilityCode));
+			if(val == null)
+				mob.tell(L("You cannot train your @x1 any further.", statName));
+			else
+			{
+				mob.tell(L("You cannot train your @x1 any further (@x2/@x3).",
+						statName,""+curStat,""+maxStat));
+			}
 			return null;
 		}
 		return val;
@@ -4919,6 +5239,7 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 					session.mob().setSession(null);
 				session.setMob(prevMOB);
 				prevMOB.setSession(session);
+				session.doPing(SessionPing.PLAYERSAVE, null);
 			}
 			session.setStatus(status);
 		}
@@ -5070,6 +5391,8 @@ public class CharCreation extends StdLibrary implements CharCreationLibrary
 		maxItemsFormula = CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_MAXITEMS));
 		maxCarryFormula = CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_MAXCARRY));
 		maxFollowersFormula = CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_MAXFOLLOW));
+		this.charCrScripts.clear();
+		this.charCrScripts.putAll(initCharCrScripts());
 		return super.activate();
 	}
 

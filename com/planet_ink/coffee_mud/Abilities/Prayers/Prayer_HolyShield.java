@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -139,8 +139,9 @@ public class Prayer_HolyShield extends Prayer
 		if(success)
 		{
 			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),
-					L(auto?"<T-NAME> become(s) protected by the holy shield.":
-						"^S<S-NAME> @x1 for <T-NAMESELF> to be protected by the holy shield.^?",prayWord(mob))+CMLib.protocol().msp("bless.wav",10));
+					(auto?L("<T-NAME> become(s) protected by the holy shield."):
+						L("^S<S-NAME> @x1 for <T-NAMESELF> to be protected by the holy shield.^?",prayWord(mob)))
+					+CMLib.protocol().msp("bless.wav",10));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);

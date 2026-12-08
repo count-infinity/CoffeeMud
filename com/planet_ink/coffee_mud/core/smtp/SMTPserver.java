@@ -29,7 +29,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.SMTPJourna
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -227,7 +227,7 @@ public class SMTPserver extends Thread implements Tickable
 		if (!displayedBlurb)
 		{
 			displayedBlurb = true;
-			//Log.sysOut(getName(),"SMTPserver (C)2005-2024 Bo Zimmerman");
+			//Log.sysOut(getName(),"SMTPserver (C)2005-2026 Bo Zimmerman");
 		}
 		if(mailbox.length()==0)
 			Log.sysOut(getName(),"Player mail box system is disabled.");
@@ -395,6 +395,26 @@ public class SMTPserver extends Thread implements Tickable
 		sock.getOutputStream().flush();
 	}
 
+	/**
+	 * Returns the String version of the socket ip address,
+	 * or the word 'unknown'.
+	 *
+	 * @param sock the socket to get the address from
+	 * @return the word 'unknown' or the socket address
+	 */
+	public static final String getSocketAddress(final Socket sock)
+	{
+		String address="unknown";
+		try
+		{
+			address=sock.getInetAddress().getHostAddress().trim();
+		}
+		catch(final Exception e)
+		{
+		}
+		return address;
+	}
+
 	@Override
 	public void run()
 	{
@@ -445,9 +465,9 @@ public class SMTPserver extends Thread implements Tickable
 				{
 					if(CMSecurity.isDebugging(CMSecurity.DbgFlag.SMTPSERVER))
 						Log.debugOut("SMTPserver","Connection received: "+sock.getInetAddress().getHostAddress());
-					if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)
+					if(CMProps.isState(CMProps.HostState.RUNNING)
 					&& (!CMLib.threads().isAllSuspended())
-					&& (CMSecurity.getConnectState(sock, null) == ConnectState.NORMAL))
+					&& (CMSecurity.getConnectState(getSocketAddress(sock), null) == ConnectState.NORMAL))
 						threadPool.execute(new ProcessSMTPrequest(sock,this));
 					else
 					{

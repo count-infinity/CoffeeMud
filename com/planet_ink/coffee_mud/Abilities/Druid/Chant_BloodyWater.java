@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -94,9 +94,21 @@ public class Chant_BloodyWater extends Chant
 		super.affectPhyStats(affectedEnv, affectableStats);
 	}
 
-	protected final List<MOB> bloodyMobs = new Vector<MOB>();
+	protected List<MOB> bloodyMobs = new Vector<MOB>();
 	protected Room theRoom = null;
 	protected List<Room> theTrail=null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Chant_BloodyWater)
+		{
+			Chant_BloodyWater A=(Chant_BloodyWater)parentA;
+			bloodyMobs = new XVector<MOB>(A.bloodyMobs);
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	final TrackingLibrary.TrackingFlags flags = CMLib.tracking().newFlags()
 												.plus(TrackingLibrary.TrackingFlag.AREAONLY)
@@ -178,7 +190,7 @@ public class Chant_BloodyWater extends Chant
 						for(final Enumeration<MOB> m= R.inhabitants();m.hasMoreElements();)
 						{
 							final MOB M = m.nextElement();
-							if(CMLib.flags().isAnimalIntelligence(M)
+							if(CMLib.flags().isAnAnimal(M)
 							&&(bloodyMobs.size()<limit)
 							&&(M.isMonster())
 							&&((M.amFollowing()==null)||(M.amFollowing().isMonster()))

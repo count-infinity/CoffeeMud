@@ -9,7 +9,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary;
@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,7 +49,7 @@ public class Prop_MoveRestrictor extends Property implements TriggeredAffect
 	}
 
 	protected int			chance			= 100;
-	protected String		message			= L("<S-NAME> can`t go that way.");
+	protected String		message			= "<S-NAME> can`t go that way.";
 	protected boolean		publicMsg		= false;
 	protected boolean		dismount		= false;
 	protected int[]			noDomains		= new int[0];
@@ -88,6 +88,24 @@ public class Prop_MoveRestrictor extends Property implements TriggeredAffect
 			id.setLength(0);
 			parms.setLength(0);
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((MESSAGE=(\")[STRING(prompt=Message/colh=Msg)...](\"))/"
+				+"(CHANCE=[NUMBER(prompt=Chance 0-100/colh=Chance)])/"
+				+"(PUBLIC=[CONFIRM(prompt=Public Msg/colh=Pub)])/"
+				+"(DISMOUNT=[CONFIRM(prompt=Dismount/colh=Dismount)])/"
+				+"(NODOMAINS=(\")([LOCALE_DOMAIN(prompt=No Domain/colh=!Domain)]..,)(\"))/"
+				+"(ONLYDOMAINS=(\")([LOCALE_DOMAIN(prompt=Only Domain/colh=+Domain)]..,)(\"))/"
+				+"(SEARCH=(\")[STRING(prompt=Room Search/colh=Room Search)...](\"))/"
+				+"(MSEARCH=(\")[STRING(prompt=MOB Search/colh=MOB Search)...](\"))/"
+				+"(ISEARCH=(\")[STRING(prompt=Item Search/colh=Item Search)...](\"))/"
+				+"(NOLOCALES=(\")([LOCALE_ID(prompt=No Locale/colh=No Locale)]..,)(\"))/"
+				+"(ONLYLOCALES=(\")([LOCALE_ID(prompt=Only Locale/colh=Only Locale)]..,)(\"))/"
+				+"(CAST=(\")([ABILITY_ID(prompt=Spell ID/colh=Spell)](\\([STRINGORNULL(prompt=Args/colh=Args)..\\)]\\)))...(\"))"
+				+")...)";
 	}
 
 	@Override
@@ -234,9 +252,9 @@ public class Prop_MoveRestrictor extends Property implements TriggeredAffect
 				if(CMLib.dice().rollPercentage()<chance)
 				{
 					if(publicMsg)
-						R.show(msg.source(), null, CMMsg.MSG_OK_ACTION, message);
+						R.show(msg.source(), msg.source().riding(), affected, CMMsg.MSG_OK_ACTION, message);
 					else
-						msg.source().tell(message);
+						msg.source().tell(msg.source(), msg.source().riding(), affected, message);
 					if(dismount)
 					{
 						if(affected instanceof Rideable)

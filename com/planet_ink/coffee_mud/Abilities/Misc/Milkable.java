@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -98,6 +98,15 @@ public class Milkable extends StdAbility implements Drink
 	protected volatile double refill			= 0;
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(((DRINK=[CONFIRM(prompt=Drinkable milk/colh=Drink)])"
+			+"/(ON=[CONFIRM(prompt=Milking allowed/colh=On)])"
+			+"/(PERDAY=[NUMBER(prompt=Milk per day/colh=PerDay)])"
+			+"/(TYPE=[RESOURCE_OR_MATERIAL(prompt=Liquid resource/colh=Type)]))...)";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText(newMiscText);
@@ -166,7 +175,7 @@ public class Milkable extends StdAbility implements Drink
 				&&(CMLib.law().doesHavePriviledgesHere(milkingMOB, ((MOB)affected).getStartRoom())))
 			||((((MOB)affected).isMonster())
 				&&(milkingMOB!=null)
-				&&(((MOB)affected).amUltimatelyFollowing()==milkingMOB)))
+				&&(((MOB)affected).getGroupLeader()==milkingMOB)))
 					return true;
 		}
 		return false;
@@ -333,10 +342,10 @@ public class Milkable extends StdAbility implements Drink
 			I.setContainer(container);
 			if(container.owner()!=null)
 				if(container.owner() instanceof MOB)
-					((MOB)container.owner()).addItem(I);
+					container.owner().addItem(I);
 				else
 				if(container.owner() instanceof Room)
-					((Room)container.owner()).addItem(I,ItemPossessor.Expire.Resource);
+					container.owner().addItem(I,ItemPossessor.Expire.Resource);
 		}
 	}
 
@@ -365,10 +374,20 @@ public class Milkable extends StdAbility implements Drink
 	}
 
 	@Override
+	public String liquidTypeName()
+	{
+		return RawMaterial.CODES.NAME(liquidType()).toLowerCase();
+	}
+
+	@Override
 	public int liquidType()
 	{
 		return liquidType;
 	}
+
+	@Override
+	public void setLiquidTypeName(final String name)
+	{}
 
 	@Override
 	public void setLiquidType(final int newLiquidType)

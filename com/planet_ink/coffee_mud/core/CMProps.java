@@ -10,20 +10,19 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.TimeManager;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.core.interfaces.CMObject;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef;
-import com.planet_ink.coffee_mud.core.interfaces.CostDef.Cost;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.interfaces.MudHost;
 
 import java.util.*;
 import java.util.regex.Pattern;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.ByteArrayInputStream;
-import java.io.InputStreamReader;
-import java.io.UnsupportedEncodingException;
+import java.io.*;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.security.MessageDigest;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,6 +58,8 @@ public class CMProps extends Properties
 	protected static final String	FILTER_PATTERN		= "%#@*!$&?";
 	protected static final char[]	FILTER_CHARS		= FILTER_PATTERN.toCharArray();
 	private static final double[]	EMPTY_DOUBLE_VARS	= new double[99];
+
+	private final Properties clOverride = new Properties();
 
 	/**
 	 * Constructor for a property object that applies only to this thread group.
@@ -114,6 +115,35 @@ public class CMProps extends Properties
 	}
 
 	/**
+	 * Returns the command line overrides of the file
+	 * property entries.
+	 *
+	 * @return the command line overrides
+	 */
+	public static final Properties getCommandLineOverrides()
+	{
+		return p().clOverride;
+	}
+
+	/**
+	 * Constants for the state of the host.
+	 * These are tied to threads, unlike
+	 * MUD object.
+	 *
+	 * @author Bo Zimmerman
+	 *
+	 */
+	public static enum HostState
+	{
+		BOOTING,
+		LOADINGMAP,
+		STARTING,
+		RUNNING,
+		SHUTTINGDOWN,
+		STOPPED
+	}
+
+	/**
 	 * Enums for String entries in the coffeemud.ini file
 	 * @author Bo Zimmerman
 	 */
@@ -142,7 +172,7 @@ public class CMProps extends Properties
 		COMMONCOST,
 		LANGCOST,
 		AUTOPURGE,
-		MUDNAME,
+		MUD_NAME,
 		MUDVER,
 		MUDSTATUS,
 		ALLMUDPORTS,
@@ -175,6 +205,9 @@ public class CMProps extends Properties
 		AUTOAREAPROPS,
 		MOBDEATH,
 		I3ROUTERS,
+		RUNGVSERVER,
+		GVCLIENTID,
+		GVCLIENTSECRET,
 		IDLETIMERS,
 		PRICEFACTORS,
 		ITEMLOOTPOLICY,
@@ -262,6 +295,15 @@ public class CMProps extends Properties
 		NEWACODES,
 		PRIDECATS,
 		FORMULA_PROFGAIN,
+		DISCORD_JAR_PATH,
+		DISCORD_BOT_KEY,
+		MPCPKEY,
+		TWITTER_OAUTHCONSUMERKEY,
+		TWITTER_OAUTHCONSUMERSECRET,
+		TWITTER_OAUTHACCESSTOKEN,
+		TWITTER_OAUTHACCESSTOKENSECRET,
+		LANGCHAIN4J_JAR_PATH,
+		LANGCHAIN4J_LLM_TYPE
 	}
 
 	public final static int DEFAULT_MOB_HP_BASE = 11;
@@ -430,7 +472,8 @@ public class CMProps extends Properties
 			SKILL_PROFICIENCY(8192),
 			STAT_PROFICIENCY(16384),
 			FACTION_RANGE(32768),
-			POWER_LEVEL(65536)
+			POWER_LEVEL(65536),
+			EXP_WORDS(131072)
 			;
 			public int value;
 			private Prowesses(final int val)
@@ -459,12 +502,10 @@ public class CMProps extends Properties
 		ITEMDCOMPRESS,
 		ROOMDCOMPRESS,
 		MOBDCOMPRESS,
-		MUDSTARTED,
 		POPULATIONSTARTED,
 		EMAILFORWARDING,
 		MOBNOCACHE,
 		ROOMDNOCACHE,
-		MUDSHUTTINGDOWN,
 		ACCOUNTEXPIRATION,
 		INTRODUCTIONSYSTEM,
 		FILERESOURCENOCACHE,
@@ -473,7 +514,8 @@ public class CMProps extends Properties
 		HASHPASSWORDS,
 		ACCOUNTSNOCACHE,
 		PLAYERSNOCACHE,
-		EXPDEFER_PASSTHRU
+		EXPDEFER_PASSTHRU,
+		GENERATEDITEMSNOCACHE
 	}
 
 	/**
@@ -555,6 +597,12 @@ public class CMProps extends Properties
 		ARMOR_CONDITION_OTHER,
 		GENDERS,
 		ISO_LANG_CODES,
+		EXPERIENCE_AMOUNTS,
+		CORPSE_BLURBS,
+		ANIMAL_ORDER_LIST,
+		PERSONALITY_TRAITS,
+		LMT_STATS,
+		REALESTATE_MARKERS,
 		WEATHER_CLEAR, // try to always and forever keep these at the end...
 		WEATHER_CLOUDY, // try to always and forever keep these at the end...
 		WEATHER_WINDY, // try to always and forever keep these at the end...
@@ -571,7 +619,7 @@ public class CMProps extends Properties
 		WEATHER_FOG, // try to always and forever keep these at the end...
 		WEATHER_NONE // try to always and forever keep these at the end...
 		;
-		private String key;
+		private final String key;
 
 		private ListFile(final String key)
 		{
@@ -655,7 +703,8 @@ public class CMProps extends Properties
 	protected final Map<String,CostDef> languageCost=new HashMap<String,CostDef>();
 	protected final Map<String,String>	ableArgs	=new HashMap<String,String>();
 
-	protected double speedAdj = 1.0;
+	protected double 	speedAdj = 1.0;
+	protected HostState	hostState= HostState.BOOTING;
 
 	/**
 	 * Creates a properties object for the callers thread group using the given input stream
@@ -679,29 +728,95 @@ public class CMProps extends Properties
 	}
 
 	/**
+	 * Split an input stream from a properties file into multiple streams
+	 * based on sections like [sectionname].
+	 * Sections will always be all-uppercase.  The default section is "".
+	 * @param in the main input stream
+	 * @return the section stream pairs
+	 */
+	public static PairList<String, InputStream> splitSections(final InputStream in)
+	{
+		String section = "";
+		final PairList<String,ByteArrayOutputStream> sections = new PairArrayList<String,ByteArrayOutputStream>();
+		ByteArrayOutputStream bout = new ByteArrayOutputStream();
+		sections.add("", bout);
+		try(final BufferedReader rdr = new BufferedReader(new InputStreamReader(in,"UTF-8")))
+		{
+			String s = rdr.readLine();
+			while(s != null)
+			{
+				final String ts = s.trim();
+				if(ts.startsWith("[")&&(ts.endsWith("]")))
+				{
+					section=ts.substring(1,ts.length()-1).trim().toUpperCase();
+					if(sections.indexOfFirst(section)>=0)
+						bout=sections.getSecond(sections.indexOfFirst(section));
+					else
+					{
+						bout = new ByteArrayOutputStream();
+						sections.add(section,bout);
+					}
+				}
+				else
+					bout.write((s+"\n").getBytes("UTF-8"));
+				s=rdr.readLine();
+			}
+		}
+		catch(final IOException e)
+		{
+		}
+		final PairList<String,InputStream> finalSections = new PairArrayList<String,InputStream>();
+		for(final Pair<String,ByteArrayOutputStream> p : sections)
+		{
+			try
+			{
+				p.second.flush();
+				finalSections.add(p.first, new ByteArrayInputStream(p.second.toByteArray()));
+			}
+			catch(final Exception e)
+			{}
+		}
+		return finalSections;
+	}
+
+	/**
 	 * Creates a properties object for the callers thread group using the given file path
 	 * as input for the properties.
 	 * @param filename a file from which to draw the properties.
 	 */
-	public CMProps(final String filename)
+	public CMProps(String filename)
+	{
+		this(filename,false);
+	}
+	
+	/**
+	 * Creates a properties object for the callers thread group using the given file path
+	 * as input for the properties.
+	 * @param filename a file from which to draw the properties.
+	 * @param forceLocal true to force local file reads and outside the sandbox
+	 */
+	private CMProps(String filename, boolean forceLocal)
 	{
 		final char c=Thread.currentThread().getThreadGroup().getName().charAt(0);
 		if(props[c]==null)
 			props[c]=this;
-		try
+		if(filename.startsWith("//")||filename.startsWith("::"))
+			filename=filename.substring(2);
+		load("//"+filename);
+		if(!loaded && forceLocal)
 		{
-			final CMFile F=new CMFile(filename,null);
-			if(F.exists())
+			File F = new File(filename);
+			if((F == null)||(!F.exists())||(!F.canRead()))
+				return;
+			try(FileInputStream fin = new FileInputStream(F))
 			{
-				this.load(new ByteArrayInputStream(F.textUnformatted().toString().getBytes()));
+				load(fin);
 				loaded=true;
 			}
-			else
-				loaded=false;
-		}
-		catch(final IOException e)
-		{
-			loaded=false;
+			catch (IOException e)
+			{
+				Log.errOut(e);
+			}
 		}
 	}
 
@@ -718,29 +833,63 @@ public class CMProps extends Properties
 		if(props[c]==null)
 			props[c]=this;
 
-		try
-		{
-			this.load(new ByteArrayInputStream(new CMFile(filename,null).raw()));
-			loaded=true;
-		}
-		catch(final IOException e)
-		{
-			loaded=false;
-		}
+		for(final Object key : p.keySet())
+			if(key instanceof String)
+				super.setProperty((String)key, p.getProperty((String)key));
+		load(filename);
+		loaded=true;
 	}
 
 	/**
 	 * Creates a new properties object for the callers thread group
-	 * and loads the given ini file.
+	 * and loads the given ini file from vfs or local.  
+	 * @param iniFile the path and name of the ini file to load
+	 * @return the new properties object
+	 */
+	public static final CMProps loadSystemPropPage(final String iniFile)
+	{
+		CMProps page=new CMProps(iniFile, true);
+		if(!page.loaded)
+			return null;
+		return page;
+	}
+
+	/**
+	 * Creates a new properties object for the callers thread group
+	 * and loads the given ini file from cmfs.
 	 * @param iniFile the path and name of the ini file to load
 	 * @return the new properties object
 	 */
 	public static final CMProps loadPropPage(final String iniFile)
 	{
-		final CMProps page=new CMProps(iniFile);
+		final CMProps page=new CMProps(iniFile, false);
 		if(!page.loaded)
 			return null;
 		return page;
+	}
+
+	/**
+	 * Creates a new properties object detached from any thread group
+	 * and loads the given ini file.
+	 * @param iniFile the path and name of the ini file to load
+	 * @return the new properties object
+	 */
+	public static final Properties loadDetachedProperties(final String iniFile)
+	{
+		final CMFile F=new CMFile(iniFile,null);
+		if(F.exists())
+		{
+			final Properties P = new Properties();
+			try
+			{
+				P.load(new ByteArrayInputStream(F.textUnformatted().toString().getBytes()));
+				return P;
+			}
+			catch (final IOException e)
+			{
+			}
+		}
+		return new Properties();
 	}
 
 	/**
@@ -760,6 +909,32 @@ public class CMProps extends Properties
 				return P;
 		}
 		return p();
+	}
+
+	/**
+	 * Load the given ini filepath into this CMProps instance
+	 * and mark it as loaded.
+	 *
+	 * @param iniFilename the filename to load
+	 */
+	public void load(final String iniFilename)
+	{
+		try
+		{
+			final CMFile F=new CMFile(iniFilename,null);
+			if(F.exists())
+			{
+				final InputStream mainStream = new ByteArrayInputStream(F.textUnformatted().toString().getBytes());
+				load(mainStream);
+				loaded=true;
+			}
+			else
+				loaded=false;
+		}
+		catch(final IOException e)
+		{
+			loaded=false;
+		}
 	}
 
 	/**
@@ -814,12 +989,16 @@ public class CMProps extends Properties
 	*/
 	public final String getStr(final String tagToGet)
 	{
-		final String thisTag=CMStrings.convertHtmlEntities(this.getProperty(tagToGet));
-		if((thisTag==null)&&(props[MudHost.MAIN_HOST]!=null)&&(props[MudHost.MAIN_HOST]!=this))
+		final String tagValue;
+		if(this.clOverride.containsKey(tagToGet))
+			tagValue = CMStrings.convertHtmlEntities(this.clOverride.getProperty(tagToGet));
+		else
+			tagValue=CMStrings.convertHtmlEntities(this.getProperty(tagToGet));
+		if((tagValue==null)&&(props[MudHost.MAIN_HOST]!=null)&&(props[MudHost.MAIN_HOST]!=this))
 			return props[MudHost.MAIN_HOST].getStr(tagToGet);
-		if(thisTag==null)
+		if(tagValue==null)
 			return "";
-		return thisTag;
+		return tagValue;
 	}
 
 	/** retrieve a particular .ini file entry as a string, or use a default
@@ -831,12 +1010,16 @@ public class CMProps extends Properties
 	*/
 	public final String getStr(final String tagToGet, final String defaultVal)
 	{
-		String thisTag=CMStrings.convertHtmlEntities(this.getProperty(tagToGet));
-		if((thisTag==null)&&(props[MudHost.MAIN_HOST]!=null)&&(props[MudHost.MAIN_HOST]!=this))
-			thisTag=props[MudHost.MAIN_HOST].getStr(tagToGet);
-		if((thisTag==null)||(thisTag.length()==0))
+		String tagValue;
+		if(this.clOverride.containsKey(tagToGet))
+			tagValue = CMStrings.convertHtmlEntities(this.clOverride.getProperty(tagToGet));
+		else
+			tagValue =CMStrings.convertHtmlEntities(this.getProperty(tagToGet));
+		if((tagValue==null)&&(props[MudHost.MAIN_HOST]!=null)&&(props[MudHost.MAIN_HOST]!=this))
+			tagValue=props[MudHost.MAIN_HOST].getStr(tagToGet);
+		if((tagValue==null)||(tagValue.length()==0))
 			return defaultVal;
-		return thisTag;
+		return tagValue;
 	}
 
 	/** retrieve particular .ini file entrys as a string array
@@ -939,6 +1122,12 @@ public class CMProps extends Properties
 		}
 	}
 
+	/**
+	 * Returns whether the common account system is activated.
+	 * If not, it uses the player-character system.
+	 *
+	 * @return true if account system is used
+	 */
 	public static final boolean isUsingAccountSystem()
 	{
 		return getIntVar(Int.COMMONACCOUNTSYSTEM) > 1;
@@ -1222,7 +1411,7 @@ public class CMProps extends Properties
 			{
 				if(c == Str.class)
 				{
-					p().sysVars[((Str)CMath.s_valueOf(c, varName)).ordinal()] = value;
+					CMProps.setVar((Str)CMath.s_valueOf(c, varName), value);
 					return true;
 				}
 				else
@@ -1615,6 +1804,23 @@ public class CMProps extends Properties
 			return ;
 		if(val==null)
 			val="";
+		if(varNum == Str.MUD_NAME)
+		{
+			final String oldVal = props.sysVars[varNum.ordinal()];
+			if(val.equalsIgnoreCase("TheRealCoffeeMudCopyright2000-2025ByBoZimmerman"))
+				val="CoffeeMud";
+			else
+			if(val.trim().equalsIgnoreCase("CoffeeMud")
+			||(val.trim().length()==0)
+			||(val.trim().equalsIgnoreCase("Your Muds Name")))
+			{
+				if((oldVal!=null)
+				&&(oldVal.equalsIgnoreCase("CoffeeMud")))
+					return;
+				else
+					val=getFakeMudName();
+			}
+		}
 		props.sysVars[varNum.ordinal()]=val;
 		if(varNum==Str.PKILL)
 		{
@@ -1767,8 +1973,8 @@ public class CMProps extends Properties
 			final Cost costPoss=CMLib.utensils().compileCost(1, type);
 			if(costPoss != null)
 			{
-				costType = costPoss.second;
-				curr = costPoss.third;
+				costType = costPoss.type();
+				curr = costPoss.currency();
 			}
 			else
 			{
@@ -1853,7 +2059,7 @@ public class CMProps extends Properties
 			@Override
 			public int hashCode()
 			{
-				return costType.hashCode() ^ costDefinition.hashCode() ^ currency.hashCode();
+				return Objects.hash(costType, costDefinition, currency);
 			}
 		};
 	}
@@ -2223,7 +2429,7 @@ public class CMProps extends Properties
 		if(objs[var.ordinal()]==null)
 		{
 			objs[var.ordinal()]=CMParms.toStringArray(CMParms.parseCommas(getRawListFileEntry(var.getKey()),true));
-			p.sysLstFileSet[var.ordinal()]=null;
+			//p.sysLstFileSet[var.ordinal()]=null; // OMG WHY?????
 		}
 		return ((String[])objs[var.ordinal()]);
 	}
@@ -2253,7 +2459,7 @@ public class CMProps extends Properties
 					finalPairs.add(new Pair<String,String>(pair.get(0).trim(), pair.get(1).trim()));
 			}
 			objs[var.ordinal()]=finalPairs.toArray(new Pair[pairStrs.size()]);
-			p.sysLstFileSet[var.ordinal()]=null;
+			//p.sysLstFileSet[var.ordinal()]=null; // OMG WHY?????
 		}
 		return ((Pair[])objs[var.ordinal()]);
 	}
@@ -2314,7 +2520,7 @@ public class CMProps extends Properties
 					finalArray[s]=CMParms.toStringArray(CMParms.parseAny(baseArray[s], '|', false));
 			}
 			objs[var.ordinal()]=finalArray;
-			p.sysLstFileSet[var.ordinal()]=null;
+			//p.sysLstFileSet[var.ordinal()]=null; // OMG WHY?!
 		}
 		return (Object[][])objs[var.ordinal()];
 	}
@@ -2350,7 +2556,7 @@ public class CMProps extends Properties
 				}
 			}
 			objs[var.ordinal()]=finalSet;
-			p.sysLstFileSet[var.ordinal()]=null;
+			//p.sysLstFileSet[var.ordinal()]=null; // OMG WHY?!
 		}
 		return (Object[][][])objs[var.ordinal()];
 	}
@@ -2454,6 +2660,55 @@ public class CMProps extends Properties
 	}
 
 	/**
+	 * Checks the HostState tied to this prop through
+	 * its thread group.
+	 *
+	 * @param state the state to check for
+	 * @return whether it is in that state
+	 */
+	public final static boolean isState(final HostState state)
+	{
+		return p()._isState(state);
+	}
+
+	/**
+	 * Checks the HostState tied to this prop.
+	 *
+	 * @param state the state to check for
+	 * @return whether it is in that state
+	 */
+	public final boolean _isState(final HostState state)
+	{
+		return hostState == state;
+	}
+
+	/**
+	 * Sets the HostState tied to this prop through
+	 * its thread group.
+	 *
+	 * @param state the state to set to
+	 */
+	public final static void setState(final HostState state)
+	{
+		p().hostState = state;
+	}
+
+	/**
+	 * Sets the HostState tied to all props through
+	 * in all thread groups
+	 *
+	 * @param state the state to set to
+	 */
+	public final static void setAllStates(final HostState state)
+	{
+		for(final CMProps p : CMProps.props)
+		{
+			if(p!=null)
+				p.hostState = state;
+		}
+	}
+
+	/**
 	 * Reads this properties objects and sets ALL internal variables.  Can be re-called if
 	 * any properties are changed.
 	 */
@@ -2509,6 +2764,8 @@ public class CMProps extends Properties
 		setVar(Str.ESC8,getStr("ESCAPE8"));
 		setVar(Str.ESC9,getStr("ESCAPE9"));
 		setVar(Str.MSPPATH,getStr("SOUNDPATH"),false);
+		if((getStr("MUD_NAME")!=null) && (getStr("MUD_NAME").length()>0))
+			CMProps.setUpLowVar(CMProps.Str.MUD_NAME, getStr("MUD_NAME"));
 		setVar(Str.AUTOPURGE,getStr("AUTOPURGE"));
 		setIntVar(Int.ACCOUNTPURGEDAYS,getStr("ACCOUNTPURGE"),14);
 		setVar(Str.IDLETIMERS,getStr("IDLETIMERS"));
@@ -2535,8 +2792,13 @@ public class CMProps extends Properties
 			final List<String> newDoms = CMParms.parseCommas(getVar(Str.NEWDOMAINS), true);
 			if(newDoms.size() > 0)
 			{
-				Ability.DOMAIN.DESCS.clear();
-				Ability.DOMAIN.VERBS.clear();
+				try
+				{
+					Ability.DOMAIN.DESCS.clear();
+					Ability.DOMAIN.VERBS.clear();
+				}
+				catch(final Exception e)
+				{}
 				for(final String newDom : newDoms)
 				{
 					final int x = newDom.indexOf('=');
@@ -2553,6 +2815,13 @@ public class CMProps extends Properties
 				}
 			}
 		}
+		setUpLowVar(Str.TWITTER_OAUTHCONSUMERKEY,getStr("TWITTER_OAUTHCONSUMERKEY"));
+		setUpLowVar(Str.TWITTER_OAUTHCONSUMERSECRET,getStr("TWITTER_OAUTHCONSUMERSECRET"));
+		setUpLowVar(Str.TWITTER_OAUTHACCESSTOKEN,getStr("TWITTER_OAUTHACCESSTOKEN"));
+		setUpLowVar(Str.TWITTER_OAUTHACCESSTOKENSECRET,getStr("TWITTER_OAUTHACCESSTOKENSECRET"));
+		setUpLowVar(Str.LANGCHAIN4J_JAR_PATH,getStr("LANGCHAIN4J_JAR_PATH"));
+		setVar(Str.LANGCHAIN4J_LLM_TYPE,getStr("LANGCHAIN4J_LLM_TYPE"));
+		setUpLowVar(Str.MPCPKEY,getStr("MPCPKEY"));
 		setVar(Str.NEWACODES,getStr("NEWACODES"));
 		{
 			final List<String> newCods = CMParms.parseCommas(getVar(Str.NEWACODES), true);
@@ -2731,9 +3000,6 @@ public class CMProps extends Properties
 		setWhitelist(CMProps.WhiteList.IPSCONN,getStr("WHITELISTIPSCONN"));
 		setWhitelist(CMProps.WhiteList.LOGINS,getStr("WHITELISTLOGINS"));
 		setWhitelist(CMProps.WhiteList.IPSNEWPLAYERS,getStr("WHITELISTIPSNEWPLAYERS"));
-
-		if(p().sysBools[Bool.MUDSHUTTINGDOWN.ordinal()]==null)
-			p().sysBools[Bool.MUDSHUTTINGDOWN.ordinal()]=Boolean.FALSE;
 
 		for(final StrList strListVar : StrList.values())
 		{
@@ -2969,13 +3235,15 @@ public class CMProps extends Properties
 		setUpLowVar(Str.FORMULA_MAXFOLLOW, getStr("FORMULA_MAXFOLLOW","1 + ( ( @x2 - 6.0 ) / 3.0)"));
 		setUpLowVar(Str.FORMULA_PROFGAIN, getStr("FORMULA_PROFGAIN","(100 - (@x3 * 50)) * ( (@x1 + 1 - @x2) / ( (@x1 * 2) + (10 * @x2) ) )"));
 
+		setUpLowVar(Str.DISCORD_JAR_PATH, getStr("DISCORD_JAR_PATH",""));
+		setUpLowVar(Str.DISCORD_BOT_KEY, getStr("DISCORD_BOT_KEY",""));
 		final LanguageLibrary lang = CMLib.lang();
 		Directions.instance().reInitialize(getInt("DIRECTIONS"), new Directions.DirectionWordTranslator()
 		{
 			@Override
-			public String translate(final String string)
+			public String translate(final String directonWord)
 			{
-				return lang.L(string);
+				return lang.fullSessionTranslation(Directions.class,directonWord);
 			}
 		});
 
@@ -3601,6 +3869,56 @@ public class CMProps extends Properties
 			final String deferXPMask=ln;
 			CMProps.setVar(Str.EXPDEFER_MASK, deferXPMask.toUpperCase());
 		}
+	}
+
+	/**
+	 * Builds a machine-specific mud name and returns it.
+	 *
+	 * @return fake mud name
+	 */
+	public static String getFakeMudName()
+	{
+		final StringBuilder sb = new StringBuilder();
+		try
+		{
+			MessageDigest md;
+			md = MessageDigest.getInstance("SHA-256");
+			try
+			{
+				md.update(InetAddress.getLocalHost().getHostName().getBytes());
+			} catch(final Exception e){}
+			try
+			{
+				md.update(System.getenv("PROCESSOR_IDENTIFIER").getBytes());
+			} catch(final Exception e){}
+			for(final File F : File.listRoots())
+				md.update(F.getAbsolutePath().getBytes());
+			md.update(System.getProperty("os.name").getBytes());
+			try
+			{
+				for(final Enumeration<NetworkInterface> e=NetworkInterface.getNetworkInterfaces();e.hasMoreElements();)
+				{
+					final NetworkInterface n = e.nextElement();
+					md.update(n.getDisplayName().getBytes());
+					final byte[] mac = n.getHardwareAddress();
+					if(mac!=null)
+						md.update(mac);
+				}
+			} catch(final Exception e){}
+			final byte[] digest = md.digest();
+			int number = 0;
+			for(int b=0;b<digest.length;b+=4)
+			{
+				final int x = (digest[b+0] << 24) | (digest[b+1] << 16) | (digest[b+2] << 8) | digest[b+3];
+				number ^= x;
+			}
+			sb.append(Integer.toHexString(number));
+		}
+		catch(final Exception e)
+		{
+			sb.append(Integer.toHexString(new Random().nextInt()));
+		}
+		return "Unnamed_CM_"+sb.toString();
 	}
 
 	/**

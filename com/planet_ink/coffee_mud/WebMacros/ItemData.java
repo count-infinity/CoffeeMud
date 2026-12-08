@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.WebMacros.grinder.GrinderItems.ItemDataField;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -66,7 +66,7 @@ public class ItemData extends StdWebMacro
 		if(itemCode==null)
 			return "@break@";
 
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final String mobNum=httpReq.getUrlParameter("MOB");
@@ -904,6 +904,14 @@ public class ItemData extends StdWebMacro
 							old="checked";
 						str.append(old);
 						break;
+					case CORPSEDROP:
+						if(firstTime)
+							old=CMath.bset(I.basePhyStats().sensesMask(), PhyStats.SENSE_CORPSEDROP)?"checked":"";
+						else
+						if(old.equals("on"))
+							old="checked";
+						str.append(old);
+						break;
 					case ISKEY: // is key
 						if(I instanceof DoorKey)
 							return "true";
@@ -953,6 +961,16 @@ public class ItemData extends StdWebMacro
 								str.append(" SELECTED");
 							str.append(">"+InstrumentType.values()[r].name());
 						}
+						break;
+					case TAGS: // tgs
+						if(firstTime && (M != null))
+						{
+							old="";
+							for(final Enumeration<String> e=M.tags();e.hasMoreElements();)
+								str.append(e.nextElement()).append(";");
+						}
+						else
+							str.append(old);
 						break;
 					case ISAMMO: // is ammunition
 						if(I instanceof Ammunition)
@@ -1444,11 +1462,7 @@ public class ItemData extends StdWebMacro
 						break;
 					case SPECIMPULSE:
 						if(I instanceof ShipEngine)
-							str.append((firstTime) ? (""+((ShipEngine)I).getSpecificImpulse()) : old).append(", ");
-						break;
-					case FUELEFFICIENCY:
-						if(I instanceof ShipEngine)
-							str.append((firstTime) ? CMath.toPct(((ShipEngine)I).getFuelEfficiency()) : old).append(", ");
+							str.append((firstTime) ? CMath.toPct(((ShipEngine)I).getSpecificImpulse()) : old).append(", ");
 						break;
 					case INSTALLFACTOR:
 						if(I instanceof TechComponent)
@@ -1610,8 +1624,10 @@ public class ItemData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("RSPELL"+(i+1)));
 				str.append("</TD><TD WIDTH=50%>");
-				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=RSPDATA"+(i+1)+" VALUE=\""+theparm+"\">");
+				str.append("<INPUT TYPE=TEXT SIZE=30 NAME=RSPDATA"+(i+1)+" VALUE=\""+theparm+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("RSPELL"+(i+1))+" ONKEYUP=\"EditRSPdata(this);\" ONCHANGE=\"EditRSPdata(this);\">");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=50%>");
@@ -1631,7 +1647,8 @@ public class ItemData extends StdWebMacro
 			}
 			str.append("</SELECT>");
 			str.append("</TD><TD WIDTH=50%>");
-			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=RSPDATA"+(theclasses.size()+1)+" VALUE=\"\">");
+			str.append("<INPUT TYPE=TEXT SIZE=30 NAME=RSPDATA"+(theclasses.size()+1)+" VALUE=\"\""
+					+AbilityParmsCheck.parmsEditorAttrs("RSPELL"+(theclasses.size()+1))+" ONKEYUP=\"EditRSPdata(this);\" ONCHANGE=\"EditRSPdata(this);\">");
 			str.append("</TD></TR>");
 			str.append("</TABLE>");
 		}

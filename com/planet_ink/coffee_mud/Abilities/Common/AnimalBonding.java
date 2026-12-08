@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -135,6 +135,12 @@ public class AnimalBonding extends CommonSkill
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Name/colh=Player).. ])";
+	}
+	
+	@Override
 	public boolean okMessage(final Environmental myHost, final CMMsg msg)
 	{
 		if((!super.canBeUninvoked) && (affected != null))
@@ -176,19 +182,19 @@ public class AnimalBonding extends CommonSkill
 		bonding=null;
 		if(!CMLib.flags().canBeSeenBy(M,mob))
 		{
-			commonTelL(mob,"You don't see anyone called '@x1' here.",str);
+			commonFaiL(mob,commands,"You don't see anyone called '@x1' here.",str);
 			return false;
 		}
 		if((!M.isMonster())
 		||(!M.isMonster())
-		||(!CMLib.flags().isAnimalIntelligence(M)))
+		||(!CMLib.flags().isAnAnimal(M)))
 		{
-			commonTelL(mob,"You can't bond with @x1.",M.name(mob));
+			commonFaiL(mob,commands,"You can't bond with @x1.",M.name(mob));
 			return false;
 		}
 		if(M.amFollowing() != mob)
 		{
-			commonTelL(mob,"@x1 doesn't seem willing to cooperate.",M.name(mob));
+			commonFaiL(mob,commands,"@x1 doesn't seem willing to cooperate.",M.name(mob));
 			return false;
 		}
 		bonding=M;

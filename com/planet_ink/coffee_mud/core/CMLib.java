@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -97,7 +97,7 @@ public class CMLib
 	{
 		DATABASE(DatabaseEngine.class),
 		THREADS(ThreadEngine.class),
-		INTERMUD(I3Interface.class),
+		INTERMUD(IntermudInterface.class),
 		WEBMACS(WebMacroLibrary.class),
 		LISTER(ListingLibrary.class),
 		MONEY(MoneyLibrary.class),
@@ -308,7 +308,8 @@ public class CMLib
 		else
 		for(int i=0;i<mudThreads.size();i++)
 		{
-			if(mudThreads.elementAt(i).getPort()==port)
+			if((mudThreads.elementAt(i).getPort()==port)
+			||(mudThreads.elementAt(i).getPublicPort()==port))
 				return mudThreads.elementAt(i);
 		}
 		return null;
@@ -383,12 +384,12 @@ public class CMLib
 
 	/**
 	 * Returns a reference to this threads Intermud3 access library.
-	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.I3Interface
+	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface
 	 * @return a reference to this threads Intermud3 access library.
 	 */
-	public static final I3Interface intermud()
+	public static final IntermudInterface intermud()
 	{
-		return (I3Interface)l().libraries[Library.INTERMUD.ordinal()];
+		return (IntermudInterface)l().libraries[Library.INTERMUD.ordinal()];
 	}
 
 	/**
@@ -935,12 +936,12 @@ public class CMLib
 
 	/**
 	 * Returns a reference to this instances Intermud3 access library.
-	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.I3Interface
+	 * @see com.planet_ink.coffee_mud.Libraries.interfaces.IntermudInterface
 	 * @return a reference to this instances Intermud3 access library.
 	 */
-	public final I3Interface _intermud()
+	public final IntermudInterface _intermud()
 	{
-		return (I3Interface)libraries[Library.INTERMUD.ordinal()];
+		return (IntermudInterface)libraries[Library.INTERMUD.ordinal()];
 	}
 
 	/**
@@ -1667,7 +1668,7 @@ public class CMLib
 	 */
 	public final static Enumeration<CMLibrary> libraries(final Library code)
 	{
-		final Vector<CMLibrary> V=new Vector<CMLibrary>();
+		final LinkedList<CMLibrary> V=new LinkedList<CMLibrary>();
 		for(int l=0;l<libs.length;l++)
 		{
 			if((libs[l]!=null)
@@ -1675,7 +1676,7 @@ public class CMLib
 			&&(!V.contains(libs[l].libraries[code.ordinal()])))
 				V.add(libs[l].libraries[code.ordinal()]);
 		}
-		return V.elements();
+		return new IteratorEnumeration<CMLibrary>(V.iterator());
 	}
 
 	/**

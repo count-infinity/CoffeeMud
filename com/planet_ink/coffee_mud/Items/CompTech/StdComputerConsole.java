@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -267,7 +267,7 @@ public class StdComputerConsole extends StdRideable implements TechComponent, Co
 		if((software==null)
 		||(System.currentTimeMillis()>nextSoftwareCheck))
 		{
-			if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+			if(CMProps.isState(CMProps.HostState.RUNNING))
 			{
 				final List<Item> list=getContents();
 				final LinkedList<Software> softwareList=new LinkedList<Software>();
@@ -344,7 +344,7 @@ public class StdComputerConsole extends StdRideable implements TechComponent, Co
 					if(hasHelp)
 						str.append("^H").append(CMStrings.padRight(L("^wHELP                   ^N: Get help."),60)).append("\n\r");
 					if(numRiders()==0)
-						str.append("^H").append(CMStrings.padRight(L("* Sit at "+name()+" to shorten commands *"),60)).append("\n\r");
+						str.append("^H").append(CMStrings.padRight(L("* Sit at @x1 to shorten commands *",name()),60)).append("\n\r");
 					if(isInternal)
 					{
 						str.append(L("\n\rEnter \"<\" to return to the previous menu."));
@@ -354,7 +354,13 @@ public class StdComputerConsole extends StdRideable implements TechComponent, Co
 				}
 				else
 				{
-					str.append(L("\n\rThis system is ready to receive software."));
+					boolean found=false;
+					for(final Item I : getContents())
+						found=found || (I instanceof Software);
+					if(found)
+						str.append(L("\n\rThe system is booting up."));
+					else
+						str.append(L("\n\rThis system is ready to receive software."));
 				}
 			}
 		}
@@ -691,7 +697,7 @@ public class StdComputerConsole extends StdRideable implements TechComponent, Co
 				break;
 			case CMMsg.TYP_POWERCURRENT:
 				{
-					if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+					if(!CMProps.isState(CMProps.HostState.RUNNING))
 						nextPowerCycleTmr=System.currentTimeMillis()+(12*1000);
 					int amountToTake = 0;
 					if(powerRemaining()>0)

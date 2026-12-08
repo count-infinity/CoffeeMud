@@ -6,7 +6,7 @@ import java.util.Map;
 import com.planet_ink.coffee_mud.Locales.interfaces.Room;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.core.interfaces.*;
  * are herein exposed
  * @author Bo Zimmerman
  */
-public interface AutoGenArea extends Area
+public interface AutoGenArea
 {
 	/**
 	 * Get the path to the xml file to use to generate this areas rooms

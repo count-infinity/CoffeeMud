@@ -22,7 +22,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -239,7 +239,7 @@ public class QuestMaker extends StdWebMacro
 		final java.util.Map<String,String> parms=parseParms(parm);
 		if((parms==null)||(parms.size()==0))
 			return "";
-		final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		if(M==null)
 			return "[error -- no authenticated mob!]";
 

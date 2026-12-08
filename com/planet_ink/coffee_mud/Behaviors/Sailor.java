@@ -27,6 +27,27 @@ public class Sailor extends StdBehavior
 		return "Sailor";
 	}
 
+	@Override
+	public String parmsFormat()
+	{
+		return "("
+				+ "(TICKDELAY=[NUMBER(prompt=Tick delay/colh=TickDelay)])/"
+				+ "(TICKBONUS=[NUMBER(prompt=Tick bonus/colh=TickBonus)])/"
+				+ "(PEACEMOVER=[CONFIRM(prompt=Peace mover/colh=PeaceMover)])/"
+				+ "(AREAONLY=[CONFIRM(prompt=Area only/colh=AreaOnly)])/"
+				+ "(FIGHTMOVER=[CONFIRM(prompt=Fight mover/colh=FightMover)])/"
+				+ "(FIGHTTECH=[CONFIRM(prompt=Fight tech/colh=FightTech)])/"
+				+ "(BOARDER=[CONFIRM(prompt=Boarder/colh=Boarder)])/"
+				+ "(DEFENDER=[CONFIRM(prompt=Defender/colh=Defender)])/"
+				+ "(AGGRO=[CONFIRM(prompt=Aggro/colh=Aggro)])/"
+				+ "(AGGROMOBS=[CONFIRM(prompt=Aggro mobs/colh=AggroMobs)])/"
+				+ "(AGGROLEVELCHECK=[CONFIRM(prompt=Aggro level check/colh=AggroLvl)])/"
+				+ "(AGGROMASK=(\")[ZAPPERMASK(prompt=Aggro mask/colh=Mask)...](\"))/"
+				+ "(WIMPY=[CONFIRM(prompt=Wimpy/colh=Wimpy)])"
+				+ ")...";
+	}
+
+
 	public Sailor()
 	{
 	}
@@ -34,7 +55,7 @@ public class Sailor extends StdBehavior
 	protected volatile int	tickDown		= -1;
 	protected int			tickWait		= -1;
 	protected int			tickBonus		= 0;
-	protected Boardable	loyalShipArea	= null;
+	protected Boardable		loyalShipArea	= null;
 	protected Item			loyalShipItem	= null;
 	protected Rideable		targetShipItem	= null;
 	protected boolean		combatIsOver	= false;
@@ -388,7 +409,7 @@ public class Sailor extends StdBehavior
 		return ((loyalShipItem!=null)
 		&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.MOBILITY))
 		&&(loyalShipItem.owner() instanceof Room)
-		&&(((Room)loyalShipItem.owner()).getMobility())
+		&&((loyalShipItem.owner().basePhyStats().sensesMask()&PhyStats.SENSE_ROOMSYNC)==0)
 		&&(!CMLib.hunt().isAnAdminHere((Room)loyalShipItem.owner(), true)));
 	}
 
@@ -603,8 +624,8 @@ public class Sailor extends StdBehavior
 								if((I instanceof AmmunitionWeapon)
 								&&(!aimings.containsFirst((Weapon)I))
 								&&(((AmmunitionWeapon)I).ammunitionRemaining() >= ((AmmunitionWeapon)I).ammunitionCapacity())
-								&&(distanceToTarget >= ((AmmunitionWeapon)I).minRange())
-								&&(distanceToTarget <= ((AmmunitionWeapon)I).maxRange()))
+								&&(distanceToTarget >= I.minRange())
+								&&(distanceToTarget <= I.maxRange()))
 								{
 									final int aimPt = CMLib.dice().roll(1, targetSpeed, -1);
 									mob.enqueCommand(new XVector<String>(SiegableItem.SiegeCommand.AIM.name(),mobRoom.getContextName(I),""+aimPt), 0, 0);
@@ -909,10 +930,15 @@ public class Sailor extends StdBehavior
 							}
 							if(nextDir != null)
 							{
-								final Room nextRoom=curRoom.getRoomInDir(nextDir.intValue());
-								if((nextRoom == null)
-								||((areaOnly)&&(nextRoom.getArea()!=curRoom.getArea())))
-									nextDir = null;
+								if(!curRoom.isRoomInDirCached(nextDir.intValue()))
+									nextDir=null;
+								else
+								{
+									final Room nextRoom=curRoom.getRoomInDir(nextDir.intValue());
+									if((nextRoom == null)
+									||((areaOnly)&&(nextRoom.getArea()!=curRoom.getArea())))
+										nextDir = null;
+								}
 							}
 							if(nextDir != null)
 							{

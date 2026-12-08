@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -161,6 +161,17 @@ public interface GenericEditor extends CMLibrary
 
 	/**
 	 * Prompts the given user using the mud's standard menu interface.
+	 * Allows the editing of an existing Generic Tweak Ability (non Lang/Common)
+	 *
+	 * @param mob the player doing the editing
+	 * @param me the object being edited
+	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
+	 * @throws IOException any i/o errors that occur (socket reset errors usually)
+	 */
+	public void modifyGenTweakAbility(MOB mob, Ability me, int showFlag) throws IOException;
+
+	/**
+	 * Prompts the given user using the mud's standard menu interface.
 	 * Allows the editing of an existing Generic Language.
 	 *
 	 * @param mob the player doing the editing
@@ -203,6 +214,18 @@ public interface GenericEditor extends CMLibrary
 	 */
 	public void modifyGenWrightSkill(final MOB mob, final Ability me, int showFlag) throws IOException;
 
+
+	/**
+	 * Prompts the given user using the mud's standard menu interface.
+	 * Allows the editing of an existing Generic Command.
+	 *
+	 * @param mob the player doing the editing
+	 * @param me the object being edited
+	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
+	 * @throws IOException any i/o errors that occur (socket reset errors usually)
+	 */
+	public void modifyGenCommand(final MOB mob, final Modifiable me, int showFlag) throws IOException;
+
 	/**
 	 * Prompts the given user using the mud's standard menu interface.
 	 * Allows the editing of an existing Generic Trap.
@@ -224,6 +247,17 @@ public interface GenericEditor extends CMLibrary
 	 * @throws IOException any i/o errors that occur (socket reset errors usually)
 	 */
 	public void modifyGenGatheringSkill(final MOB mob, final Ability me, int showFlag) throws IOException;
+
+	/**
+	 * Prompts the given user using the mud's standard menu interface.
+	 * Allows the editing of an existing Generic Poison.
+	 *
+	 * @param mob the player doing the editing
+	 * @param me the object being edited
+	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
+	 * @throws IOException any i/o errors that occur (socket reset errors usually)
+	 */
+	public void modifyGenPoison(final MOB mob, final Ability me, int showFlag) throws IOException;
 
 	/**
 	 * Prompts the given user using the mud's standard menu interface.
@@ -345,9 +379,10 @@ public interface GenericEditor extends CMLibrary
 	 * @param showNumber the item number of this menu entry, possibly ignored
 	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
 	 * @param inParms true to allow parms to be edited, false otherwise
+	 * @param fieldDisplayStr the summary label to display
 	 * @throws IOException any i/o errors that occur (socket reset errors usually)
 	 */
-	public void spellsOrBehavs(MOB mob, List<CMObject> V, int showNumber, int showFlag, boolean inParms) throws IOException;
+	public void spellsOrBehavs(MOB mob, List<CMObject> V, int showNumber, int showFlag, boolean inParms, final String fieldDisplayStr) throws IOException;
 
 	/**
 	 * Prompts the given user using the mud's standard menu interface.
@@ -361,9 +396,10 @@ public interface GenericEditor extends CMLibrary
 	 * @param showNumber the item number of this menu entry, possibly ignored
 	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
 	 * @param inParms true to allow parms to be edited, false otherwise
+	 * @param fieldDisplayStr the summary label to display
 	 * @throws IOException any i/o errors that occur (socket reset errors usually)
 	 */
-	public void spellsOrBehaviors(MOB mob, List<CMObject> V, int showNumber, int showFlag, boolean inParms) throws IOException;
+	public void spellsOrBehaviors(MOB mob, List<CMObject> V, int showNumber, int showFlag, boolean inParms, final String fieldDisplayStr) throws IOException;
 
 	/**
 	 * Prompts the given user using the mud's standard menu interface.
@@ -417,6 +453,20 @@ public interface GenericEditor extends CMLibrary
 	 * @throws IOException any i/o errors that occur (socket reset errors usually)
 	 */
 	public void genAffects(MOB mob, Physical P, int showNumber, int showFlag) throws IOException;
+
+	/**
+	 * Prompts the given user using the mud's standard menu interface.
+	 * Allows changing the given objects set of affects, presented as a list
+	 * of ids and parameterss.
+	 *
+	 * @param mob the player doing the editing
+	 * @param ables the list of existing parameters
+	 * @param showNumber the item number of this menu entry, possibly ignored
+	 * @param showFlag 0 to only show prompt and value, -999 to always edit, or the showNumber to edit
+	 * @throws IOException any i/o errors that occur (socket reset errors usually)
+	 */
+	public void genAffectsList(final MOB mob, final PairList<String,String> ables, final int showNumber, final int showFlag)
+			throws IOException;
 
 	/**
 	 * Prompts the given user using the mud's standard menu interface.

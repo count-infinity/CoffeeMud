@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
 import com.planet_ink.coffee_mud.Libraries.interfaces.CommonCommands.LookView;
 
 /*
-   Copyright 2021-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -180,7 +180,7 @@ public class GenCastle extends GenSiegableBoardable
 	public String mountString(final int commandType, final Rider R)
 	{
 		if((R==null)||(mountString.length()==0))
-			return "enter(s)";
+			return DEFAULT_ENTERSTRING;
 		return mountString;
 	}
 
@@ -188,7 +188,7 @@ public class GenCastle extends GenSiegableBoardable
 	public String dismountString(final Rider R)
 	{
 		if((R==null)||(dismountString.length()==0))
-			return "leave(s)";
+			return DEFAULT_LEAVESTRING;
 		return dismountString;
 	}
 

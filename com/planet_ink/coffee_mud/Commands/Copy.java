@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -185,7 +185,8 @@ public class Copy extends StdCommand
 			E = CMClass.getAbility(commands.get(0));
 			if(E != null)
 			{
-				final String newID = CMParms.combine(commands,1);
+				String newID = CMParms.combine(commands,1);
+				newID = CMStrings.replaceAll(newID, " ", "");
 				if(CMClass.getAbility(newID)!=null)
 				{
 					mob.tell(L("The ability ID '@x1' already exists.\n\r",newID));
@@ -264,7 +265,7 @@ public class Copy extends StdCommand
 			else
 			if((E instanceof Item)
 			&&((!(E instanceof ArchonOnly))
-				||(CMSecurity.isASysOp(mob)&&(CMProps.getVar(CMProps.Str.MUDNAME).toLowerCase().indexOf("coffeemud")>=0))))
+				||(CMSecurity.isASysOp(mob)&&(CMProps.getVar(CMProps.Str.MUD_NAME).toLowerCase().indexOf("coffeemud")>=0))))
 			{
 				if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.COPYITEMS))
 				{

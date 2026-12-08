@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -215,6 +215,12 @@ public class Injury extends StdAbility implements LimbDamage, HealthCondition
 			}
 		}
 		return buf.toString();
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([CHOICES(choices=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15/prompt=Body part index/colh=Part)]:[BODY_PART(prompt=Injured body part/colh=Limb)..:]:[NUMBER(prompt=Injury percent/colh=Hurt)])..;(;))";
 	}
 
 	@SuppressWarnings("unchecked")
@@ -465,15 +471,15 @@ public class Injury extends StdAbility implements LimbDamage, HealthCondition
 			final PairVector<String,Integer> pV = injuries[partNum];
 			if(pV!=null)
 			{
-				for(int i=0;i<pV.size();i++)
+				for(int i=pV.size()-1;i>=0;i--)
 				{
 					try
 					{
 						final Pair<String,Integer> part = pV.get(i);
 						if(part.first.equalsIgnoreCase(limbName))
 						{
-							injuries[partNum].remove(part);
-							if(injuries[partNum].size()==0)
+							pV.remove(i);
+							if(pV.size()==0)
 								injuries[partNum]=null;
 							if((affected != null)&&(affectedLimbNameSet().size()==0))
 								affected.delEffect(this);
@@ -747,7 +753,15 @@ public class Injury extends StdAbility implements LimbDamage, HealthCondition
 									bodyVec.addElement(O);
 									whichInjury=bodyVec.size()-1;
 								}
-								O=bodyVec.get(whichInjury);
+								try
+								{
+									O=bodyVec.get(whichInjury);
+								}
+								catch(final ArrayIndexOutOfBoundsException e)
+								{
+									// probably due to race condition, so just pretend this didn't happen.
+									return super.okMessage(host, msg);
+								}
 								O.second=Integer.valueOf(O.second.intValue()+LimbPct);
 								if(O.second.intValue()>100)
 									O.second=Integer.valueOf(100);

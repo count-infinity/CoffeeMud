@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -174,7 +174,7 @@ public class FireBuilding extends CommonSkill
 			lighting=null;
 			if((mob.location().domainType()&Room.INDOORS)>0)
 			{
-				commonTelL(mob,"You can't seem to find any deadwood around here.");
+				commonFaiL(mob,commands,"You can't seem to find any deadwood around here.");
 				return false;
 			}
 			switch(mob.location().domainType())
@@ -186,7 +186,7 @@ public class FireBuilding extends CommonSkill
 			case Room.DOMAIN_OUTDOORS_WOODS:
 				break;
 			default:
-				commonTelL(mob,"You can't seem to find any dry deadwood around here.");
+				commonFaiL(mob,commands,"You can't seem to find any dry deadwood around here.");
 				return false;
 			}
 			duration=getDuration(25,mob,1,3);
@@ -204,7 +204,7 @@ public class FireBuilding extends CommonSkill
 			||(CMath.bset(lighting.phyStats().sensesMask(), PhyStats.SENSE_ITEMNORUIN))
 			||(!CMLib.flags().isGettable(lighting)))
 			{
-				commonTelL(mob,"For some reason, @x1 just won't catch.",lighting.name());
+				commonFaiL(mob,commands,"For some reason, @x1 just won't catch.",lighting.name());
 				return false;
 			}
 			if(lighting instanceof Light)
@@ -212,7 +212,7 @@ public class FireBuilding extends CommonSkill
 				final Light l=(Light)lighting;
 				if(l.isLit())
 				{
-					commonTelL(mob,"@x1 is already lit!",l.name());
+					commonFaiL(mob,commands,"@x1 is already lit!",l.name());
 					return false;
 				}
 				if(CMLib.flags().isGettable(lighting)
@@ -226,38 +226,81 @@ public class FireBuilding extends CommonSkill
 				}
 				return false;
 			}
+			String lightingName = lighting.name();
+			if((lighting instanceof Container)
+			&&(CMLib.materials().getBurnDuration(lighting)==0))
+			{
+				if((lighting instanceof Drink)
+				&&(((Drink)lighting).liquidHeld()>0)
+				&&(((Drink)lighting).liquidRemaining()>0)
+				&&(((Container)lighting).getContents().size()==0)
+				&&(lighting.owner() != null))
+				{
+					final Item testResource = CMLib.materials().makeItemResource(((Drink)lighting).liquidType());
+					if(CMLib.materials().getBurnDuration(testResource)>0)
+					{
+						testResource.setContainer((Container)lighting);
+						((Drink)lighting).setLiquidRemaining(((Drink)lighting).liquidRemaining()-1);
+						lighting.owner().addItem(testResource);
+						lighting = testResource;
+						lightingName = L("the @x1 in @x2",RawMaterial.CODES.NAME(((Drink)lighting).liquidType()),lighting.name());
+					}
+				}
+				else
+				{
+					Item lightThis = null;
+					for(final Item I : ((Container)lighting).getContents())
+					{
+						if((I instanceof RawMaterial)
+						&&(CMLib.materials().getBurnDuration(I)>0))
+							lightThis=I;
+						else
+							break;
+					}
+					if(lightThis != null)
+					{
+						lightingName = L("the @x1 in @x2",lightThis.name(),lighting.name());
+						lighting = lightThis;
+					}
+				}
+			}
 
 			if(CMLib.flags().isOnFire(lighting))
 			{
-				commonTelL(mob,"@x1 is already on fire!",lighting.name());
+				commonFaiL(mob,commands,"@x1 is already on fire!",lightingName);
 				return false;
 			}
+			verb=L("lighting @x1",lightingName);
+			displayText=L("You are lighting @x1.",lightingName);
+			final CMMsg preMsg=CMClass.getMsg(mob,lighting,this,CMMsg.MSG_OK_ACTION,null);
+			if((!mob.location().okMessage(mob,preMsg))
+			&&(preMsg.target() instanceof Item)
+			&&(preMsg.target() != lighting))
+				lighting = (Item)preMsg.target();
 
 			if(!(lighting instanceof RawMaterial))
 			{
 				final LandTitle t=CMLib.law().getLandTitle(mob.location());
 				if((t!=null)&&(!CMLib.law().doesHavePriviledgesHere(mob,mob.location())))
 				{
-					commonTelL(mob,"You are not allowed to burn anything here.");
+					commonFaiL(mob,commands,"You are not allowed to burn anything here.");
 					return false;
 				}
 			}
 			durationOfBurn=CMLib.materials().getBurnDuration(lighting);
 			if(durationOfBurn<0)
 			{
-				commonTelL(mob,"You need to cook that, if you can.");
+				commonFaiL(mob,commands,"You need to cook that, if you can.");
 				return false;
 			}
 			else
 			if(durationOfBurn==0)
 			{
-				commonTelL(mob,"That won't burn.");
+				commonFaiL(mob,commands,"That won't burn.");
 				return false;
 			}
 			if((lighting.material()&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_WOODEN)
 				duration=getDuration(25,mob,1,3);
-			verb=L("lighting @x1",lighting.name());
-			displayText=L("You are lighting @x1.",lighting.name());
 		}
 
 		switch(mob.location().getArea().getClimateObj().weatherType(mob.location()))
@@ -302,7 +345,6 @@ public class FireBuilding extends CommonSkill
 			final FireBuilding fireBuild = (FireBuilding)mob.fetchEffect(ID());
 			if(fireBuild!=null)
 				fireBuild.durationOfBurn = this.durationOfBurn;
-
 		}
 		return true;
 	}

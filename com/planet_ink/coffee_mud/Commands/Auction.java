@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -53,9 +53,9 @@ public class Auction extends Channel implements Tickable
 		return "Auction";
 	}
 
-	protected final static String MESSAGE_NOAUCTION()
+	protected final String MESSAGE_NOAUCTION()
 	{
-		return CMLib.lang().fullSessionTranslation("There is not currently a live auction.  Use AUCTION UP syntax to add one, or visit an auctioneer for a long auction.");
+		return L("There is not currently a live auction.  Use AUCTION UP syntax to add one, or visit an auctioneer for a long auction.");
 	}
 
 	public String liveAuctionStatus()

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -101,6 +101,12 @@ public class Fighter_UnwaveringMark extends FighterSkill
 	public void setAbilityCode(final int newCode)
 	{
 		code=newCode;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Target name/colh=Target)...]\\/[NUMBER(prompt=Counter/colh=Counter)])";
 	}
 
 	protected int code=0;

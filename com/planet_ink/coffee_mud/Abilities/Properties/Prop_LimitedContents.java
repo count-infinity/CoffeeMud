@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -103,6 +103,16 @@ public class Prop_LimitedContents extends Property
 				}
 			}
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			   + "([NUMBER(prompt=Amount/colh=Amt)]([ZAPPERMASK(prompt=Mask/colh=Mask)..;]))/"
+			   + "(((MSG=\"[STRINGORNULL(prompt=Message/colh=Msg)..\"]\")/"
+			   + "(MSG=[STRINGORNULL(prompt=Message/colh=Msg)..;])/"
+			   + "(ACTUAL=[CONFIRM(prompt=Actual/colh=Actl)]))...))..;)";
 	}
 
 	protected int itemCount(final Item item)

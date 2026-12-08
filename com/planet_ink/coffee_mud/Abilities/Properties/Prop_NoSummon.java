@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,6 +55,13 @@ public class Prop_NoSummon extends Property
 
 	protected boolean nonAggroOK=false;
 	protected boolean magicOnly=false;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([CHECK(name=ALLOWNONAGGR/prompt=Allow non-aggressive/colh=Allow non-aggro)])"
+			+"/([CHECK(name=MAGICONLY/prompt=Magic only/colh=Magic only)]))...)";
+	}
 
 	@Override
 	public long flags()

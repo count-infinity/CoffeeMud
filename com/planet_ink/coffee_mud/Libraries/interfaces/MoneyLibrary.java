@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Libraries.interfaces;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.Cost;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -16,7 +17,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -689,9 +690,15 @@ public interface MoneyLibrary extends CMLibrary
 	 * @see MoneyLibrary#getBankAccountChains(String)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param bankName the bank chain name
 	 * @param owner the account owner name (a player usually)
@@ -704,11 +711,17 @@ public interface MoneyLibrary extends CMLibrary
 	 * given bank account owner.
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param owner the bank account owner, typically a player
 	 * @return a set of all bank chains found, could be empty
@@ -720,11 +733,17 @@ public interface MoneyLibrary extends CMLibrary
 	 * currency, this will return the found currency and bank balance.
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
 	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param bankName the bank chain name
 	 * @param owner the account owner name (usually a player)
@@ -734,15 +753,117 @@ public interface MoneyLibrary extends CMLibrary
 	public Pair<String,Double> getBankBalance(final String bankName, final String owner, final String optionalCurrency);
 
 	/**
+	 * Adds the given item, in the given container, to the given depositors account in the given bank chain.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
+	 *
+	 * @param depositorName name of the user
+	 * @param bankChain the bank chain
+	 * @param item the item to deposit
+	 * @param container the container the item is in
+	 */
+	public void addBankDepositInventory(final String depositorName, final String bankChain, final Item item, final Item container);
+
+	/**
+	 * Returns absolutely all items for the given depositor with the given bank chain.
+	 * Items are placed in their containers if necessary.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
+	 *
+	 * @param bankChain the bank chain
+	 * @param depositorName the owner of the account
+	 * @return the list of all items in the account, including money
+	 */
+	public List<Item> getBankDepositedItems(final String bankChain, final String depositorName);
+
+	/**
+	 * Returns absolutely all items for the given depositor with the given bank chain that
+	 * match the given itemid and/or item text instring search.  All of these fields are
+	 * optional.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 *
+	 * @param bankChain null, or the bank chain
+	 * @param depositorName null, or the owner of the bank account
+	 * @param itemID null, or the itemID (e.g. "COINS") to search for
+	 * @param itemInstr null, or some other string in the text to find
+	 * @return empty list, or the list of all found items
+	 */
+	public List<BankDepositEntry> findBankDepositedItems(final String bankChain, final String depositorName, final String itemID, final String itemInstr);
+
+	/**
+	 * Searches for a match in the depositor account items for the given bank chain to the given
+	 * item name.  Pure numbers just return money, and this will skip containers.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
+	 *
+	 * @param bankChain the bank chain
+	 * @param depositorName the owner of the account
+	 * @param itemName the item to search for
+	 * @return the item, or null
+	 */
+	public Item findBankDepositInventory(final String bankChain, final String depositorName, final String itemName);
+
+	/**
 	 * Modifies the amount of money in the bank account of the given
 	 * account name owner and the given bank name.
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
 	 * @see MoneyLibrary#getBankAccountChains(String)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param bankName the name of the bank chain
 	 * @param owner the account name (player) to alter money in
@@ -759,11 +880,17 @@ public interface MoneyLibrary extends CMLibrary
 	 * amount of money in the bank account.
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param A null or the area to find chains in
 	 * @param triedBanks set of bank chains already tried (don't try again)
@@ -783,10 +910,16 @@ public interface MoneyLibrary extends CMLibrary
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
 	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param A the area to start finding chains in
 	 * @param owner the account name (player) to alter money in
@@ -803,15 +936,91 @@ public interface MoneyLibrary extends CMLibrary
 	 *
 	 * @see MoneyLibrary#addToBankLedger(String, String, String)
 	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
 	 * @see MoneyLibrary#getBankBalance(String, String, String)
 	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
 	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
 	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#delBankDepositInventory(String, String, Item)
 	 *
 	 * @param bankChain the bank chain name
 	 * @return null, or a currency
 	 */
 	public String getBankChainCurrency(final String bankChain);
+
+	/**
+	 * Given the bank chain, and depositor account name, and the item to delete, this will
+	 * remove the given item from the depositors bank account and return the item or items
+	 * removed in a list.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#updateBankDepositInventory(String, String, Item, Item)
+	 *
+	 * @param bankChain the bank chain to remove from
+	 * @param depositorName the account holders name
+	 * @param likeItem the item to remove
+	 * @return the list of items removed, or empty list
+	 */
+	public List<Item> delBankDepositInventory(final String bankChain, final String depositorName, final Item likeItem);
+
+
+	/**
+	 * Given the bank chain, and depositor account name, and the item to update, this will
+	 * alter the given item int the depositors bank account.
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 *
+	 * @param bankChain the bank chain to remove from
+	 * @param depositorName the account holders name
+	 * @param oldItem the previous item to update
+	 * @param newItem the new item
+	 * @return the list of items removed, or empty list
+	 */
+	public boolean updateBankDepositInventory(final String bankChain, final String depositorName, final Item oldItem, Item newItem);
+
+	/**
+	 * Updates the given Bank Deposit Entry
+	 *
+	 * @see MoneyLibrary#addToBankLedger(String, String, String)
+	 * @see MoneyLibrary#getBankAccountChains(String)
+	 * @see MoneyLibrary#getBankBalance(String, String, String)
+	 * @see MoneyLibrary#modifyBankGold(String, String, String, String, double)
+	 * @see MoneyLibrary#modifyThisAreaBankGold(Area, Set, String, String, double)
+	 * @see MoneyLibrary#modifyLocalBankGold(Area, String, String, double)
+	 * @see MoneyLibrary#addBankDepositInventory(String, String, Item, Item)
+	 * @see MoneyLibrary#getBankDepositedItems(String, String)
+	 * @see MoneyLibrary#findBankDepositInventory(String, String, String)
+	 * @see MoneyLibrary#getBankChainCurrency(String)
+	 * @see MoneyLibrary#findBankDepositedItems(String, String, String, String)
+	 *
+	 * @param entry the entry to update
+	 * @return true, usually
+	 */
+	public boolean updateBankDepositInventory(final BankDepositEntry entry);
 
 	/**
 	 * This strange method takes away all the money from the given mob, of the bankers
@@ -1184,6 +1393,14 @@ public interface MoneyLibrary extends CMLibrary
 	public double getTotalAbsoluteValueAllCurrencies(ItemCollection IP);
 
 	/**
+	 * Describes the given Cost object in friendlier terms.
+	 *
+	 * @param C the cost to describe
+	 * @return the description
+	 */
+	public String getCostDescription(final Cost C);
+
+	/**
 	 * Returns all debt records owed by the given debtor.
 	 *
 	 * @see MoneyLibrary.DebtItem
@@ -1350,6 +1567,44 @@ public interface MoneyLibrary extends CMLibrary
 		 * @return short display abbreviation of the denomination
 		 */
 		public String abbr();
+	}
+
+	/**
+	 * Interface for an entry in a bank deposit box,
+	 * which could represent currency or a valuable
+	 * item.
+	 */
+	public static interface BankDepositEntry
+	{
+		/**
+		 * The bank chain the item is presently deposited with.
+		 * @return the bank chain the item is presently deposited with.
+		 */
+		public String bankName();
+
+		/**
+		 * The owner of the account/item.
+		 * @return the owner of the account/item.
+		 */
+		public String owner();
+
+		/**
+		 * Coded container location String for the item, or ""
+		 * @return coded container location String for the item, or ""
+		 */
+		public String locationID();
+
+		/**
+		 * The actual item in question
+		 * @return the item
+		 */
+		public Item item();
+
+		/**
+		 * The bank entry key, or "" if unknown
+		 * @return the key
+		 */
+		public String key();
 	}
 
 	/**

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,8 +48,9 @@ public class Ranger_TrackAnimal extends StdAbility
 	{
 		return localizedName;
 	}
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Tracking an Animal)");
 
-	protected String displayText=L("(tracking an animal)");
+	protected String displayText=DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public String displayText()
@@ -102,6 +103,17 @@ public class Ranger_TrackAnimal extends StdAbility
 
 	protected List<Room> theTrail=null;
 	public int nextDirection=-2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Ranger_TrackAnimal)
+		{
+			Ranger_TrackAnimal A=(Ranger_TrackAnimal)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
@@ -181,7 +193,7 @@ public class Ranger_TrackAnimal extends StdAbility
 		for(int i=0;i<room.numInhabitants();i++)
 		{
 			final MOB mob=room.fetchInhabitant(i);
-			if(CMLib.flags().isAnimalIntelligence(mob)
+			if(CMLib.flags().isAnAnimal(mob)
 			&&(CMLib.flags().isSeeable(mob)))
 				return mob;
 		}

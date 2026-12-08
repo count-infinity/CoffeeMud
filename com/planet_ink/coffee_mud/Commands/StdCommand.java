@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,7 +72,7 @@ public class StdCommand implements Command
 
 	public String L(final String str, final String ... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	public static String[] I(final String[] str)
@@ -80,6 +80,12 @@ public class StdCommand implements Command
 		for(int i=0;i<str.length;i++)
 			str[i]=CMLib.lang().commandWordTranslation(str[i]);
 		return str;
+	}
+
+	@Override
+	public boolean isGeneric()
+	{
+		return false;
 	}
 
 	@Override
@@ -180,6 +186,22 @@ public class StdCommand implements Command
 		&& (!CMLib.flags().canBeSeenBy(target, mob))
 		&&(whom.indexOf('.')<0))
 			target = R.fetchInhabitant(whom+"."+(++ctr));
+		return target;
+	}
+
+	protected Item getVisibleRoomITarget(final MOB mob, final String whom)
+	{
+		if(mob == null)
+			return null;
+		final Room R=mob.location();
+		if(R==null)
+			return null;
+		Item target = R.findItem(null,whom);
+		int ctr=1;
+		while ((target != null)
+		&& (!CMLib.flags().canBeSeenBy(target, mob))
+		&&(whom.indexOf('.')<0))
+			target = R.findItem(null,whom+"."+(++ctr));
 		return target;
 	}
 
@@ -291,5 +313,4 @@ public class StdCommand implements Command
 	{
 		return true;
 	}
-
 }

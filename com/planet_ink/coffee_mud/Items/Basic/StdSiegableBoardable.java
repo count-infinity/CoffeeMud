@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Event;
 import java.util.*;
 
 /*
-   Copyright 2021-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 		return "StdSiegableBoardable";
 	}
 
-	private final static Map<String, SiegeCommand> commandWords = new Hashtable<String, SiegeCommand>();
+	protected final static Map<String, SiegeCommand> commandWords = new Hashtable<String, SiegeCommand>();
 
 	protected SiegeCommand findSiegeCommand(final String word, final String secondWord)
 	{
@@ -183,7 +183,7 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 			area.delEffect(oldA);
 		final ExtendableAbility extAble = (ExtendableAbility)CMClass.getAbility("ExtAbility");
 		extAble.setAbilityID("SiegableListener");
-		extAble.setName("Siegable Listener");
+		extAble.setName(L("Siegable Listener"));
 		extAble.setSavable(false);
 		final StdSiegableBoardable thisMe = this;
 		extAble.setMsgListener(new MsgListener()
@@ -199,7 +199,7 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 					public void run()
 					{
 						if(CMLib.flags().canBeSeenBy(R, msg.source()) && (msg.source().session()!=null))
-							msg.source().session().print(L(me.head_offTheDeck));
+							msg.source().session().print(me.head_offTheDeck);
 						final CMMsg msg2=CMClass.getMsg(msg.source(), R, msg.tool(), msg.sourceCode(), null, msg.targetCode(), null, msg.othersCode(), null);
 						if((msg.source().isAttributeSet(MOB.Attrib.AUTOEXITS))
 						&&(CMProps.getIntVar(CMProps.Int.EXVIEW)!=CMProps.Int.EXVIEW_PARAGRAPH))
@@ -735,11 +735,6 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 		return false;
 	}
 
-	protected static String staticL(final String str, final String... xs)
-	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
-	}
-
 	@Override
 	public String healthText(final MOB viewer)
 	{
@@ -756,39 +751,39 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 	public static void appendCondition(final StringBuilder visualCondition, final double pct, final String name)
 	{
 		if(pct<=0.0)
-			visualCondition.append(staticL("\n\r^r@x1^r is nothing but wreckage!^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^r@x1^r is nothing but wreckage!^N",name));
 		else
 		if(pct<.10)
-			visualCondition.append(staticL("\n\r^r@x1^r is near destruction!^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^r@x1^r is near destruction!^N",name));
 		else
 		if(pct<.20)
-			visualCondition.append(staticL("\n\r^r@x1^r is massively splintered and damaged.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^r@x1^r is massively splintered and damaged.^N",name));
 		else
 		if(pct<.30)
-			visualCondition.append(staticL("\n\r^r@x1^r is extremely splintered and damaged.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^r@x1^r is extremely splintered and damaged.^N",name));
 		else
 		if(pct<.40)
-			visualCondition.append(staticL("\n\r^y@x1^y is very splintered and damaged.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^y@x1^y is very splintered and damaged.^N",name));
 		else
 		if(pct<.50)
-			visualCondition.append(staticL("\n\r^y@x1^y is splintered and damaged.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^y@x1^y is splintered and damaged.^N",name));
 		else
 		if(pct<.60)
-			visualCondition.append(staticL("\n\r^p@x1^p is splintered and slightly damaged.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^p@x1^p is splintered and slightly damaged.^N",name));
 		else
 		if(pct<.70)
-			visualCondition.append(staticL("\n\r^p@x1^p is showing large splinters.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^p@x1^p is showing large splinters.^N",name));
 		else
 		if(pct<.80)
-			visualCondition.append(staticL("\n\r^g@x1^g is showing some splinters.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^g@x1^g is showing some splinters.^N",name));
 		else
 		if(pct<.90)
-			visualCondition.append(staticL("\n\r^g@x1^g is showing small splinters.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^g@x1^g is showing small splinters.^N",name));
 		else
 		if(pct<.99)
-			visualCondition.append(staticL("\n\r^g@x1^g is no longer in perfect condition.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^g@x1^g is no longer in perfect condition.^N",name));
 		else
-			visualCondition.append(staticL("\n\r^c@x1^c is in perfect condition.^N",name));
+			visualCondition.append(CMLib.lang().L("\n\r^c@x1^c is in perfect condition.^N",name));
 	}
 
 	@Override
@@ -821,7 +816,7 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 					final Room thisRoom = (Room)owner();
 					if(thisRoom==null)
 					{
-						msg.source().tell(L("This "+noun_word+" is nowhere to be found!"));
+						msg.source().tell(L("This @x1 is nowhere to be found!",noun_word));
 						return false;
 					}
 					final String rest = CMParms.combine(cmds,1);
@@ -858,14 +853,14 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 					final Room thisRoom = (Room)owner();
 					if(thisRoom==null)
 					{
-						msg.source().tell(L("This "+noun_word+" is nowhere to be found!"));
+						msg.source().tell(L("This @x1 is nowhere to be found!",noun_word));
 						return false;
 					}
 					if((!this.amInTacticalMode())
 					||(this.siegeTarget==null)
 					||(!thisRoom.isContent(this.siegeTarget)))
 					{
-						msg.source().tell(L("Your "+noun_word+" must be targeting an enemy to aim weapons."));
+						msg.source().tell(L("Your @x1 must be targeting an enemy to aim weapons.",noun_word));
 						return false;
 					}
 					if((cmds.size()<3)&&(this.siegeTarget instanceof NavigableItem))
@@ -984,7 +979,7 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 					final String rest = CMParms.combine(parsedFail,1);
 					if(!securityCheck(msg.source()))
 					{
-						msg.source().tell(L("The captain does not permit you."));
+						msg.source().tell(L("You are not permitted to do that."));
 						return false;
 					}
 					final Boolean result = startAttack(msg.source(),thisRoom,rest);
@@ -1187,7 +1182,19 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 									if(index >= 0)
 									{
 										final int[] coordsAimedAt = aimings.remove(index).second;
-										final boolean wasHit = Arrays.equals(coordsAimedAt, coordsToHit);
+										boolean wasHit = Arrays.equals(coordsAimedAt, coordsToHit);
+										final int armor = siegeTarget.phyStats().armor() - w.phyStats().attackAdjustment();
+										if(armor>0)
+										{
+											if (CMLib.dice().rollPercentage() < armor)
+												wasHit = false;
+										}
+										else
+										if(armor<0)
+										{
+											if (-CMLib.dice().rollPercentage() > armor)
+												wasHit = true;
+										}
 										CMLib.combat().postSiegeAttack(mob, this, siegeTarget, w, wasHit);
 										if(CMSecurity.isDebugging(DbgFlag.SIEGECOMBAT))
 										{
@@ -1452,7 +1459,8 @@ public class StdSiegableBoardable extends StdBoardable implements SiegableItem
 						final String msgStr = (msg.targetMessage() == null) ? L("<O-NAME> fired from <S-NAME> hits and @x1 @x2.",hitWord,name()) : msg.targetMessage();
 						final CMMsg deckHitMsg=CMClass.getMsg(msg.source(), this, msg.tool(),CMMsg.MSG_OK_ACTION, msgStr);
 						this.sendAreaMessage(msg.source(), deckHitMsg, true);
-						final CMMsg underdeckHitMsg=CMClass.getMsg(msg.source(), this, msg.tool(),CMMsg.MSG_OK_ACTION, L("Something hits and @x1 the "+noun_word+".",hitWord));
+						final CMMsg underdeckHitMsg=CMClass.getMsg(msg.source(), this, msg.tool(),CMMsg.MSG_OK_ACTION,
+								L("Something hits and @x1 the @x2.",hitWord,noun_word));
 						this.sendAreaMessage(msg.source(), underdeckHitMsg, false);
 						if(pctLostAmt >= this.usesRemaining())
 						{

@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -122,6 +122,13 @@ public class Skill_Enslave extends StdSkill implements PrivateProperty
 			price = CMParms.getParmInt(txt, "PRICE", 0);
 		}
 		super.setMiscText(txt);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((((MASTER=(\")[STRING(prompt=Player/colh=Player)...](\"))/(PRICE=[NUMBER(prompt=Price/colh=Price)]))...)"
+				+"/([STRING(prompt=Player/colh=Player)]))";
 	}
 
 	protected String getObeyName()

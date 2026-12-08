@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -114,7 +114,8 @@ public class Spell_SpyingStone extends Spell
 		else
 		if((msg.othersCode()!=CMMsg.NO_EFFECT)
 		&&(msg.othersMessage()!=null)
-		&&(msg.othersMessage().length()>0))
+		&&(msg.othersMessage().length()>0)
+		&&(msgs.size()<Math.max(25,adjustedLevel(invoker(),0))))
 			msgs.add(CMLib.coffeeFilter().fullOutFilter(null, null, msg.source(), msg.target(), msg.tool(), CMStrings.removeColors(msg.othersMessage()), false));
 	}
 
@@ -127,13 +128,13 @@ public class Spell_SpyingStone extends Spell
 
 		if(!(target instanceof Item))
 		{
-			commonTelL(mob,"You can't cast this spell on that.");
+			commonFaiL(mob,commands,"You can't cast this spell on that.");
 			return false;
 		}
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			commonTelL(mob,"@x1 is already a spying stone!",target.name(mob));
+			commonFaiL(mob,commands,"@x1 is already a spying stone!",target.name(mob));
 			return false;
 		}
 

@@ -19,7 +19,7 @@ import java.util.Enumeration;
 import java.util.List;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,6 +87,12 @@ public class Chant_FavorableWinds extends Chant
 	public void setAbilityCode(final int code)
 	{
 		abilityCode = code;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "[NUMBER(prompt=Ability code/colh=Ability)]";
 	}
 
 	@Override

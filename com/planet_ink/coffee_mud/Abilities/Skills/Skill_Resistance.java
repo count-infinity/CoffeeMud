@@ -16,7 +16,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -104,6 +104,18 @@ public class Skill_Resistance extends StdSkill
 		}
 		if(resistanceCode>0)
 			displayText=L("(Resistance to @x1)",newText.trim().toLowerCase());
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		StringBuilder codes = new StringBuilder("");
+		for(final int i : CharStats.CODES.SAVING_THROWS())
+			codes.append(codes.length()==0?"":",").append(CharStats.CODES.NAME(i).replace("/","\\/"));
+		StringBuilder names = new StringBuilder("");
+		for(final int i : CharStats.CODES.SAVING_THROWS())
+			names.append(names.length()==0?"":",").append(CharStats.CODES.DESC(i).replace("/","\\/"));
+		return "(([CHOICES(choices="+codes+"/prompt=Save Code/colh=Code).. ])/([CHOICES(choices="+names+"/prompt=Save Desc/colh=Desc).. ]))";
 	}
 
 	@Override

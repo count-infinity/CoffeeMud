@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -180,10 +180,11 @@ public class Thief_Appraise extends ThiefSkill
 			mob.tell(L("What would you like to appraise?"));
 			return false;
 		}
-		final Item target=mob.fetchItem(null,Wearable.FILTER_ANY,commands.get(0));
+		final String itemName = CMParms.combine(commands,0);
+		final Item target=mob.fetchItem(null,Wearable.FILTER_ANY,itemName);
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			mob.tell(L("You don't see '@x1' here.",(commands.get(0))));
+			mob.tell(L("You don't see '@x1' here.",itemName));
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

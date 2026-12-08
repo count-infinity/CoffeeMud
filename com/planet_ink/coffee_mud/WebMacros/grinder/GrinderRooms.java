@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -56,6 +56,18 @@ public class GrinderRooms
 		I.recoverPhyStats();
 		R.addItem(I);
 		R.recoverRoomStats();
+	}
+
+	public static void editTags(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final CMObject o)
+	{
+		if(parms.containsKey("TAGS") && (o instanceof Taggable) && (httpReq.isUrlParameter("TAGS")))
+		{
+			final Taggable T=(Taggable)o;
+			for (final Enumeration<String> t = T.tags(); t.hasMoreElements();)
+				T.delTag(t.nextElement());
+			for(final String tag : CMParms.parseSemicolons(httpReq.getUrlParameter("TAGS"), true))
+				T.addTag(tag);
+		}
 	}
 
 	public static String editRoom(final HTTPRequest httpReq, final java.util.Map<String,String> parms, final MOB whom, Room R)
@@ -116,6 +128,8 @@ public class GrinderRooms
 				return "The name you entered is too long.";
 			R.setDisplayText(name);
 
+			editTags(httpReq,parms,R);
+
 			// description
 			String desc=CMStrings.fixMudCRLF(httpReq.getUrlParameter("DESCRIPTION"));
 			if(desc==null)
@@ -174,6 +188,18 @@ public class GrinderRooms
 					y="";
 				((GridLocale)R).setYGridSize(CMath.s_int(y));
 				((GridLocale)R).clearGrid(null);
+			}
+			if(R instanceof AutoGenArea)
+			{
+				String AGXMLPATH=httpReq.getUrlParameter("AGXMLPATH");
+				if(AGXMLPATH==null)
+					AGXMLPATH="";
+				((AutoGenArea) R).setGeneratorXmlPath(CMLib.coffeeFilter().safetyInFilter(AGXMLPATH));
+
+				String AGAUTOVAR=httpReq.getUrlParameter("AGAUTOVAR");
+				if(AGAUTOVAR==null)
+					AGAUTOVAR="";
+				((AutoGenArea) R).setAutoGenVariables(CMLib.coffeeFilter().safetyInFilter(AGAUTOVAR));
 			}
 
 			String error=GrinderAreas.doAffects(R,httpReq,parms);

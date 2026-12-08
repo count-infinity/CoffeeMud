@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -80,10 +80,22 @@ public class Follower extends ActiveTicker
 		noFollowers=V.contains("NOFOLLOWERS");
 		inventory=V.contains("INVENTORY")||V.contains("INV");
 		name=CMParms.getParmStr(newParms, "NAME", "");
-		final String maskStr = CMLib.masking().separateZapperMask(newParms);
+		final String maskStr = CMLib.masking().separateZapperMask(V);
 		this.mask=null;
 		if(maskStr.length()>0)
 			this.mask=CMLib.masking().getPreCompiledMask(maskStr);
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "((\")[ZAPPERMASK(prompt=Zappermask/colh=Mask)..\"](\"))"
+				+"(("
+				+super.activeParmsFormat()+"/"
+				+"(NAME=(\")[STRING(prompt=Name/colh=Name)...](\"))/"
+				+"([CHOICES(choices=GROUP,WANDER,NOFOLLOWERS,INVENTORY,INV/prompt=Flags/colh=Flags)])"
+				+")...)"
+				+"((\")[ZAPPERMASK(prompt=Zappermask/colh=Mask)..\"](\"))";
 	}
 
 	@Override

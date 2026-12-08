@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -258,7 +258,7 @@ public class Spell_Nightmare extends Spell
 				{
 					amountRemaining=100;
 					amountRemaining=(int)Math.round(CMath.mul(amountRemaining, target.basePhyStats().speed()));
-					maliciousAffect(mob,target,asLevel,10,-1);
+					maliciousAffect(mob,target,asLevel,10,-1); // typical amount decreases are quicker than this (roughly 4 ticks)
 					target.location().show(target,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> go(es) into the throes of a horrendous nightmare!!"));
 				}
 			}

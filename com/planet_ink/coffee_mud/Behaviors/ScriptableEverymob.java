@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,6 +46,12 @@ public class ScriptableEverymob extends StdBehavior implements ScriptingEngine
 	protected int canImproveCode()
 	{
 		return Behavior.CAN_ROOMS|Behavior.CAN_AREAS;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "([STRING(prompt=Script or LOAD=file/colh=Script).. ])";
 	}
 
 	private boolean started=false;
@@ -96,7 +102,7 @@ public class ScriptableEverymob extends StdBehavior implements ScriptingEngine
 
 	private void giveEveryoneTheScript(final Environmental forMe)
 	{
-		if((CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((CMProps.isState(CMProps.HostState.RUNNING))
 		&&(!started))
 		{
 			started = true;
@@ -145,7 +151,7 @@ public class ScriptableEverymob extends StdBehavior implements ScriptingEngine
 	}
 
 	@Override
-	public void dequeResponses(Object[] objects)
+	public void dequeResponses(final Object[] objects)
 	{
 		if(sampleB!=null)
 			sampleB.dequeResponses(null);
@@ -155,6 +161,13 @@ public class ScriptableEverymob extends StdBehavior implements ScriptingEngine
 	public List<String> externalFiles()
 	{
 		return (sampleB==null)?null:sampleB.externalFiles();
+	}
+
+	@Override
+	public void preApproveScripts()
+	{
+		if(sampleB != null)
+			sampleB.preApproveScripts();
 	}
 
 	@Override
@@ -176,9 +189,9 @@ public class ScriptableEverymob extends StdBehavior implements ScriptingEngine
 	}
 
 	@Override
-	public String execute(final MPContext ctx, final SubScript script)
+	public String execute(final MPContext ctx)
 	{
-		return (sampleB==null)?"":sampleB.execute(ctx, script);
+		return (sampleB==null)?"":sampleB.execute(ctx);
 	}
 
 	@Override

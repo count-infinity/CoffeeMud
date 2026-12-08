@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -118,8 +118,8 @@ public class Thief_HogTie extends ThiefSkill
 			lasso = CMClass.getBasicItem("GenRideable");
 			lasso.setMaterial(RawMaterial.RESOURCE_HEMP);
 			((Rideable)lasso).setRideBasis(Rideable.Basis.LADDER);
-			lasso.setName("a lasso");
-			lasso.setDisplayText("a lasso is here");
+			lasso.setName(L("a lasso"));
+			lasso.setDisplayText(L("a lasso is here"));
 			return lasso;
 		}
 		return null;

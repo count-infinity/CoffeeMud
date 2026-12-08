@@ -25,7 +25,7 @@ import java.util.*;
 import java.util.Map.Entry;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -161,6 +161,7 @@ public class MobData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
+				str.append(AbilityParmsCheck.helpLink("ABLES"+(i+1)));
 				str.append("</TD>");
 				if(player)
 				{
@@ -168,7 +169,8 @@ public class MobData extends StdWebMacro
 					str.append("<INPUT TYPE=TEXT NAME=ABPOF"+(i+1)+" VALUE=\""+theprofs.get(i)+"\" SIZE=3 MAXLENGTH=3><FONT COLOR=WHITE><B>%</B></FONT>");
 					str.append("</TD>");
 					str.append("<TD WIDTH=50%>");
-					str.append("<INPUT TYPE=TEXT NAME=ABTXT"+(i+1)+" VALUE=\""+thetext.get(i)+"\" SIZE=40>");
+					str.append("<INPUT TYPE=TEXT NAME=ABTXT"+(i+1)+" VALUE=\""+thetext.get(i)+"\" SIZE=40"
+							+AbilityParmsCheck.parmsEditorAttrs("ABLES"+(i+1))+" ONKEYUP=\"EditABTdata(this);\" ONCHANGE=\"EditABTdata(this);\">");
 					str.append("</TD>");
 				}
 				else
@@ -195,7 +197,8 @@ public class MobData extends StdWebMacro
 				str.append("<INPUT TYPE=TEXT NAME=ABPOF"+(theclasses.size()+1)+" VALUE=\"\" SIZE=3 MAXLENGTH=3><FONT COLOR=WHITE><B>%</B></FONT>");
 				str.append("</TD>");
 				str.append("<TD WIDTH=50%>");
-				str.append("<INPUT TYPE=TEXT NAME=ABTXT"+(theclasses.size()+1)+" VALUE=\"\" SIZE=40>");
+				str.append("<INPUT TYPE=TEXT NAME=ABTXT"+(theclasses.size()+1)+" VALUE=\"\" SIZE=40"
+						+AbilityParmsCheck.parmsEditorAttrs("ABLES"+(theclasses.size()+1))+" ONKEYUP=\"EditABTdata(this);\" ONCHANGE=\"EditABTdata(this);\">");
 				str.append("</TD>");
 			}
 			else
@@ -359,7 +362,9 @@ public class MobData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
-				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=BLESSTEXT"+(i+1)+" VALUE=\""+arg+"\">&nbsp;");
+				str.append(AbilityParmsCheck.helpLink("BLESS"+(i+1)));
+				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=BLESSTEXT"+(i+1)+" VALUE=\""+arg+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("BLESS"+(i+1))+" ONKEYUP=\"EditBTdata(this);\" ONCHANGE=\"EditBTdata(this);\">&nbsp;");
 				str.append("<INPUT TYPE=CHECKBOX NAME=BLONLY"+(i+1)+" "+((clericOnly)?"CHECKED":"")+"><FONT COLOR=WHITE SIZE=-2>Clerics only</FONT>");
 				str.append("</TD></TR>");
 			}
@@ -423,7 +428,9 @@ public class MobData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
-				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=CURSETEXT"+(i+1)+" VALUE=\""+arg+"\">&nbsp;");
+				str.append(AbilityParmsCheck.helpLink("CURSE"+(i+1)));
+				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=CURSETEXT"+(i+1)+" VALUE=\""+arg+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("CURSE"+(i+1))+" ONKEYUP=\"EditCTdata(this);\" ONCHANGE=\"EditCTdata(this);\">&nbsp;");
 				str.append("<INPUT TYPE=CHECKBOX NAME=CUONLY"+(i+1)+" "+((clericOnly)?"CHECKED":"")+"><FONT COLOR=WHITE SIZE=-2>Clerics only</FONT>");
 				str.append("</TD></TR>");
 			}
@@ -683,7 +690,9 @@ public class MobData extends StdWebMacro
 				str.append("<OPTION VALUE=\"\">Delete!");
 				str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 				str.append("</SELECT>");
-				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=POWERTEXT"+(i+1)+" VALUE=\""+arg+"\">&nbsp;");
+				str.append(AbilityParmsCheck.helpLink("POWER"+(i+1)));
+				str.append("<FONT COLOR=WHITE SIZE=-2>Parms:</FONT><INPUT TYPE=TEXT NAME=POWERTEXT"+(i+1)+" VALUE=\""+arg+"\""
+						+AbilityParmsCheck.parmsEditorAttrs("POWER"+(i+1))+" ONKEYUP=\"EditPTdata(this);\" ONCHANGE=\"EditPTdata(this);\">&nbsp;");
 				str.append("</TD></TR>");
 			}
 			str.append("<TR><TD WIDTH=100%>");
@@ -867,8 +876,8 @@ public class MobData extends StdWebMacro
 						CMLib.catalog().updateCatalogIntegrity((Physical)O);
 					CMLib.threads().unTickAll(O);
 					theclasses.add(O);
-					theparms.add(""+shop.numberInStock(O));
-					theprices.add(""+shop.stockPrice(O));
+					theparms.add(""+shop.numberInStock(null, O));
+					theprices.add(""+shop.stockPriceCode(O));
 				}
 				CMLib.webMacroFilter().contributeItemsToWebCache(itemClasses);
 				CMLib.webMacroFilter().contributeMOBsToWebCache(mobClasses);
@@ -1114,7 +1123,7 @@ public class MobData extends StdWebMacro
 		if(mobCode==null)
 			return "@break@";
 
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		Room R=(Room)httpReq.getRequestObjects().get(last);
@@ -1160,7 +1169,7 @@ public class MobData extends StdWebMacro
 					final String deityName=httpReq.getUrlParameter("NEWMOBNAME");
 					if((M!=null)&&(deityName!=null))
 					{
-						M.setDisplayText(CMStrings.replaceAll(((Deity)M).displayText(),CMStrings.capitalizeFirstLetter(M.name()),deityName));
+						M.setDisplayText(CMStrings.replaceAll(M.displayText(),CMStrings.capitalizeFirstLetter(M.name()),deityName));
 						((Deity)M).setClericRitual(CMStrings.replaceAll(((Deity)M).getClericRitual(),M.name(),deityName));
 						((Deity)M).setWorshipRitual(CMStrings.replaceAll(((Deity)M).getWorshipRitual(),M.name(),deityName));
 					}
@@ -1342,7 +1351,7 @@ public class MobData extends StdWebMacro
 						str.append("<OPTION VALUE=\""+R2.ID()+"\"");
 						if(R2.ID().equals(old))
 							str.append(" SELECTED");
-						str.append(">"+R2.name());
+						str.append(">"+CMStrings.ellipse(R2.name(),40));
 					}
 					if((changedClass)||(changedLevel))
 					{
@@ -1693,6 +1702,16 @@ public class MobData extends StdWebMacro
 					else
 						str.append(old);
 					break;
+				case TAGS: // tags
+					if(firstTime)
+					{
+						old="";
+						for(final Enumeration<String> e=M.tags();e.hasMoreElements();)
+							str.append(e.nextElement()).append(";");
+					}
+					else
+						str.append(old);
+					break;
 				case EXPERTISES: // expertises
 					if(firstTime)
 					{
@@ -1834,6 +1853,11 @@ public class MobData extends StdWebMacro
 						old=((Auctioneer)M).auctionHouse();
 					str.append(old);
 					break;
+				case BROCHAIN:
+					if((firstTime)&&(M instanceof CraftBroker))
+						old=((CraftBroker)M).brokerChain();
+					str.append(old);
+					break;
 				case LIVELIST: // live list
 					//if((firstTime)&&(M instanceof Auctioneer))
 					//    old=""+((Auctioneer)M).liveListingPrice();
@@ -1867,9 +1891,25 @@ public class MobData extends StdWebMacro
 						old="";
 					str.append(old);
 					break;
+				case MAXLISTINGS: // max days
+					if((firstTime)&&(M instanceof CraftBroker))
+						old=""+((CraftBroker)M).maxListings();
+					if(CMath.s_double(old)<0.0)
+						old="";
+					str.append(old);
+					break;
+				case COMMISSIONPCT: // commission pct
+					if((firstTime)&&(M instanceof CraftBroker))
+						old=CMath.toPct(((CraftBroker)M).commissionPct());
+					if(CMath.s_double(old)<0.0)
+						old="";
+					str.append(old);
+					break;
 				case MAXDAYS: // max days
 					if((firstTime)&&(M instanceof Auctioneer))
 						old=""+((Auctioneer)M).maxTimedAuctionDays();
+					if((firstTime)&&(M instanceof CraftBroker))
+						old=""+((CraftBroker)M).maxTimedListingDays();
 					if(CMath.s_double(old)<0.0)
 						old="";
 					str.append(old);
@@ -1883,6 +1923,10 @@ public class MobData extends StdWebMacro
 					break;
 				case ISAUCTION: // is auction
 					if(M instanceof Auctioneer)
+						return "true";
+					return "false";
+				case ISBROKER: // is auction
+					if(M instanceof CraftBroker)
 						return "true";
 					return "false";
 				case DEITYID: // deityid
@@ -1989,7 +2033,7 @@ public class MobData extends StdWebMacro
 						str.append("<OPTION VALUE=\"\"");
 						if((((Economics)M).getRawCurrency()!=null)&&(((Economics)M).getRawCurrency().length()==0))
 							str.append(" SELECTED");
-						str.append(L(">Default"));
+						str.append(">Default");
 						for(int i=1;i<CMLib.beanCounter().getAllCurrencies().size();i++)
 						{
 							final String s=CMLib.beanCounter().getAllCurrencies().get(i);

@@ -19,12 +19,12 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.PlayerCode;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,13 +52,7 @@ public class Conquerable extends Arrest
 		return false;
 	}
 
-	@Override
-	protected String getLawParms()
-	{
-		return "custom";
-	}
-
-	protected String			savedHoldingClan	= "";
+	protected boolean			resaveClanItemsFlag	= false;
 	protected String			prevHoldingClan		= "";
 	protected String			holdingClan			= "";
 	protected Map<String,int[]>	clanControlPoints	= new STreeMap<String,int[]>();
@@ -82,6 +76,8 @@ public class Conquerable extends Arrest
 	protected int				fightDown			= 0;
 	protected static final int	FIGHTFREQ			= 2;
 	protected int				conqPtLvlDiff		= Integer.MAX_VALUE;
+	protected volatile long		nextFlagScan 		= System.currentTimeMillis();
+
 
 	protected PairList<ClanItem,ItemPossessor>		clanItems = new PairSVector<ClanItem,ItemPossessor>();
 
@@ -225,6 +221,7 @@ public class Conquerable extends Arrest
 	public void setParms(final String newParms)
 	{
 		super.setParms(newParms);
+		super.lawName = "custom";
 		journalName=CMParms.getParmStr(newParms,"JOURNAL","");
 		allowLaw=CMParms.getParmStr(newParms,"LAW","FALSE").toUpperCase().startsWith("T");
 		switchOwnership=CMParms.getParmStr(newParms,"OWNERSHIP","TRUE").toUpperCase().startsWith("T");
@@ -235,6 +232,18 @@ public class Conquerable extends Arrest
 		clanControlPoints=new STreeMap<String,int[]>();
 		assaults=new PairSVector<MOB,MOB>();
 		noMultiFollows=new ExpireTreeSet<MOB>();
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "((" 
+				+"(LAW=(\")[CONFIRM(prompt=Allow Law/colh=Law)...](\"))/"
+				+"(OWNERSHIP=(\")[CONFIRM(prompt=Ownership/colh=Own)...](\"))/"
+				+"(JOURNAL=(\")[JOURNAL(prompt=Journal/colh=Journal)...](\"))/"
+				+"(LOYALTY=[NUMBER(prompt=Loyalty/colh=Loyalty)])/"
+				+"(LEVELDIFF=[NUMBER(prompt=Level Diff/colh=LvlDiff)])"
+				+")...)";
 	}
 
 	@Override
@@ -295,12 +304,14 @@ public class Conquerable extends Arrest
 	{
 		if(holdingClan.length()==0)
 			return;
-		if((!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((!CMProps.isState(CMProps.HostState.RUNNING))
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.CONQUEST)))
 			return;
+		final String holdingClan = this.holdingClan; // prevent recursion
+		prevHoldingClan=holdingClan;
+		this.holdingClan = "";
 		final Clan C=CMLib.clans().getClanAnyHost(holdingClan);
 		final String worship=getManadatoryWorshipID();
-		prevHoldingClan=holdingClan;
 		for(int v=0;v<clanItems.size();v++)
 		{
 			final Item I=clanItems.getFirst(v);
@@ -362,28 +373,26 @@ public class Conquerable extends Arrest
 					}
 				}
 			}
-			if(holdingClan.length()>0)
+			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.CONQUEST))
+				Log.debugOut("Conquest",holdingClan+" has lost control of "+myArea.name()+reason+".");
+			if(C!=null)
 			{
-				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.CONQUEST))
-					Log.debugOut("Conquest",holdingClan+" has lost control of "+myArea.name()+reason+".");
-				if(C!=null)
-				{
-					final MOB cM=CMLib.players().getLoadPlayer(C.getResponsibleMemberName());
-					if(cM != null)
-						CMLib.achievements().possiblyBumpAchievement(cM, AchievementLibrary.Event.CONQUEREDAREAS, -1, C, myArea);
-				}
-				final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CONQUESTS, null);
-				for(int i=0;i<channels.size();i++)
-					CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("@x1 has lost control of @x2@x3.",holdingClan,myArea.name(),reason),false);
-				if(journalName.length()>0)
-					CMLib.database().DBWriteJournal(journalName,"Conquest","ALL",L("@x1 loses control of @x2@x3.",holdingClan,myArea.name(),reason),L("See the subject line."));
+				final MOB cM=CMLib.players().getLoadPlayer(C.getResponsibleMemberName());
+				if(cM != null)
+					CMLib.achievements().possiblyBumpAchievement(cM, AchievementLibrary.Event.CONQUEREDAREAS, -1, C, myArea);
+				
 			}
+			final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CONQUESTS, null);
+			for(int i=0;i<channels.size();i++)
+				CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("@x1 has lost control of @x2@x3.",holdingClan,myArea.name(),reason),false,null);
+			if(journalName.length()>0)
+				CMLib.database().DBWriteJournal(journalName,"Conquest","ALL",L("@x1 loses control of @x2@x3.",holdingClan,myArea.name(),reason),L("See the subject line."));
 			final Law laws=getLaws(myArea,false);
 			if(laws.lawIsActivated())
 			{
 				laws.setInternalStr("ACTIVATED","FALSE");
 				laws.resetLaw();
-				CMLib.database().DBReCreatePlayerData(myArea.Name(),"ARREST",myArea.Name()+"/ARREST",laws.rawLawString());
+				CMLib.database().DBReCreateAreaData(myArea.Name(),"ARREST",myArea.Name()+"/ARREST",laws.rawLawString());
 			}
 		}
 		synchronized(clanItems)
@@ -409,9 +418,9 @@ public class Conquerable extends Arrest
 			{
 			}
 			if((C==null)&&(clanItems.size()==0)&&(myArea!=null))
-				CMLib.database().DBDeletePlayerData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name());
+				CMLib.database().DBDeleteAreaData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name());
 		}
-		holdingClan="";
+		this.holdingClan = "";
 		conquestDate=0;
 	}
 
@@ -423,14 +432,17 @@ public class Conquerable extends Arrest
 			for(int i=clanItems.size()-1;i>=0;i--)
 			{
 				final ClanItem I=clanItems.getFirst(i);
-				if((!I.amDestroyed())
-				&&(I.owner() instanceof MOB)
-				&&(((MOB)I.owner()).isMonster())
-				&&(CMLib.flags().isInTheGame((MOB)I.owner(),true))
-				&&(A.inMyMetroArea(((MOB)I.owner()).getStartRoom().getArea()))
-				&&((holdingClan.length()==0)||(I.clanID().equals(holdingClan)))
-				&&(I.getClanItemType()!=ClanItem.ClanItemType.PROPAGANDA))
-					itemControlPoints+=((MOB)((Item)I).owner()).phyStats().level();
+				final ItemPossessor poss = I.owner();
+				if((!I.amDestroyed()) && (poss instanceof MOB))
+				{
+					final MOB mposs = (MOB)poss;
+					if((mposs.isMonster())
+					&&(CMLib.flags().isInTheGame(mposs,true))
+					&&(A.inMyMetroArea(CMLib.map().getStartArea(mposs)))
+					&&((holdingClan.length()==0)||(I.clanID().equals(holdingClan)))
+					&&(I.getClanItemType()!=ClanItem.ClanItemType.PROPAGANDA))
+						itemControlPoints+=mposs.phyStats().level();
+				}
 			}
 		}
 		return itemControlPoints;
@@ -509,7 +521,7 @@ public class Conquerable extends Arrest
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
-		if((!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if((!CMProps.isState(CMProps.HostState.RUNNING))
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.CONQUEST)))
 			return true;
 
@@ -555,27 +567,28 @@ public class Conquerable extends Arrest
 		{
 			final HashSet<Room> doneRooms=new HashSet<Room>();
 			clanItems.clear();
-			final List<PlayerData> itemSet=CMLib.database().DBReadPlayerData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name());
+			final List<PAData> itemSet=CMLib.database().DBReadAreaData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name());
 			if((itemSet!=null)&&(itemSet.size()>0))
 			{
 				final String data=itemSet.get(0).xml();
 				if(CMSecurity.isDebugging(DbgFlag.CONQUEST))
 					Log.debugOut(myArea.Name() +": clan items loaded = "+itemSet.size()+", "+((data.indexOf("GenClanFlag")>=0)?"including the flag":"without a flag!"));
-				final List<XMLLibrary.XMLTag> xml=CMLib.xml().parseAllXML(data);
+				final List<XMLTag> xml=CMLib.xml().parseAllXML(data);
 				if(xml!=null)
 				{
-					savedHoldingClan=CMLib.xml().getValFromPieces(xml,"CLANID");
+					final String savedHoldingClan=CMLib.xml().getValFromPieces(xml,"CLANID");
+					this.resaveClanItemsFlag = savedHoldingClan.trim().length()>0;
 					prevHoldingClan=CMLib.xml().getValFromPieces(xml,"OLDCLANID");
 					conquestDate=CMLib.xml().getLongFromPieces(xml,"CLANDATE");
 					holdingClan=savedHoldingClan;
-					final List<XMLLibrary.XMLTag> allData=CMLib.xml().getContentsFromPieces(xml,"ACITEMS");
+					final List<XMLTag> allData=CMLib.xml().getContentsFromPieces(xml,"ACITEMS");
 					if(allData!=null)
 					for(int c=0;c<allData.size();c++)
 					{
 						final XMLTag iblk=allData.get(c);
 						if((iblk.tag().equalsIgnoreCase("ACITEM"))&&(iblk.contents()!=null))
 						{
-							final List<XMLLibrary.XMLTag> roomData=iblk.contents();
+							final List<XMLTag> roomData=iblk.contents();
 							final String roomID=CMLib.xml().getValFromPieces(roomData,"ROOMID");
 							final String MOBname=CMLib.xml().getValFromPieces(roomData,"MOB");
 							final Room R=CMLib.map().getRoom(roomID);
@@ -659,7 +672,17 @@ public class Conquerable extends Arrest
 											((Boardable)newItem).dockHere(R);
 									}
 									if(newItem instanceof ClanItem)
-										registerClanItem((ClanItem)newItem);
+									{
+										final ClanItem C = (ClanItem)newItem;
+										if((C.clanID().length()>0)
+										&&(CMLib.clans().getClan(C.clanID())!=null))
+											registerClanItem((ClanItem)newItem);
+										else
+										{
+											Log.debugOut("Deleting unclanned conquest item "+newItem.name()+" in "+myArea.Name()+".");
+											newItem.destroy();
+										}
+									}
 								}
 							}
 						}
@@ -738,7 +761,7 @@ public class Conquerable extends Arrest
 									Log.debugOut("Conquest","The inhabitants of "+myArea.name()+" have revolted against "+holdingClan+" with "+chance+"% chance, after "+calcItemControlPoints(myArea)+" item points of "+totalControlPoints+" control points.");
 								final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CONQUESTS, null);
 								for(int i=0;i<channels.size();i++)
-									CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("The inhabitants of @x1 have revolted against @x2.",myArea.name(),holdingClan),false);
+									CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("The inhabitants of @x1 have revolted against @x2.",myArea.name(),holdingClan),false,null);
 								if(journalName.length()>0)
 									CMLib.database().DBWriteJournal(journalName,"Conquest","ALL","The inhabitants of "+myArea.name()+" have revolted against "+holdingClan+".","See the subject line.");
 
@@ -761,7 +784,7 @@ public class Conquerable extends Arrest
 							{
 								final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CONQUESTS, null);
 								for(int i=0;i<channels.size();i++)
-									CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("There are the rumblings of revolt in @x1.",myArea.name()),false);
+									CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("There are the rumblings of revolt in @x1.",myArea.name()),false,null);
 								revoltFails=20;
 							}
 						}
@@ -809,8 +832,8 @@ public class Conquerable extends Arrest
 							&&(CMLib.flags().canBeSeenBy(M2,M1)))
 							{
 								final Vector<String> V=new Vector<String>();
-								V.addElement("YELL");
-								V.addElement(L(warCrys()[CMLib.dice().roll(1,warCrys().length,-1)]));
+								V.addElement(I("YELL"));
+								V.addElement(warCrys());
 								M1.doCommand(V,MUDCmdProcessor.METAFLAG_FORCED);
 								CMLib.combat().postAttack(M1,M2,M1.fetchWieldedItem());
 							}
@@ -839,6 +862,42 @@ public class Conquerable extends Arrest
 		return null;
 	}
 
+	protected int fixConquereableRoom(final Area parentA, final Room R, final String worship, final Clan C)
+	{
+		int points = 0;
+		for(int i=0;i<R.numInhabitants();i++)
+		{
+			final MOB M=R.fetchInhabitant(i);
+			if((M!=null)
+			&&(M.isMonster())
+			&&(M.getStartRoom()!=null)
+			&&(parentA.inMyMetroArea(M.getStartRoom().getArea()))
+			&&(!CMLib.flags().isAnimalIntelligence(M)))
+			{
+				if((C!=null)&&(M.getClanRole(C.clanID())==null))
+				{
+					M.setClan(C.clanID(),C.getAutoPosition());
+					if((worship!=null)
+					&&(!M.baseCharStats().getWorshipCharID().equals(worship)))
+					{
+						M.baseCharStats().setWorshipCharID(worship);
+						M.charStats().setWorshipCharID(worship);
+					}
+				}
+				points+=M.phyStats().level();
+			}
+		}
+		for(int i=0;i<R.numItems();i++)
+		{
+			final Item I=R.getItem(i);
+			if((I instanceof ClanItem)
+			&&(I instanceof SiegableItem)
+			&&(I instanceof Boardable))
+				points += ((SiegableItem)I).getMaxHullPoints();
+		}
+		return points;
+	}
+
 	public void recalculateControlPoints(final Area A)
 	{
 		totalControlPoints=0;
@@ -847,36 +906,8 @@ public class Conquerable extends Arrest
 		for(final Enumeration<Room> e=A.getMetroMap();e.hasMoreElements();)
 		{
 			final Room R=e.nextElement();
-			for(int i=0;i<R.numInhabitants();i++)
-			{
-				final MOB M=R.fetchInhabitant(i);
-				if((M!=null)
-				&&(M.isMonster())
-				&&(M.getStartRoom()!=null)
-				&&(A.inMyMetroArea(M.getStartRoom().getArea()))
-				&&(!CMLib.flags().isAnimalIntelligence(M)))
-				{
-					if((C!=null)&&(M.getClanRole(C.clanID())==null))
-					{
-						M.setClan(C.clanID(),C.getAutoPosition());
-						if((worship!=null)
-						&&(!M.baseCharStats().getWorshipCharID().equals(worship)))
-						{
-							M.baseCharStats().setWorshipCharID(worship);
-							M.charStats().setWorshipCharID(worship);
-						}
-					}
-					totalControlPoints+=M.phyStats().level();
-				}
-			}
-			for(int i=0;i<R.numItems();i++)
-			{
-				final Item I=R.getItem(i);
-				if((I instanceof ClanItem)
-				&&(I instanceof SiegableItem)
-				&&(I instanceof Boardable))
-					totalControlPoints += ((SiegableItem)I).getMaxHullPoints();
-			}
+			if(R != null)
+				totalControlPoints += fixConquereableRoom(A, R, worship, C);
 		}
 	}
 
@@ -891,7 +922,7 @@ public class Conquerable extends Arrest
 		&&(myArea!=null)
 		&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.CONQUEST))
 		&&(totalControlPoints>=0)
-		&&((!savedHoldingClan.equals(""))||(!holdingClan.equals(""))))
+		&&( resaveClanItemsFlag ||(!holdingClan.equals(""))))
 		{
 			synchronized(clanItems)
 			{
@@ -900,7 +931,7 @@ public class Conquerable extends Arrest
 					final ClanItem I=clanItems.getFirst(i);
 					final Room R=CMLib.map().roomLocation(I);
 					if((R==msg.target())
-					&&(!((Item)I).amDestroyed())
+					&&(!I.amDestroyed())
 					&&((I.getClanItemType()!=ClanItem.ClanItemType.FLAG)||(R.isContent(I))))
 						return false;
 				}
@@ -1047,7 +1078,7 @@ public class Conquerable extends Arrest
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.CONQUEST))
 			Log.debugOut("Conquest","The inhabitants of "+myArea.name()+" are conquered by "+clanID+", vanquishing '"+holdingClan+"'.");
 		if(holdingClan.length()>0)
-			endClanRule(L(" due to being defeated by "+clanID));
+			endClanRule(L(" due to being defeated by @x1",clanID));
 
 		revoltDown=REVOLTFREQ;
 		holdingClan=clanID;
@@ -1107,7 +1138,7 @@ public class Conquerable extends Arrest
 
 			final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.CONQUESTS, null);
 			for(int i=0;i<channels.size();i++)
-				CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("@x1 gains control of @x2.",holdingClan,myArea.name()),false);
+				CMLib.commands().postChannel(channels.get(i),CMLib.clans().clanRoles(),L("@x1 gains control of @x2.",holdingClan,myArea.name()),false,null);
 			if(journalName.length()>0)
 				CMLib.database().DBWriteJournal(journalName,"Conquest","ALL",holdingClan+" gains control of "+myArea.name()+".","See the subject line.");
 			conquestDate=System.currentTimeMillis();
@@ -1119,7 +1150,10 @@ public class Conquerable extends Arrest
 		synchronized(clanItems)
 		{
 			if(!clanItems.containsFirst(I))
+			{
+				resaveClanItemsFlag = true;
 				clanItems.add(I,I.owner());
+			}
 			if((I.owner() instanceof Room)
 			&&(I.container()!=null))
 				I.setContainer(null);
@@ -1135,6 +1169,7 @@ public class Conquerable extends Arrest
 	{
 		synchronized(clanItems)
 		{
+			resaveClanItemsFlag = true;
 			try
 			{
 				final int x = clanItems.indexOfFirst(I);
@@ -1157,8 +1192,6 @@ public class Conquerable extends Arrest
 			return false;
 		return flagFound(A,C);
 	}
-
-	protected volatile long	nextFlagScan = System.currentTimeMillis();
 
 	protected boolean flagFound(final Area A, final Clan C)
 	{
@@ -1301,18 +1334,21 @@ public class Conquerable extends Arrest
 		return true;
 	}
 
-	protected static String[] warCrys()
+	protected static String warCrys()
 	{
-		return DEFAULT_WAR_CRYS;
+		switch(CMLib.dice().roll(1, 4, -1))
+		{
+		case 0:
+			return CMLib.lang().L("INVADERS! Attack!");
+		case 1:
+			return CMLib.lang().L("We are under attack! To arms!");
+		case 2:
+			return CMLib.lang().L("Destroy the enemy!");
+		case 3:
+			return CMLib.lang().L("War!!!!!");
+		}
+		return "";
 	}
-
-	protected static final String[] DEFAULT_WAR_CRYS=
-	{
-		"INVADERS! Attack!",
-		"We are under attack! To arms!",
-		"Destroy the enemy!",
-		"War!!!!!"
-	};
 
 	@Override
 	public void executeMsg(final Environmental myHost, final CMMsg msg)
@@ -1340,13 +1376,22 @@ public class Conquerable extends Arrest
 		}
 		else
 		if((myHost instanceof Area)
-		&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)
+		&&(CMProps.isState(CMProps.HostState.RUNNING)
 		&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.CONQUEST)))
 		&&(totalControlPoints>=0))
 		{
 			// first look for kills and follows and register the points
 			// from those events.  Protect against multi-follows using
 			// a queue.
+			if((msg.targetMinor()==CMMsg.TYP_NEWROOM)
+			&&(msg.target() instanceof Room))
+			{
+				final Room R = (Room)msg.target();
+				final String worship=getManadatoryWorshipID();
+				final Clan C=(holdingClan!=null)?CMLib.clans().getClanAnyHost(holdingClan):null;
+				totalControlPoints += fixConquereableRoom((Area)myHost, R, worship, C);
+			}
+			else
 			if((((msg.sourceMinor()==CMMsg.TYP_DEATH)&&(msg.tool() instanceof MOB))
 				||((msg.sourceMinor()==CMMsg.TYP_FOLLOW)
 					&&(msg.target() instanceof MOB)
@@ -1566,60 +1611,65 @@ public class Conquerable extends Arrest
 			else
 				waitToReload=System.currentTimeMillis()+60000;
 			if((totalControlPoints>=0)
-			&&((!savedHoldingClan.equals(""))||(!holdingClan.equals(""))))
+			&& (this.resaveClanItemsFlag || (holdingClan.length()>0)))
 			{
 				totalControlPoints=-1;
 				final StringBuffer data=new StringBuffer("");
-				data.append(CMLib.xml().convertXMLtoTag("CLANID",holdingClan));
-				data.append(CMLib.xml().convertXMLtoTag("OLDCLANID",prevHoldingClan));
-				data.append(CMLib.xml().convertXMLtoTag("CLANDATE",conquestDate));
-				data.append("<ACITEMS>");
+				final XMLLibrary xmlLib = CMLib.xml();
 				synchronized(clanItems)
 				{
-					for(int i=0;i<clanItems.size();i++)
+					if(clanItems.size()>0)
 					{
-						final ClanItem I=clanItems.getFirst(i);
-						final Room R=CMLib.map().roomLocation(I);
-						if((R!=null)
-						&&(((Area)myHost).inMyMetroArea(R.getArea()))
-						&&(!((Item)I).amDestroyed())
-						&&((!(I.owner() instanceof MOB))||(((MOB)I.owner()).isMonster()))
-						&&((I.getClanItemType()!=ClanItem.ClanItemType.FLAG)||(R.isContent(I))))
+						data.append(xmlLib.convertXMLtoTag("CLANID",holdingClan));
+						data.append(xmlLib.convertXMLtoTag("OLDCLANID",prevHoldingClan));
+						data.append(xmlLib.convertXMLtoTag("CLANDATE",conquestDate));
+						data.append("<ACITEMS>");
+						for(int i=0;i<clanItems.size();i++)
 						{
-							data.append("<ACITEM>");
-							if(((Item)I).owner() instanceof Room)
-								data.append(CMLib.xml().convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(R)));
-							else
-							if(((Item)I).owner() instanceof MOB)
+							final ClanItem I=clanItems.getFirst(i);
+							final Room R=CMLib.map().roomLocation(I);
+							if((R!=null)
+							&&(((Area)myHost).inMyMetroArea(R.getArea()))
+							&&(!I.amDestroyed())
+							&&((!(I.owner() instanceof MOB))||(((MOB)I.owner()).isMonster()))
+							&&((I.getClanItemType()!=ClanItem.ClanItemType.FLAG)||(R.isContent(I))))
 							{
-								final MOB M=(MOB)((Item)I).owner();
-								if((M.getStartRoom()!=null)
-								&&(myArea.inMyMetroArea(M.getStartRoom().getArea())))
+								data.append("<ACITEM>");
+								if(I.owner() instanceof Room)
+									data.append(xmlLib.convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(R)));
+								else
+								if(I.owner() instanceof MOB)
 								{
-									data.append(CMLib.xml().convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(M.getStartRoom())));
-									data.append(CMLib.xml().convertXMLtoTag("MOB",M.Name()));
+									final MOB M=(MOB)I.owner();
+									if((M.getStartRoom()!=null)
+									&&(myArea.inMyMetroArea(M.getStartRoom().getArea())))
+									{
+										data.append(xmlLib.convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(M.getStartRoom())));
+										data.append(xmlLib.convertXMLtoTag("MOB",M.Name()));
+									}
 								}
+								data.append(xmlLib.convertXMLtoTag("ICLAS",CMClass.classID(I)));
+								data.append(xmlLib.convertXMLtoTag("IREJV",I.basePhyStats().rejuv()));
+								data.append(xmlLib.convertXMLtoTag("IUSES",I.usesRemaining()));
+								data.append(xmlLib.convertXMLtoTag("ILEVL",I.basePhyStats().level()));
+								data.append(xmlLib.convertXMLtoTag("IABLE",I.basePhyStats().ability()));
+								data.append(xmlLib.convertXMLtoTag("ITEXT",xmlLib.parseOutAngleBrackets(I.text())));
+								data.append("</ACITEM>");
+								I.destroy();
 							}
-							data.append(CMLib.xml().convertXMLtoTag("ICLAS",CMClass.classID(I)));
-							data.append(CMLib.xml().convertXMLtoTag("IREJV",I.basePhyStats().rejuv()));
-							data.append(CMLib.xml().convertXMLtoTag("IUSES",((Item)I).usesRemaining()));
-							data.append(CMLib.xml().convertXMLtoTag("ILEVL",I.basePhyStats().level()));
-							data.append(CMLib.xml().convertXMLtoTag("IABLE",I.basePhyStats().ability()));
-							data.append(CMLib.xml().convertXMLtoTag("ITEXT",CMLib.xml().parseOutAngleBrackets(I.text())));
-							data.append("</ACITEM>");
-							if(I.getClanItemType()==ClanItem.ClanItemType.FLAG)
-								Log.debugOut(L("Destroying flag of clan @x1 in @x2 because reset.",I.clanID(),CMLib.map().getExtendedRoomID(R)));
-							((Item)I).destroy();
 						}
+						data.append("</ACITEMS>");
 					}
-					clanItems.clear();
 				}
-				savedHoldingClan="";
+				clanItems.clear();
+				resaveClanItemsFlag=false;
 				holdingClan="";
 				prevHoldingClan="";
 				clanControlPoints=new STreeMap<String,int[]>();
-				data.append("</ACITEMS>");
-				CMLib.database().DBReCreatePlayerData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name(),data.toString());
+				if(data.length()==0)
+					CMLib.database().DBDeleteAreaData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name());
+				else
+					CMLib.database().DBReCreateAreaData(myArea.name(),"CONQITEMS","CONQITEMS/"+myArea.name(),data.toString());
 			}
 		}
 	}
@@ -1631,7 +1681,7 @@ public class Conquerable extends Arrest
 		||(holdingClan.length()==0)
 		||(!allowLaw)
 		||(totalControlPoints<0)
-		||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+		||(!CMProps.isState(CMProps.HostState.RUNNING)))
 			return false;
 		final Clan C=CMLib.clans().getClanAnyHost(holdingClan);
 		if(C==null)
@@ -1653,7 +1703,7 @@ public class Conquerable extends Arrest
 		if((holdingClan.length()==0)
 		||(!allowLaw)
 		||(totalControlPoints<0)
-		||(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		||(!CMProps.isState(CMProps.HostState.RUNNING))
 		||(CMSecurity.isDisabled(CMSecurity.DisFlag.ARREST)))
 			return false;
 		if(flagFound(null,holdingClan))

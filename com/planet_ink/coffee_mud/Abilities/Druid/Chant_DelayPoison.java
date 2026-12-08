@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -73,6 +73,17 @@ public class Chant_DelayPoison extends Chant
 	}
 
 	protected List<Ability> poisonAffects=null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Chant_DelayPoison)
+		{
+			Chant_DelayPoison A=(Chant_DelayPoison)parentA;
+			poisonAffects = (A.poisonAffects == null) ? null : new XVector<Ability>(A.poisonAffects);
+		}
+	}
 
 	public List<Ability> returnOffensiveAffects(final Physical fromMe)
 	{

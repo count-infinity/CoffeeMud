@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,7 +46,10 @@ public class Prop_Familiar extends Property
 		return "Find Familiar Property";
 	}
 
-	protected String	displayText	= L("Familiarity with an animal");
+
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("Familiarity with an animal");
+
+	protected String displayText=DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public String displayText()
@@ -396,6 +399,21 @@ public class Prop_Familiar extends Property
 			}
 		}
 		super.executeMsg(host,msg);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder str = new StringBuilder("[NUMBER(prompt=Familiar/colh=Familiar)]/");
+		str.append("[CHOICES(choices=");
+		for(int i=0;i<Familiar.values().length;i++)
+		{
+			if(i>0)
+				str.append(",");
+			str.append(Familiar.values()[i].name());
+		}
+		str.append("/prompt=Familiar/colh=Familiar)]");
+		return str.toString();
 	}
 
 	@Override

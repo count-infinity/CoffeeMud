@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -38,6 +38,19 @@ public class Trap_SnakePit extends Trap_RoomPit
 	public String ID()
 	{
 		return "Trap_SnakePit";
+	}
+
+	/**
+	 * The stored text is a SNAKES element holding up to five caged
+	 * snake XML blocks (see GenCaged.cageText() and setTrap()).  It
+	 * is opaque here, so it is documented as free-form XML.
+	 *
+	 * @return the miscText format
+	 */
+	@Override
+	public String miscTextFormat()
+	{
+		return "([XML(prompt=Caged snakes XML/colh=XML).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("snake pit");
@@ -73,6 +86,13 @@ public class Trap_SnakePit extends Trap_RoomPit
 	}
 
 	protected List<MOB> monsters=null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because never copied
+	}
 
 	protected Item getCagedAnimal(final MOB mob)
 	{

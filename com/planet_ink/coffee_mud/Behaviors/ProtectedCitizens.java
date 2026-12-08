@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -41,6 +41,19 @@ public class ProtectedCitizens extends ActiveTicker
 	public String ID()
 	{
 		return "ProtectedCitizens";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(" + super.activeParmsFormat() + "/"
+				+ "(RADIUS=[NUMBER(prompt=Rooms radius/colh=Radius)])/"
+				+ "(MAXASSISTS=[NUMBER(prompt=Max assists/colh=MaxAssists)])"
+				+ ")..."
+				+ "(;([ZAPPERMASK(prompt=Citizen mask/colh=Citizen)..\\;])"
+				+ "(;([ZAPPERMASK(prompt=Cityguard mask/colh=Cityguard)..\\;])"
+				+ "(;([STRING(prompt=Distress yells/colh=Claims).. ]))"
+				+ "))";
 	}
 
 	@Override

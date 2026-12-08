@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -55,6 +55,18 @@ public class DoorwayGuardian extends StdBehavior
 	public String accountForYourself()
 	{
 		return "doorway guarding";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "("
+				+ "([CHECK(name=NOSNEAK/prompt=Guard against sneaking/colh=NoSneak)])/"
+				+ "([CHECK(name=ALWAYS/prompt=Guard when unable to act/colh=Always)])/"
+				+ "([DIRECTION(prompt=Doored direction/colh=Dir)])"
+				+ ")..."
+				+ "([ZAPPERMASK(prompt=Who is blocked/colh=Mask)..;])"
+				+ "(;[STRINGORNULL(prompt=Refusal message/colh=Msg).. ])";
 	}
 
 	@Override

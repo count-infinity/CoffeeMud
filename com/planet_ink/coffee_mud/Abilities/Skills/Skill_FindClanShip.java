@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,6 +90,12 @@ public class Skill_FindClanShip extends StdAbility
 	}
 
 	@Override
+	public int usageType()
+	{
+		return USAGE_MOVEMENT;
+	}
+
+	@Override
 	public long flags()
 	{
 		return Ability.FLAG_TRACKING;
@@ -97,6 +103,17 @@ public class Skill_FindClanShip extends StdAbility
 
 	protected List<Room>	theTrail		= null;
 	public int				nextDirection	= -2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Skill_FindClanShip)
+		{
+			Skill_FindClanShip A=(Skill_FindClanShip)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	@Override
 	public void unInvoke()

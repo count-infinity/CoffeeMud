@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,6 +72,13 @@ public class Shepherding extends CommonSkill
 	protected int		herdDir			= -1;
 	protected boolean	failed			= false;
 	protected String	foundShortName	= "";
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because never re-cast; sharing collection with parent OK
+	}
 
 	@Override
 	protected boolean canBeDoneSittingDown()
@@ -179,7 +186,7 @@ public class Shepherding extends CommonSkill
 			if(errorM != null)
 				super.commonTelL(mob,"The '@x1' here seem too large to be shepherded normally.",raceName);
 			else
-				super.commonTelL(mob,"You don't see any '@x1' you can shepherd here.",raceName);
+				super.commonFaiL(mob,commands,"You don't see any '@x1' you can shepherd here.",raceName);
 			return false;
 		}
 
@@ -199,7 +206,7 @@ public class Shepherding extends CommonSkill
 		final int direction = CMLib.directions().getDirectionCode(dirName);
 		if(direction < 0)
 		{
-			super.commonTelL(mob,"'@x1' is not a proper direction.",dirName);
+			super.commonFaiL(mob,commands,"'@x1' is not a proper direction.",dirName);
 			return false;
 		}
 
@@ -209,7 +216,7 @@ public class Shepherding extends CommonSkill
 		||(nR==null)
 		||(!nE.isOpen()))
 		{
-			super.commonTell(mob, "You can't shepherd them that way.");
+			super.commonTell(mob, L("You can't shepherd them that way."));
 			return false;
 		}
 
@@ -239,7 +246,7 @@ public class Shepherding extends CommonSkill
 		}
 		if(herd.size()==0)
 		{
-			commonTelL(mob,"No one seems to be paying attention to you.");
+			commonFaiL(mob,commands,"No one seems to be paying attention to you.");
 			return false;
 		}
 		verb=L("shepherding @x1 @x2",pluralRaces,finalDirName);

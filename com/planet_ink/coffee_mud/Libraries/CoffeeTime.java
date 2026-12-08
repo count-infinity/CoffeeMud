@@ -22,7 +22,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -44,7 +44,139 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 		return "CoffeeTime";
 	}
 
+	private static final SimpleDateFormat FORMAT = new SimpleDateFormat("M/d/yyyy h:mm a", Locale.US);
+	static
+	{
+		FORMAT.setLenient(false);
+	}
+
 	protected TimeClock	globalClock	= null;
+
+	public static enum TimeDelta
+	{
+		MINUTE("MINUTES","MINS","MIN","M"),
+		SECOND("SECONDS","SECS","SEC","S"),
+		HOUR("HOURS","HRS","HR","H"),
+		DAY("DAYS","D"),
+		WEEK("WEEKS","W","WKS","WK"),
+		MONTH("MONTHS"),
+		YEAR("YEARS"),
+		TICK("TICKS","T"),
+		MUDHOUR("MUDHOURS","MHRS","MHR","MH"),
+		MUDDAY("MUDDAYS","MD"),
+		MUDWEEK("MUDWEEKS","MW","MWK","MWKS"),
+		MUDMONTH("MUDMONTHS","MM"),
+		MUDYEAR("MUDYEARS","MY","MYRS","MYR"),
+		MINUTELY(),
+		SECONDLY(),
+		HOURLY(),
+		DAYLY(),
+		WEEKLY(),
+		MONTHLY(),
+		YEARLY()
+		;
+		private final static Map<String,TimeDelta> all = new Hashtable<String,TimeDelta>();
+		private final String[] alts;
+		private TimeDelta(final String... alts)
+		{
+			this.alts = alts;
+		}
+		public static TimeDelta get(final String str)
+		{
+			if(str == null)
+				return null;
+			if(all.size()==0)
+			{
+				for(final TimeDelta td : values())
+				{
+					all.put(td.name().toUpperCase().trim(), td);
+					for(final String alt : td.alts)
+						all.put(alt.toUpperCase().trim(), td);
+				}
+			}
+			return all.get(str.toUpperCase().trim());
+		}
+
+		public long delta(TimeClock clock)
+		{
+			if(clock == null)
+				clock = CMLib.time().globalClock();
+			final Calendar C = Calendar.getInstance();
+			switch(this)
+			{
+			case DAY:
+				return TimeManager.MILI_DAY;
+			case DAYLY:
+				C.add(Calendar.DATE, 1);
+				C.set(Calendar.HOUR_OF_DAY, 0);
+				C.set(Calendar.MINUTE,0);
+				C.set(Calendar.SECOND,0);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			case HOUR:
+				return TimeManager.MILI_HOUR;
+			case HOURLY:
+				C.add(Calendar.HOUR, 1);
+				C.set(Calendar.MINUTE,0);
+				C.set(Calendar.SECOND,0);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			case MINUTE:
+				return TimeManager.MILI_MINUTE;
+			case MINUTELY:
+				C.add(Calendar.MINUTE, 1);
+				C.set(Calendar.SECOND,0);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			case MONTH:
+				return TimeManager.MILI_DAY * 30;
+			case MONTHLY:
+				C.add(Calendar.MONTH, 1);
+				C.set(Calendar.DAY_OF_MONTH, 1);
+				C.set(Calendar.HOUR_OF_DAY, 0);
+				C.set(Calendar.MINUTE,0);
+				C.set(Calendar.SECOND,0);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			case MUDDAY:
+				return CMProps.getMillisPerMudHour()*clock.getHoursInDay();
+			case MUDHOUR:
+				return CMProps.getMillisPerMudHour();
+			case MUDMONTH:
+				return CMProps.getMillisPerMudHour()*clock.getHoursInDay()*clock.getDaysInMonth();
+			case MUDWEEK:
+				return CMProps.getMillisPerMudHour()*clock.getHoursInDay()*clock.getDaysInWeek();
+			case MUDYEAR:
+				return CMProps.getMillisPerMudHour()*clock.getHoursInDay()
+						*clock.getDaysInMonth()*clock.getMonthsInYear();
+			case SECOND:
+				return TimeManager.MILI_SECOND;
+			case SECONDLY:
+				C.add(Calendar.SECOND, 1);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			case TICK:
+				return CMProps.getTickMillis();
+			case WEEK:
+				return TimeManager.MILI_DAY * 7;
+			case WEEKLY:
+				C.add(Calendar.WEEK_OF_YEAR, 1);
+				break;
+			case YEAR:
+				return TimeManager.MILI_DAY * 365;
+			case YEARLY:
+				C.add(Calendar.YEAR, 1);
+				C.set(Calendar.MONTH, 0);
+				C.set(Calendar.DAY_OF_MONTH, 1);
+				C.set(Calendar.HOUR_OF_DAY, 0);
+				C.set(Calendar.MINUTE,0);
+				C.set(Calendar.SECOND,0);
+				C.set(Calendar.MILLISECOND,0);
+				break;
+			}
+			return C.getTimeInMillis() - System.currentTimeMillis();
+		}
+	}
 
 	@Override
 	public String month2MM(final String monthName)
@@ -89,7 +221,7 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 	@Override
 	public Calendar string2Date(String dateTimeStr)
 	{
-		Calendar D=Calendar.getInstance();
+		final Calendar D=Calendar.getInstance();
 
 		if(dateTimeStr==null)
 			return D;
@@ -161,9 +293,8 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 
 			try
 			{
-				final DateFormat fmt=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,Locale.US);
-				fmt.parse(dateTimeStr);
-				D=fmt.getCalendar();
+				final Date parsedDate = FORMAT.parse(dateTimeStr);
+				D.setTime(parsedDate);
 				D.set(Calendar.SECOND,0);
 				D.set(Calendar.MILLISECOND,0);
 			}
@@ -237,9 +368,11 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 		Calendar D=null;
 		try
 		{
-			final DateFormat fmt=DateFormat.getTimeInstance(DateFormat.SHORT);
-			fmt.parse(timeStr);
-			D=fmt.getCalendar();
+			final SimpleDateFormat fmt = new SimpleDateFormat("h:mm a", Locale.US);
+			fmt.setLenient(false);
+			final Date parsedDate = fmt.parse(timeStr);
+			D=Calendar.getInstance();
+			D.setTime(parsedDate);
 			D.set(Calendar.SECOND,0);
 			D.set(Calendar.MILLISECOND,0);
 			D.set(Calendar.YEAR, todayD.get(Calendar.YEAR));
@@ -288,7 +421,8 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 				dateTimeStr=dateTimeStr+" 5:00 PM";
 			try
 			{
-				final DateFormat fmt=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,Locale.US);
+				final SimpleDateFormat fmt = new SimpleDateFormat("M/d/yyyy h:mm a", Locale.US);
+				fmt.setLenient(false);
 				fmt.parse(dateTimeStr);
 			}
 			catch(final ParseException e)
@@ -758,6 +892,88 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 	}
 
 	@Override
+	public String date2EllapsedMudTime(TimeClock C, long time, final TimeDelta minUnit, final boolean shortest)
+	{
+		if(C == null)
+			C=globalClock();
+		final long millisPerHr =CMProps.getMillisPerMudHour();
+		final long millisPerDay = millisPerHr * C.getHoursInDay();
+		final long millisPerWeek = millisPerDay * (C.getDaysInWeek()<=2?2:C.getDaysInWeek());
+		final long millisPerMonth = millisPerDay * C.getDaysInMonth();
+		final long millisPerYear = millisPerDay * C.getDaysInYear();
+		final StringBuilder str=new StringBuilder("");
+		if(time > millisPerYear)
+		{
+			final int num=(int)Math.round(CMath.floor(CMath.div(time,millisPerYear)));
+			time = time - (num *millisPerYear);
+			str.append(num+(shortest?"y":(" "+((num!=1?L("years"):L("year"))))));
+		}
+		if((minUnit == TimeDelta.YEAR)||(time <= 0))
+			return str.toString().trim();
+		if(time > millisPerMonth)
+		{
+			if(str.length()>0)
+				str.append(shortest?" ":", ");
+			final int num=(int)Math.round(CMath.floor(CMath.div(time,millisPerMonth)));
+			time = time - (num *millisPerMonth);
+			str.append(num+(shortest?"M":(" "+((num!=1?L("months"):L("month"))))));
+		}
+		if((minUnit == TimeDelta.MONTH)||(time <= 0))
+			return str.toString().trim();
+		if(time > millisPerWeek)
+		{
+			if(str.length()>0)
+				str.append(shortest?" ":", ");
+			final int num=(int)Math.round(CMath.floor(CMath.div(time,millisPerWeek)));
+			time = time - (num *millisPerWeek);
+			str.append(num+(shortest?"w":(" "+((num!=1?L("weeks"):L("week"))))));
+		}
+		if((minUnit == TimeDelta.WEEK)||(time <= 0))
+			return str.toString().trim();
+		if(time > millisPerDay)
+		{
+			if(str.length()>0)
+				str.append(shortest?" ":", ");
+			final int num=(int)Math.round(CMath.floor(CMath.div(time,millisPerDay)));
+			time = time - (num *millisPerDay);
+			str.append(num+(shortest?"d":(" "+((num!=1?L("days"):L("day"))))));
+		}
+		if((minUnit == TimeDelta.DAY)||(time <= 0))
+			return str.toString().trim();
+		if(time > millisPerHr)
+		{
+			if(str.length()>0)
+				str.append(shortest?" ":", ");
+			final int num=(int)Math.round(CMath.floor(CMath.div(time,millisPerHr)));
+			time = time - (num *millisPerHr);
+			return str.append(num+(shortest?"h":(" "+((num!=1?L("hours"):L("hour")))))).toString().trim();
+		}
+		return L("less than an hour");
+	}
+
+	@Override
+	public String date2SmartEllapsedMudTime(TimeClock C, final long millis, final boolean shortest)
+	{
+		if(C == null)
+			C = globalClock();
+		final long millisPerHr =CMProps.getMillisPerMudHour();
+		final long millisPerDay = millisPerHr * C.getHoursInDay();
+		final long millisPerWeek = millisPerDay * (C.getDaysInWeek()<=2?2:C.getDaysInWeek());
+		final long millisPerMonth = millisPerDay * C.getDaysInMonth();
+		final long millisPerYear = millisPerDay * C.getDaysInYear();
+
+		if(millis > millisPerYear*2)
+			return date2EllapsedMudTime(C, millis,TimeDelta.YEAR,shortest);
+		if(millis > millisPerMonth*2)
+			return date2EllapsedMudTime(C, millis,TimeDelta.MONTH,shortest);
+		if(millis > millisPerWeek*2)
+			return date2EllapsedMudTime(C, millis,TimeDelta.WEEK,shortest);
+		if(millis > millisPerDay*2)
+			return date2EllapsedMudTime(C, millis,TimeDelta.DAY,shortest);
+		return date2EllapsedMudTime(C, millis,TimeDelta.HOUR,shortest);
+	}
+
+	@Override
 	public String date2SecondsString(final long time)
 	{
 		final Calendar C=makeCalendar(time);
@@ -847,88 +1063,79 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 		return globalClock;
 	}
 
-	private double getTickExpressionMultiPlier(String lastWord)
-	{
-		lastWord=lastWord.toUpperCase().trim();
-		if(lastWord.startsWith("MINUTE")||lastWord.equals("MINS")||lastWord.equals("MIN"))
-			return CMath.div(TimeManager.MILI_MINUTE,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("SECOND")||lastWord.equals("SECS")||lastWord.equals("SEC"))
-			return CMath.div(TimeManager.MILI_SECOND,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("HOUR"))
-			return CMath.div(TimeManager.MILI_HOUR,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("DAY")||lastWord.equals("DAYS"))
-			return CMath.div(TimeManager.MILI_DAY,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("TICK"))
-			return 1.0;
-		else
-		if(lastWord.startsWith("MUDHOUR"))
-			return CMath.div(CMProps.getMillisPerMudHour(),CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("MUDDAY"))
-			return CMath.div(CMProps.getMillisPerMudHour()
-					*globalClock().getHoursInDay()
-					,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("MUDWEEK"))
-			return CMath.div(CMProps.getMillisPerMudHour()
-					*globalClock().getHoursInDay()
-					*globalClock().getDaysInWeek()
-					,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("MUDMONTH"))
-			return CMath.div(CMProps.getMillisPerMudHour()
-					*globalClock().getHoursInDay()
-					*globalClock().getDaysInMonth()
-					,CMProps.getTickMillisD());
-		else
-		if(lastWord.startsWith("MUDYEAR"))
-			return CMath.div(CMProps.getMillisPerMudHour()
-					*globalClock().getHoursInDay()
-					*globalClock().getDaysInMonth()
-					*globalClock().getMonthsInYear()
-					,CMProps.getTickMillisD());
-		return 0.0;
-	}
-
 	@Override
-	public boolean isTickExpression(String val)
+	public boolean isTickExpression(final String val)
 	{
-		val=val.trim();
-		if(CMath.isMathExpression(val))
+		try
+		{
+			parseTickExpression(CMLib.time().globalClock(), val);
 			return true;
-		final int x=val.lastIndexOf(' ');
-		if(x<0)
-			return CMath.isMathExpression(val);
-		final double multiPlier=getTickExpressionMultiPlier(val.substring(x+1));
-		if(multiPlier==0.0)
-			return CMath.isMathExpression(val);
-		return CMath.isMathExpression(val.substring(0,x).trim());
+		}
+		catch(final CMException e)
+		{
+			return false;
+		}
 	}
 
 	@Override
-	public int parseTickExpression(String val)
+	public int parseTickExpression(final TimeClock clock, String val) throws CMException
 	{
 		val=val.trim();
 		if(CMath.isMathExpression(val))
 			return CMath.s_parseIntExpression(val);
-		final int x=val.lastIndexOf(' ');
-		if(x<0)
-			return CMath.s_parseIntExpression(val);
-		final double multiPlier=getTickExpressionMultiPlier(val.substring(x+1));
-		if(multiPlier==0.0)
-			return CMath.s_parseIntExpression(val);
-		return (int)Math.round(CMath.mul(multiPlier,CMath.s_parseIntExpression(val.substring(0,x).trim())));
+		final double[] vars = new double[10];
+		int curr = 0;
+		int lastDigit=0;
+		for(int i=0;i<val.length();i++)
+		{
+			final char c = val.charAt(i);
+			final int s=i;
+			if(Character.isDigit(c))
+			{
+				while((i<val.length()) && (Character.isDigit(val.charAt(i))))
+					i++;
+				lastDigit = CMath.s_int(val.substring(s,i));
+				i--;
+			}
+			else
+			if(Character.isLetter(c))
+			{
+				while((i<val.length()) && (Character.isLetter(val.charAt(i))))
+					i++;
+				final String word = val.substring(s,i).toUpperCase();
+				final TimeDelta delta = TimeDelta.get(word);
+				if(delta == null)
+					throw new CMException("Unknown word '"+word+"'");
+				if(lastDigit>0)
+				{
+					val=val.substring(0,s)+("* @x"+(1+curr))+val.substring(i);
+					i=s+4;
+				}
+				else
+				{
+					val=val.substring(0,s)+("@x"+(1+curr))+val.substring(i);
+					i=s+3;
+				}
+				vars[curr++] = delta.delta(clock);
+				lastDigit=-1;
+			}
+			else
+			if(!Character.isWhitespace(c))
+				lastDigit=-1;
+		}
+		if(CMath.isMathExpression(val, vars))
+			return (int)Math.round(CMath.s_parseMathExpression(val, vars) / CMProps.getTickMillisD());
+		throw new CMException("Unknown expression '"+val+"'");
 	}
 
 	@Override
 	public TimeClock localClock(final Physical P)
 	{
 		if(P instanceof Area)
-			return ((Area)P).getTimeObj();
+		{
+			final TimeClock C = ((Area)P).getTimeObj();
+			return (C == null)?globalClock():C;
+		}
 		if(P instanceof Room)
 			return localClock(((Room)P).getArea());
 		if(P instanceof Item)
@@ -942,7 +1149,10 @@ public class CoffeeTime extends StdLibrary implements TimeManager
 	public TimeClock homeClock(final Physical P)
 	{
 		if(P instanceof Area)
-			return ((Area)P).getTimeObj();
+		{
+			final TimeClock C = ((Area)P).getTimeObj();
+			return (C == null)?globalClock():C;
+		}
 		if(P instanceof Room)
 			return homeClock(((Room)P).getArea());
 		if(P instanceof Item)

@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -68,19 +68,15 @@ public class Drop extends StdCommand
 			R.send(mob,msg);
 			if(!intermediate)
 			{
-				if(dropThis instanceof Coins)
-					((Coins)dropThis).putCoinsBack();
-				if(dropThis instanceof RawMaterial)
-					((RawMaterial)dropThis).rebundle();
+				if(dropThis instanceof AutoBundler)
+					((AutoBundler)dropThis).autoBundle();
 			}
 			return true;
 		}
 		if(!intermediate)
 		{
-			if(dropThis instanceof Coins)
-				((Coins)dropThis).putCoinsBack();
-			if(dropThis instanceof RawMaterial)
-				((RawMaterial)dropThis).rebundle();
+			if(dropThis instanceof AutoBundler)
+				((AutoBundler)dropThis).autoBundle();
 		}
 		return false;
 	}

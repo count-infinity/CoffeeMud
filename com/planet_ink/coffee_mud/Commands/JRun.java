@@ -21,7 +21,7 @@ import java.util.*;
 import org.mozilla.javascript.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,6 +72,25 @@ public class JRun extends StdCommand
 		{
 			final JScriptWindow scope = new JScriptWindow(mob,commands);
 			cx.initStandardObjects(scope);
+			cx.setClassShutter(new ClassShutter()
+			{
+				@Override
+				public boolean visibleToScripts(final String fullClassName)
+				{
+					if(fullClassName.startsWith("java.io.")
+					||fullClassName.startsWith("java.nio.")
+					||fullClassName.startsWith("java.lang.Runtime")
+					||fullClassName.startsWith("java.lang.ProcessBuilder")
+					||fullClassName.startsWith("java.lang.reflect")
+					||fullClassName.startsWith("java.security")
+					||fullClassName.startsWith("sun.")
+					||fullClassName.startsWith("com.sun.")
+					||fullClassName.startsWith("org.mozilla.javascript")
+					||fullClassName.startsWith("java.rmi."))
+						return false;
+					return true;
+				}
+			});
 			scope.defineFunctionProperties(JScriptWindow.functions,
 										   JScriptWindow.class,
 										   ScriptableObject.DONTENUM);

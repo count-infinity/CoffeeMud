@@ -20,7 +20,7 @@ import com.planet_ink.coffee_web.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -192,11 +192,11 @@ public class AbilityRecipeData extends StdWebMacro
 						String newVal = editor.webValue(httpReq,parms,oldVal,"DATA_"+row+"_"+c);
 						if(newVal != null)
 							newVal = newVal.replace('\'', '`');
-						if(!editor.confirmValue(newVal))
-							return L("The value for field "+editor.colHeader()+" is invalid.");
+						if(!editor.confirmValue(newVal, null))
+							return L("The value for field @x is invalid.",editor.colHeader());
 						dataRow.get(c).second=newVal;
 					}
-					final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+					final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 					if(M==null)
 						return " @break@";
 					final boolean saveToVFS = CMath.s_bool(httpReq.getUrlParameter("SAVETOVFS"));
@@ -213,7 +213,7 @@ public class AbilityRecipeData extends StdWebMacro
 						recipeData.dataRows().remove(row-1);
 					else
 						return " @break@";
-					final MOB M = Authenticate.getAuthenticatedMob(httpReq);
+					final MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 					if(M==null)
 						return " @break@";
 					final boolean saveToVFS = CMath.s_bool(httpReq.getUrlParameter("SAVETOVFS"));

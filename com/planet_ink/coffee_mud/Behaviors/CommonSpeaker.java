@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,6 +52,7 @@ public class CommonSpeaker extends StdBehavior
 	protected String	language	= "Common";
 	protected Language	lang		= null;
 	protected String	prevLang	= null;
+	protected MOB		obj			= null;
 
 	@Override
 	public CMObject copyOf()
@@ -65,6 +66,9 @@ public class CommonSpeaker extends StdBehavior
 	@Override
 	public void setParms(final String parameters)
 	{
+		if((lang != null)&&(obj != null))
+			this.endBehavior(obj);
+		obj=null;
 		lang=null;
 		prevLang=null;
 		super.setParms(parameters);
@@ -74,6 +78,12 @@ public class CommonSpeaker extends StdBehavior
 			language="Common";
 		tickTocker=1;
 		tickTock=0;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "([ABILITY_ID(prompt=Langage/colh=Lang)])";
 	}
 
 	@Override
@@ -157,6 +167,7 @@ public class CommonSpeaker extends StdBehavior
 			}
 			if(mob instanceof MOB)
 			{
+				this.obj=(MOB)mob;
 				final Ability A=((MOB)mob).fetchAbility(L.ID());
 				if(A==null)
 				{

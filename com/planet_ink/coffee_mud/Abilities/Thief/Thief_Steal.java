@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -187,12 +187,15 @@ public class Thief_Steal extends ThiefSkill
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
-		final Item stolen=target.fetchItem(null,Wearable.FILTER_UNWORNONLY,itemToSteal);
+		Item stolen=target.fetchItem(null,Wearable.FILTER_UNWORNONLY,itemToSteal);
+		if(stolen == null)
 		if(stolen instanceof Coins)
 		{
 			mob.tell(L("You'll need to try and SWIPE that."));
 			return false;
 		}
+		if((stolen != null) && (CMath.bset(stolen.basePhyStats().sensesMask(),PhyStats.SENSE_CORPSEDROP)))
+			stolen=null;
 
 		// higher is good for the player, lower is good for the npc
 		// leveldiff is + when npc has advantage, and - when player does.
@@ -249,7 +252,7 @@ public class Thief_Steal extends ThiefSkill
 				else
 				{
 					code=CMMsg.MSG_QUIETMOVEMENT;
-					str=L("<S-NAME> attempt(s) to steal from <T-HIM-HER>, but it doesn't appear @x1 has that in <T-HIS-HER> inventory!",target.charStats().heshe());
+					str=L("<S-NAME> attempt(s) to steal from <T-HIM-HER>, but it doesn't appear <T-HE-SHE> has that in <T-HIS-HER> inventory!");
 				}
 			}
 

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -77,6 +77,26 @@ public class RandomTraps extends ActiveTicker
 	public String accountForYourself()
 	{
 		return "random trapping";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		final String trapKeys = super.activeParmsFormat() + "/"
+			+ "(MINTRAPS=[NUMBER(prompt=Min traps/colh=MinT)])/"
+			+ "(MAXTRAPS=[NUMBER(prompt=Max traps/colh=MaxT)])";
+		return "("
+			+ "((" + trapKeys + "/"
+			+ "(ROOMS=(\")[CHOICES_PREFIX(choices=YES,NO/prompt=Trap rooms/colh=Rooms)](\"))/"
+			+ "(ITEMS=(\")[CHOICES_PREFIX(choices=YES,CONT,LID,LOCK,NO/prompt=Trap items/colh=Items)](\"))/"
+			+ "(EXITS=(\")[CHOICES_PREFIX(choices=YES,DOORS,LOCKED,NO/prompt=Trap exits/colh=Exits)](\"))/"
+			+ "([CHOICES(choices=+ALL,-ALL/prompt=All locales/colh=All)])/"
+			+ "(+[LOCALE_DOMAIN_PREFIX(prompt=Allow locale/colh=Locale)])/"
+			+ "(-[LOCALE_DOMAIN_PREFIX(prompt=Restrict locale/colh=Locale)])"
+			+ ")...;([STRING(prompt=Text after the semicolon is ignored/colh=Ignored)])...)"
+			+ "/"
+			+ "((" + trapKeys + ")...)"
+			+ ")";
 	}
 
 	@Override
@@ -324,8 +344,8 @@ public class RandomTraps extends ActiveTicker
 					for(int d=Directions.NUM_DIRECTIONS()-1;d>=0;d--)
 					{
 						tickStatus=Tickable.STATUS_MISC+8;
-						if(((R.rawDoors()[d]!=null) // important optimization
-						&&(R.rawDoors()[d].roomID().length()>0)))
+						if((R.isRoomInDirCached(d)) // important optimization
+						&&(R.rawDoors()[d].roomID().length()>0))
 						{
 							final Exit E=R.getExitInDir(d);
 							if((R.getRoomInDir(d)!=null)

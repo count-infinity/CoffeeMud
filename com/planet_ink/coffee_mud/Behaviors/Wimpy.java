@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -73,6 +73,16 @@ public class Wimpy extends StdBehavior
 		this.mask=null;
 		if(maskStr.length()>0)
 			this.mask=CMLib.masking().getPreCompiledMask(maskStr);
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(("
+				+"(delay=[NUMBER(prompt=Delay Ticks/colh=Delay)])/"
+				+"(very=[NUMBER(prompt=Very Flag 0-1/colh=Very)])"
+				+")...)"
+				+"([ZAPPERMASK(prompt=Mask/colh=Mask).. ])";
 	}
 
 	@Override

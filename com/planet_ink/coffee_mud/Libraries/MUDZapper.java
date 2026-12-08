@@ -13,9 +13,12 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.Clan.Authority;
 import com.planet_ink.coffee_mud.Common.interfaces.Faction.Align;
 import com.planet_ink.coffee_mud.Common.interfaces.ScriptingEngine.MPContext;
+import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary.Disposition;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary.Senses;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMaskEntry;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -24,7 +27,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -166,8 +169,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			if(parms.length != me.parms.length)
 				return false;
 			for(int i=0;i<parms.length;i++)
+			{
 				if(!parms[i].equals(me.parms[i]))
 					return false;
+			}
 			return true;
 		}
 	}
@@ -315,7 +320,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 		return maskHelp;
 	}
 
-	public synchronized void buildSavedClasses()
+	protected void buildSavedClasses()
 	{
 		if(savedClassUpdateTime==CMClass.getLastClassUpdatedTime())
 			return;
@@ -413,33 +418,45 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 		savedClassUpdateTime=CMClass.getLastClassUpdatedTime();
 	}
 
-	public final TreeMap<String,CompiledZapperMaskEntryImpl> getLooseCodes()
+	protected final TreeMap<String,CompiledZapperMaskEntryImpl> getLooseCodes()
 	{
-		final TreeMap<String,CompiledZapperMaskEntryImpl> looseCodes = looseCodesCache;
-		if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
-			buildSavedClasses();
-		return looseCodes;
+		synchronized(compiledCache)
+		{
+			final TreeMap<String,CompiledZapperMaskEntryImpl> looseCodes = looseCodesCache;
+			if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
+				buildSavedClasses();
+			return looseCodes;
+		}
 	}
 
-	public final List<SavedClass> charClasses()
+	protected final List<SavedClass> charClasses()
 	{
-		if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
-			buildSavedClasses();
-		return savedCharClasses;
+		synchronized(compiledCache)
+		{
+			if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
+				buildSavedClasses();
+			return savedCharClasses;
+		}
 	}
 
-	public final List<SavedRace> races()
+	protected final List<SavedRace> races()
 	{
-		if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
-			buildSavedClasses();
-		return savedRaces;
+		synchronized(compiledCache)
+		{
+			if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
+				buildSavedClasses();
+			return savedRaces;
+		}
 	}
 
-	public final TreeMap<String,Object> getCompiledCache(final ZapperKey key)
+	protected final TreeMap<String,Object> getCompiledCache(final ZapperKey key)
 	{
-		if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
-			buildSavedClasses();
-		return compiledCache.get(key);
+		synchronized(compiledCache)
+		{
+			if(savedClassUpdateTime!=CMClass.getLastClassUpdatedTime())
+				buildSavedClasses();
+			return compiledCache.get(key);
+		}
 	}
 
 	@Override
@@ -802,19 +819,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 	protected StringBuilder levelHelp(final String lvl, final char c, final String append)
 	{
 		if(lvl.startsWith(c+">="))
-			return new StringBuilder(append+"levels greater than or equal to "+lvl.substring(3).trim()+".  ");
+			return new StringBuilder(append+L("levels greater than or equal to @x1.  ",lvl.substring(3).trim()));
 		else
 		if(lvl.startsWith(c+"<="))
-			return new StringBuilder(append+"levels less than or equal to "+lvl.substring(3).trim()+".  ");
+			return new StringBuilder(append+L("levels less than or equal to @x1.  ",lvl.substring(3).trim()));
 		else
 		if(lvl.startsWith(c+">"))
-			return new StringBuilder(append+"levels greater than "+lvl.substring(2).trim()+".  ");
+			return new StringBuilder(append+L("levels greater than @x1.  ",lvl.substring(2).trim()));
 		else
 		if(lvl.startsWith(c+"<"))
-			return new StringBuilder(append+"levels less than "+lvl.substring(2).trim()+".  ");
+			return new StringBuilder(append+L("levels less than @x1.  ",lvl.substring(2).trim()));
 		else
 		if(lvl.startsWith(c+"="))
-			return new StringBuilder(append+"level "+lvl.substring(2).trim()+".  ");
+			return new StringBuilder(append+L("level @x1.  ",lvl.substring(2).trim()));
 		return new StringBuilder("");
 	}
 
@@ -902,7 +919,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					if((str2.startsWith("+")||str2.startsWith("-"))
 					&&(!matchesLooseCode(str2)))
 					{
-						Log.errOut("Bad ZapperMask parm '"+str2+"' @ "+CMParms.combine(lV,0));
+						final String st = CMLib.threads().getFileStackTrace();
+						Log.errOut("Bad ZapperMask parm '"+str2+"' @ "+CMParms.combine(lV,0)+": "+st);
 						return v2;
 					}
 					return v2-1;
@@ -990,6 +1008,38 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			buf.delete(buf.length()-2, buf.length());
 		buf.append(".  ");
 		return v;
+	}
+
+	protected boolean ifStatCheck(final String val1, final char c, final String val2)
+	{
+		switch(c)
+		{
+		case '=':
+			return (val1.equalsIgnoreCase(val2));
+		case '!':
+			return !(val1.equalsIgnoreCase(val2));
+		case '>':
+			if(CMath.isNumber(val1))
+				return CMath.s_double(val1) >= CMath.s_double(val2);
+			else
+				return val1.compareTo(val2)>=0;
+		case '<':
+			if(CMath.isNumber(val1))
+				return CMath.s_double(val1) <= CMath.s_double(val2);
+			else
+				return val1.compareTo(val2)<=0;
+		case '&':
+			if(CMath.isNumber(val1))
+				return (CMath.s_long(val1) & CMath.s_long(val2)) == CMath.s_long(val2);
+			else
+				return false;
+		case '|':
+			if(CMath.isNumber(val1))
+				return (CMath.s_long(val1) & CMath.s_long(val2)) > 0;
+			else
+				return false;
+		}
+		return false;
 	}
 
 	protected int appendCommaList(final StringBuilder buf, final List<String> V, int v)
@@ -1162,7 +1212,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				{
 				case CLASS: // +class
 					{
-						buf.append(L("Disallows the following class"+(multipleQuals(V,v,"-")?"es":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following classes: "));
+						else
+							buf.append(L("Disallows the following class: "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1171,7 +1224,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _CLASS: // -class
 					{
-						buf.append(L(skipFirstWord?"Only ":"Allows only "));
+						buf.append(skipFirstWord?L("Only "):L("Allows only "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1180,7 +1233,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case BASECLASS: // +baseclass
 					{
-						buf.append(L("Disallows the following types"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following types: "));
+						else
+							buf.append(L("Disallows the following type: "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1189,7 +1245,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _BASECLASS: // -baseclass
 					{
-						buf.append(L(skipFirstWord?"Only ":"Allows only "));
+						buf.append(skipFirstWord?L("Only "):L("Allows only "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1198,7 +1254,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _RACE: // -Race
 					{
-						buf.append(L(skipFirstWord?"Only ":"Allows only "));
+						buf.append(skipFirstWord?L("Only "):L("Allows only "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1207,7 +1263,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _RACECAT: // -Racecats
 					{
-						buf.append(L(skipFirstWord?"Only these racial categor"+(multipleQuals(V,v,"+")?"ies":"y")+" ":"Allows only these racial categor"+(multipleQuals(V,v,"+")?"ies":"y")+" "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only these racial categories: "):L("Allows only these racial categories: "));
+						else
+							buf.append(skipFirstWord?L("Only these racial category: "):L("Allows only these racial category: "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1216,7 +1275,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case ALIGNMENT: // Alignment
 					{
-						buf.append(L("Disallows the following alignment"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following alignments: "));
+						else
+							buf.append(L("Disallows the following alignment: "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1225,7 +1287,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _ALIGNMENT: // -Alignment
 					{
-						buf.append(L(skipFirstWord?"Only ":"Allows only "));
+						buf.append(skipFirstWord?L("Only "):L("Allows only "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1234,7 +1296,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case GENDER:
 					{
-						buf.append(L("Disallows the following gender"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following genders: "));
+						else
+							buf.append(L("Disallows the following gender: "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1243,7 +1308,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _GENDER: // -Gender
 					{
-						buf.append(L(skipFirstWord?"Only ":"Allows only "));
+						buf.append(skipFirstWord?L("Only "):L("Allows only "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -1260,7 +1325,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							if(zapCodes.containsKey(str2))
 								break;
 							v=v2;
-							buf.append(levelHelp(str2,'+',L(skipFirstWord?"Only ":"Allows only ")));
+							buf.append(levelHelp(str2,'+',skipFirstWord?L("Only "):L("Allows only ")));
 						}
 					}
 					break;
@@ -1274,7 +1339,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							if(zapCodes.containsKey(str2))
 								break;
 							v=v2;
-							buf.append(levelHelp(str2,'+',L(skipFirstWord?"Only class ":"Allows only class ")));
+							buf.append(levelHelp(str2,'+',skipFirstWord?L("Only class "):L("Allows only class ")));
 						}
 					}
 					break;
@@ -1288,7 +1353,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							if(zapCodes.containsKey(str2))
 								break;
 							v=v2;
-							buf.append(levelHelp(str2,'+',L(skipFirstWord?"Only highest class ":"Allows only highest class ")));
+							buf.append(levelHelp(str2,'+',skipFirstWord?L("highest class "):L("Requires highest class ")));
 						}
 					}
 					break;
@@ -1336,31 +1401,61 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _CLASSTYPE: // -classtype
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" the following type"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The the following types"):L("Requires the following types: "));
+						else
+							buf.append(skipFirstWord?L("The the following type"):L("Requires the following type: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case CLASSTYPE: // +classtype
 					{
-						buf.append(L("Disallows the following type"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following types: "));
+						else
+							buf.append(L("Disallows the following type: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _TATTOO: // -Tattoos
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" the following tattoo"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The the following tattoos: "):L("Requires the following tattoos: "));
+						else
+							buf.append(skipFirstWord?L("The the following tattoo: "):L("Requires the following tattoo: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case TATTOO: // +Tattoos
 					{
-						buf.append(L("Disallows the following tattoo"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following tattoos: "));
+						else
+							buf.append(L("Disallows the following tattoo: "));
+						v=appendCommaList(buf,V,v,"-");
+					}
+					break;
+				case _TAG: // -Tag
+					{
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The the following tags: "):L("Requires the following tags: "));
+						else
+							buf.append(skipFirstWord?L("The the following tag: "):L("Requires the following tag: "));
+						v=appendCommaList(buf,V,v,"+");
+					}
+					break;
+				case TAG: // +Tag
+					{
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following tags: "));
+						else
+							buf.append(L("Disallows the following tag: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _WEAPONAMMO: // -WeaponAmmo
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" weapons that use: "));
+						buf.append(skipFirstWord?L("The weapons that use: "):L("Requires weapons that use: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -1372,31 +1467,40 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case LOCATION: // +location
 					{
-						buf.append(L((skipFirstWord?"":"Disallows")+" being at places like : "));
+						buf.append(skipFirstWord?L(" being at places like: "):L("Disallows being at places like: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _LOCATION: // -location
 					{
-						buf.append(L((skipFirstWord?"":"Requires")+" being at places like : "));
+						buf.append(skipFirstWord?L(" being at places like: "):L("Requires being at places like: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _MOOD: // -Mood
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" the following mood"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append((skipFirstWord?L("The the following moods: "):L("Requires the following moods: ")));
+						else
+							buf.append((skipFirstWord?L("The the following mood: "):L("Requires the following mood: ")));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case MOOD: // +Mood
 					{
-						buf.append(L("Disallows the following mood"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following moods: "));
+						else
+							buf.append(L("Disallows the following mood: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _ACCCHIEVE: // -accchieves
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following account achievement"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following account achievements: "):L("Requires the following account achievements: "));
+						else
+							buf.append(skipFirstWord?L("The following account achievement: "):L("Requires the following account achievement: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1419,7 +1523,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case ACCCHIEVE: // +accchieves
 					{
-						buf.append(L("Disallows the following account achievement"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following account achievements: "));
+						else
+							buf.append(L("Disallows the following account achievement: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1442,19 +1549,28 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _SECURITY: // -Security
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following security flag"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following security flags: "):L("Requires following security flags: "));
+						else
+							buf.append(skipFirstWord?L("The following security flag: "):L("Requires following security flag: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case SECURITY: // +security
 					{
-						buf.append(L("Disallows the following security flag"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following security flags: "));
+						else
+							buf.append(L("Disallows the following security flag: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _EXPERTISE: // -expertises
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following expertise"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following expertises: "):L("Requires following expertises: "));
+						else
+							buf.append(skipFirstWord?L("The following expertise: "):L("Requires following expertise: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1482,20 +1598,23 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					buf.append(L("-OR-  "));
 					break;
 				case _RIDE: // -ride
-					buf.append(L((skipFirstWord?"The":"Requires")+" followed matches: "));
+					buf.append(skipFirstWord?L("The following mounts: "):L("Requires followed mounts: "));
 					break;
 				case RIDE: // +ride
-					buf.append(L("Disallows riding matches: "));
+					buf.append(L("Disallows riding mounts: "));
 					break;
 				case _FOLLOW: // -follow
-					buf.append(L((skipFirstWord?"The":"Requires")+" followed matches: "));
+					buf.append(skipFirstWord?L("The followed leaders: "):L("Requires followed leaders: "));
 					break;
 				case FOLLOW: // +follow
-					buf.append(L("Disallows riding matches: "));
+					buf.append(L("Disallows followed leaders: "));
 					break;
 				case EXPERTISE: // +expertises
 					{
-						buf.append(L("Disallows the following expertise"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following expertises: "));
+						else
+							buf.append(L("Disallows the following expertise: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1518,7 +1637,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _SKILLFLAG: // -skillflags
 					{
-						buf.append(L((skipFirstWord?"A":"Requires a")+" skill of type: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("A skill of types: "):L("Requires a skill of types: "));
+						else
+							buf.append(skipFirstWord?L("A skill of type: "):L("Requires a skill of type: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1550,7 +1672,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _SKILL: // -skills
 					{
-						buf.append(L((skipFirstWord?"O":"Requires o")+"ne of the following skills: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("One of the following skills: "):L("Requires one of the following skills: "));
+						else
+							buf.append(skipFirstWord?L("The following skill: "):L("Requires the following skill: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							String str2=V.get(v2);
@@ -1585,7 +1710,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case SKILL: // +skills
 					{
-						buf.append(L("Disallows the following skill"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following skills: "));
+						else
+							buf.append(L("Disallows the following skill: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							String str2=V.get(v2);
@@ -1652,19 +1780,28 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _CLAN: // -Clan
 					{
-						buf.append(L((skipFirstWord?"M":"Requires m")+"embership in the following clan"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Membership in one of the following clans: "):L("Requires membership in one of the following clans: "));
+						else
+							buf.append(skipFirstWord?L("Membership in the following clan: "):L("Requires membership in the following clan: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case CLAN: // +Clan
 					{
-						buf.append(L("Disallows the following clan"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following clans: "));
+						else
+							buf.append(L("Disallows the following clan: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _MATERIAL: // -Material
 					{
-						buf.append(L((skipFirstWord?"C":"Requires c")+"onstruction from the following material"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Construction from the following materials"):L("Requires construction from the following materials: "));
+						else
+							buf.append(skipFirstWord?L("Construction from the following material"):L("Requires construction from the following material: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1685,7 +1822,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case MATERIAL: // +Material
 					{
-						buf.append(L("Disallows items of the following material"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows items of the following materials: "));
+						else
+							buf.append(L("Disallows items of the following material: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1706,7 +1846,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _WORNON: // -wornon
 					{
-						buf.append(L((skipFirstWord?"A":"Requires a")+"bility to be worn: "));
+						buf.append(skipFirstWord?L("Ability to be worn: "):L("Requires ability to be worn: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1748,7 +1888,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _SENSES: // -senses
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following sense"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following senses: "):L("Requires following senses: "));
+						else
+							buf.append(skipFirstWord?L("The following sense: "):L("Requires following sense: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1757,9 +1900,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							if(str2.startsWith("+"))
 							{
 								v=v2;
-								final int code=CMLib.flags().getSensesIndex(str2.substring(1));
-								if(code>=0)
-									buf.append(PhyStats.CAN_SEE_DESCS[code]+", ");
+								final Senses s=CMLib.flags().getSenses(str2.substring(1));
+								if(s != null)
+									buf.append(s.getDesc()+", ");
 							}
 						}
 						if(buf.toString().endsWith(", "))
@@ -1769,7 +1912,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case SENSES: // +senses
 					{
-						buf.append(L("Disallows the following sense"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following senses: "));
+						else
+							buf.append(L("Disallows the following sense: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1778,9 +1924,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							if(str2.startsWith("-"))
 							{
 								v=v2;
-								final int code=CMLib.flags().getSensesIndex(str2.substring(1));
-								if(code>=0)
-									buf.append(PhyStats.CAN_SEE_DESCS[code]+", ");
+								final Senses s=CMLib.flags().getSenses(str2.substring(1));
+								if(s != null)
+									buf.append(s.getDesc()+", ");
 							}
 						}
 						if(buf.toString().endsWith(", "))
@@ -1790,13 +1936,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case HOUR: // +HOUR
 					{
-						buf.append(L("Disallowed during the following time"+(multipleQuals(V,v,"-")?"s":"")+" of the day: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following times of the day: "));
+						else
+							buf.append(L("Disallowed during the following time of the day: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _HOUR: // -HOUR
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following time"+(multipleQuals(V,v,"+")?"s":"")+" of the day: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following times of the day: "):L("Allowed only during the following times of the day: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following time of the day: "):L("Allowed only during the following time of the day: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -1808,7 +1960,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _PORT: // -PORT
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"from the following ports: "));
+						buf.append(skipFirstWord?L("Only from the following ports: "):L("Allowed only from the following ports: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -1816,9 +1968,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case SEASON: // +season
 					{
 						if(key == ZapperKey.SEASON)
-							buf.append(L("Disallowed during the following season"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						{
+							if(multipleQuals(V,v,"-"))
+								buf.append(L("Disallowed during the following seasosn: "));
+							else
+								buf.append(L("Disallowed during the following season: "));
+						}
 						else
-							buf.append(L("Disallowing those born during the following season"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						{
+							if(multipleQuals(V,v,"-"))
+								buf.append(L("Disallowing those born during the following seasons: "));
+							else
+								buf.append(L("Disallowing those born during the following season: "));
+						}
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1855,9 +2017,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case _SEASON: // -season
 					{
 						if(key == ZapperKey._SEASON)
-							buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following season"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						{
+							if(multipleQuals(V,v,"+"))
+								buf.append(skipFirstWord?L("Only during the following seasons: "):L("Allowed only during the following seasons: "));
+							else
+								buf.append(skipFirstWord?L("Only during the following season: "):L("Allowed only during the following season: "));
+						}
 						else
-							buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born during the following season"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						{
+							if(multipleQuals(V,v,"+"))
+								buf.append(skipFirstWord?L("Only those born during the following seasons: "):L("Allowed only those born during the following seasons: "));
+							else
+								buf.append(skipFirstWord?L("Only those born during the following season: "):L("Allowed only those born during the following season: "));
+						}
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1892,7 +2064,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case WEATHER: // +weather
 					{
-						buf.append(L("Disallowed during the following weather condition"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following weather conditions: "));
+						else
+							buf.append(L("Disallowed during the following weather condition: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1927,7 +2102,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _WEATHER: // -weather
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following weather condition"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following weather conditions: "):L("Allowed only during the following weather conditions: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following weather condition: "):L("Allowed only during the following weather condition: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -1962,7 +2140,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case DOMAIN: // +domain
 					{
-						buf.append(L("Disallowed in the following locale"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed in the following locales: "));
+						else
+							buf.append(L("Disallowed in the following locale: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2006,7 +2187,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _DOMAIN: // -domain
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"in the following locale"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only in the following locales: "):L("Allowed only in the following locales: "));
+						else
+							buf.append(skipFirstWord?L("Only in the following locale: "):L("Allowed only in the following locale: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2050,145 +2234,217 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case BIRTHDAY: //+birthday
 					{
-						buf.append(L("Disallow those born on the following day"+(multipleQuals(V,v,"-")?"s":"")+" of the month: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born during the following days of the month: "));
+						else
+							buf.append(L("Disallowed for those born during the following day of the month: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _BIRTHDAY: // -birthday
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born on the following day"+(multipleQuals(V,v,"+")?"s":"")+" of the month: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born on the following days of the month: "):L("Allowed only those born on the following days of the month: "));
+						else
+							buf.append(skipFirstWord?L("Only those born on the following day of the month: "):L("Allowed only those born on the following day of the month: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _BIRTHDAYOFYEAR: // -birthdayofyear
 					{
-						buf.append(L("Disallowing those born on the following day"+(multipleQuals(V,v,"-")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born on the following days of the year: "):L("Allowed only those born on the following days of the year: "));
+						else
+							buf.append(skipFirstWord?L("Only those born on the following day of the year: "):L("Allowed only those born on the following day of the year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case BIRTHDAYOFYEAR: // +birthdayofyear
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born on the following day"+(multipleQuals(V,v,"+")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born during the following days of the year: "));
+						else
+							buf.append(L("Disallowed for those born during the following day of the year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _BIRTHWEEK: // -birthweek
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born in the following week"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born in the following weeks: "):L("Allowed only those born in the following weeks: "));
+						else
+							buf.append(skipFirstWord?L("Only those born in the following week: "):L("Allowed only those born in the following week: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case BIRTHWEEK: // +birthweek
 					{
-						buf.append(L("Disallowing those born in the following week"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born during the following weeks: "));
+						else
+							buf.append(L("Disallowed for those born during the following week: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _BIRTHWEEKOFYEAR: // -birthweekofyear
 					{
-						buf.append(L("Disallowing those born during the following week"+(multipleQuals(V,v,"-")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born in the following weeks of the year: "):L("Allowed only those born in the following weeks of the year: "));
+						else
+							buf.append(skipFirstWord?L("Only those born in the following week of the year: "):L("Allowed only those born in the following week of the year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case BIRTHWEEKOFYEAR: // +birthweekofyear
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born during the following week"+(multipleQuals(V,v,"+")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born during the following weeks of the year: "));
+						else
+							buf.append(L("Disallowed for those born during the following week of the year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _BIRTHYEAR: // -birthyear
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born during the following year"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born in the following years: "):L("Allowed only those born in the following years: "));
+						else
+							buf.append(skipFirstWord?L("Only those born in the following year: "):L("Allowed only those born in the following year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case BIRTHYEAR: // +birthyear
 					{
-						buf.append(L("Disallowing those born during the following year"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born during the following years: "));
+						else
+							buf.append(L("Disallowed for those born during the following year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _BIRTHMONTH: // -birthmonth
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"those born in the following month"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only those born in the following months: "):L("Allowed only those born in the following months: "));
+						else
+							buf.append(skipFirstWord?L("Only those born in the following month: "):L("Allowed only those born in the following month: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case BIRTHMONTH: // +birthmonth
 					{
-						buf.append(L("Disallowed for those born in the following month"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed for those born in the following months: "));
+						else
+							buf.append(L("Disallowed for those born in the following month: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case MONTH: // +month
 					{
-						buf.append(L("Disallowed during the following month"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following months: "));
+						else
+							buf.append(L("Disallowed during the following month: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _MONTH: // -month
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following month"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following months: "):L("Allowed only during the following months: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following month: "):L("Allowed only during the following month: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case WEEK: // +week
 					{
-						buf.append(L("Disallowed during the following week"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following weeks: "));
+						else
+							buf.append(L("Disallowed during the following week: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _WEEK: // -week
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following week"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following weeks: "):L("Allowed only during the following weeks: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following week: "):L("Allowed only during the following week: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case WEEKOFYEAR: // +weekofyear
 					{
-						buf.append(L("Disallowed during the following week"+(multipleQuals(V,v,"-")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following weeks of the year: "));
+						else
+							buf.append(L("Disallowed during the following week of the year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _WEEKOFYEAR: // -weekofyear
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following week"+(multipleQuals(V,v,"+")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following weeks of the year: "):L("Allowed only during the following weeks of the year: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following week of the year: "):L("Allowed only during the following week of the year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case YEAR: // +year
 					{
-						buf.append(L("Disallowed during the following year"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following years: "));
+						else
+							buf.append(L("Disallowed during the following year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _YEAR: // -year
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"during the following year"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only during the following years: "):L("Allowed only during the following years: "));
+						else
+							buf.append(skipFirstWord?L("Only during the following year: "):L("Allowed only during the following year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case DAY: // +day
 					{
-						buf.append(L("Disallowed during the following day"+(multipleQuals(V,v,"-")?"s":"")+" of the month: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following days of the month: "));
+						else
+							buf.append(L("Disallowed during the following day of the month: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _DAY: // -day
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"on the following day"+(multipleQuals(V,v,"+")?"s":"")+" of the month: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only on the following days of the month: "):L("Allowed only on the following days of the month: "));
+						else
+							buf.append(skipFirstWord?L("Only on the following day of the month: "):L("Allowed only on the following day of the month: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case DAYOFYEAR: // +dayofyear
 					{
-						buf.append(L("Disallowed during the following day"+(multipleQuals(V,v,"-")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallowed during the following days of the year: "));
+						else
+							buf.append(L("Disallowed during the following day of the year: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _DAYOFYEAR: // -dayofyear
 					{
-						buf.append(L((skipFirstWord?"Only ":"Allowed only ")+"on the following day"+(multipleQuals(V,v,"+")?"s":"")+" of the year: "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Only on the following days of the year: "):L("Allowed only on the following days of the year: "));
+						else
+							buf.append(skipFirstWord?L("Only on the following day of the year: "):L("Allowed only on the following day of the year: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -2244,7 +2500,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _DISPOSITION: // -disposition
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following disposition"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following dispositions: "):L("Requires one of following dispositions: "));
+						else
+							buf.append(skipFirstWord?L("The following disposition: "):L("Requires following disposition: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2252,11 +2511,11 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 								break;
 							if(str2.startsWith("+"))
 							{
-								final int code=CMLib.flags().getDispositionIndex(str2.substring(1));
-								if(code>=0)
+								final Disposition d=CMLib.flags().getDisposition(str2.substring(1));
+								if(d != null)
 								{
 									v=v2;
-									buf.append(PhyStats.IS_DESCS[code]+", ");
+									buf.append(d.getIsDesc()+", ");
 								}
 							}
 						}
@@ -2267,7 +2526,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case DISPOSITION: // +disposition
 					{
-						buf.append(L("Disallows the following disposition"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following dispositions: "));
+						else
+							buf.append(L("Disallows the following disposition: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2275,11 +2537,11 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 								break;
 							if(str2.startsWith("-"))
 							{
-								final int code=CMLib.flags().getDispositionIndex(str2.substring(1));
-								if(code>=0)
+								final Disposition d=CMLib.flags().getDisposition(str2.substring(1));
+								if(d != null)
 								{
 									v=v2;
-									buf.append(PhyStats.IS_DESCS[code]+", ");
+									buf.append(d.getIsDesc()+", ");
 								}
 							}
 						}
@@ -2290,7 +2552,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _RESOURCE: // -Resource
 					{
-						buf.append(L((skipFirstWord?"C":"Requires c")+"onstruction from the following material"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Construction from the following material: "):
+								L("Requires construction from the following material: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2313,7 +2577,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case RESOURCE: // +Resource
 					{
-						buf.append(L("Disallows items of the following material"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows items of the following materials: "));
+						else
+							buf.append(L("Disallows items of the following material: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2336,19 +2603,28 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _JAVACLASS: // -JavaClass
 					{
-						buf.append(L((skipFirstWord?"B":"Requires b")+"eing of the following type"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Being one of the following types: "):L("Requires being one of the following types: "));
+						else
+							buf.append(skipFirstWord?L("Being of the following type: "):L("Requires being of the following type: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case JAVACLASS: // +JavaClass
 					{
-						buf.append(L("Disallows being of the following type"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows being of any of the following types: "));
+						else
+							buf.append(L("Disallows being of the following type: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _DEITY: // -Deity
 					{
-						buf.append(L((skipFirstWord?"W":"Requires w")+"orshipping the following deity"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Worshipping one of the following deities: "):L("Requires worshipping one of the following deities: "));
+						else
+							buf.append(skipFirstWord?L("Worshipping the following deity: "):L("Requires worshipping the following deity: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -2360,31 +2636,46 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case NAME: // +Names
 					{
-						buf.append(L("Disallows the following mob/player name"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following mob/player names: "));
+						else
+							buf.append(L("Disallows the following mob/player name: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _NAME: // -Names
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following name"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following name: "):L("Requires one of the following names: "));
+						else
+							buf.append(skipFirstWord?L("The following name: "):L("Requires following names: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case ACCOUNT: // +Account
 					{
-						buf.append(L("Disallows the following player account"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following player accounts: "));
+						else
+							buf.append(L("Disallows the following player account: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _ACCOUNT: // -Account
 					{
-						buf.append(L((skipFirstWord?"The":"Requires")+" following player account"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following player accounts: "):L("Requires following player accounts: "));
+						else
+							buf.append(skipFirstWord?L("The following player account: "):L("Requires following player account: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _QUESTWIN: // -Questwin
 					{
-						buf.append(L((skipFirstWord?"Completing":"Requires completing")+" the following quest"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Completing the following quests: "):L("Requires completing the following quests: "));
+						else
+							buf.append(skipFirstWord?L("Completing the following quest: "):L("Requires completing the following quest: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2410,7 +2701,10 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case QUESTWIN: // +Questwin
 					{
-						buf.append(L("Disallows those who`ve won the following quest"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those who`ve won the following quests: "));
+						else
+							buf.append(L("Disallows those who`ve won the following quest: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2448,13 +2742,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case RACE: // +races
 					{
-						buf.append(L("Disallows the following race"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following races: "));
+						else
+							buf.append(L("Disallows the following race: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case RACECAT: // +racecats
 					{
-						buf.append(L("Disallows the following racial category"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following racial categories: "));
+						else
+							buf.append(L("Disallows the following racial category: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
@@ -2470,7 +2770,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							boolean found=false;
 							if(className.length()>0)
 							{
-								final StringBuilder lvlHelp = levelHelp(V.get(v2),'+',L(skipFirstWord?"Only "+className+" ":"Allows only "+className+" "));
+								final StringBuilder lvlHelp = levelHelp(V.get(v2),'+',
+										skipFirstWord?L("Only @x1 ",className):L("Allows only @x1 ",className));
 								if(lvlHelp.length()>0)
 								{
 									v=v2;
@@ -2483,7 +2784,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							{
 								for(final SavedClass C : charClasses())
 								{
-									if(C.plusNameStart.startsWith(s))
+									if(C.plusNameStart.startsWith(s)
+									||C.plusIdStart.startsWith(s))
 									{
 										className = C.name;
 										found=true;
@@ -2511,7 +2813,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							boolean found=false;
 							if(className.length()>0)
 							{
-								final StringBuilder lvlHelp = levelHelp(V.get(v2),'-',"Disallows "+className+" ");
+								final StringBuilder lvlHelp = levelHelp(V.get(v2),'-',L("Disallows @x1 ",className));
 								if(lvlHelp.length()>0)
 								{
 									v=v2;
@@ -2524,7 +2826,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							{
 								for(final SavedClass C : charClasses())
 								{
-									if(C.minusNameStart.startsWith(s))
+									if(C.minusNameStart.startsWith(s)
+									||C.minusIdStart.startsWith(s))
 									{
 										className = C.name;
 										found = true;
@@ -2558,7 +2861,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							boolean found=false;
 							if(clanName.length()>0)
 							{
-								final StringBuilder lvlHelp = levelHelp(V.get(v2),'+',L(skipFirstWord?"Only "+clanName+" ":"Allows only "+clanName+" "));
+								final StringBuilder lvlHelp = levelHelp(V.get(v2),'+',
+										(skipFirstWord?L("Only @x1 ",clanName):L("Allows only @x1 ",clanName)));
 								if(lvlHelp.length()>0)
 								{
 									v=v2;
@@ -2595,7 +2899,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							boolean found=false;
 							if(clanName.length()>0)
 							{
-								final StringBuilder lvlHelp = levelHelp(V.get(v2),'-',"Disallows "+clanName+" ");
+								final StringBuilder lvlHelp = levelHelp(V.get(v2),'-',L("Disallows @x1 ",clanName));
 								if(lvlHelp.length()>0)
 								{
 									v=v2;
@@ -2629,7 +2933,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 
 				case _ANYCLASS: // -anyclass
 					{
-						buf.append(L((skipFirstWord?"L":"Requires l")+"evels in one of the following:  "));
+						buf.append(skipFirstWord?L("Levels in one of the following:  "):
+												L("Requires levels in one of the following:  "));
 						v=fromHereStartsWith(V,v,buf,key);
 						if(buf.toString().endsWith(", "))
 							buf.delete(buf.length()-2, buf.length());
@@ -2646,149 +2951,314 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					}
 					break;
 				case ADJSTRENGTH: // +adjstr
-					buf.append(L((skipFirstWord?"A":"Requires a")+" strength of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A strength of at least @x1.  ",num):
+											L("Requires a strength of at least @x1.  ",num));
 					break;
+				}
 				case ADJINTELLIGENCE: // +adjint
-					buf.append(L((skipFirstWord?"An":"Requires an")+" intelligence of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An intelligence of at least @x1.  ",num):
+											L("Requires an intelligence of at least @x1.  ",num));
 					break;
+				}
 				case ADJWISDOM: // +adjwis
-					buf.append(L((skipFirstWord?"A":"Requires a")+" wisdom of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A wisdom of at least @x1.  ",num):
+											L("Requires a wisdom of at least @x1.  ",num));
 					break;
+				}
 				case ADJDEXTERITY: // +adjdex
-					buf.append(L((skipFirstWord?"A":"Requires a")+" dexterity of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A dexterity of at least @x1.  ",num):
+											L("Requires a dexterity of at least @x1.  ",num));
 					break;
+				}
 				case ADJCONSTITUTION: // -adjcha
-					buf.append(L((skipFirstWord?"A":"Requires a")+" constitution of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A constitution of at least @x1.  ",num):
+											L("Requires a constitution of at least @x1.  ",num));
 					break;
+				}
 				case ADJCHARISMA: // +adjcha
-					buf.append(L((skipFirstWord?"A":"Requires a")+" charisma of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A charisma of at least @x1.  ",num):
+											L("Requires a charisma of at least @x1.  ",num));
 					break;
+				}
 				case _ADJSTRENGTH: // -adjstr
-					buf.append(L((skipFirstWord?"A":"Requires a")+" strength of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A strength of at most @x1.  ",num):
+											L("Requires a strength of at most @x1.  ",num));
 					break;
+				}
 				case _ADJINTELLIGENCE: // -adjint
-					buf.append(L((skipFirstWord?"An":"Requires an")+" intelligence of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An intelligence of at most @x1.  ",num):
+											L("Requires an intelligence of at most @x1.  ",num));
 					break;
+				}
 				case _ADJWISDOM: // -adjwis
-					buf.append(L((skipFirstWord?"A":"Requires a")+" wisdom of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A wisdom of at most @x1.  ",num):
+											L("Requires a wisdom of at most @x1.  ",num));
 					break;
+				}
 				case _ADJDEXTERITY: // -adjdex
-					buf.append(L((skipFirstWord?"A":"Requires a")+" dexterity of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A dexterity of at most @x1.  ",num):
+											L("Requires a dexterity of at most @x1.  ",num));
 					break;
+				}
 				case _ADJCONSTITUTION: // -adjcon
-					buf.append(L((skipFirstWord?"A":"Requires a")+" constitution of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A constitution of at most @x1.  ",num):
+											L("Requires a constitution of at most @x1.  ",num));
 					break;
+				}
 				case _ADJCHARISMA: // -adjcha
-					buf.append(L((skipFirstWord?"A":"Requires a")+" charisma of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A charisma of at most @x1.  ",num):
+											L("Requires a charisma of at most @x1.  ",num));
 					break;
+				}
 				case STRENGTH: // +str
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base strength of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base strength of at least @x1.  ",num):
+											L("Requires a base strength of at least @x1.  ",num));
 					break;
+				}
 				case INTELLIGENCE: // +int
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base intelligence of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base intelligence of at least @x1.  ",num):
+											L("Requires a base intelligence of at least @x1.  ",num));
 					break;
+				}
 				case WISDOM: // +wis
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base wisdom of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base wisdom of at least @x1.  ",num):
+											L("Requires a base wisdom of at least @x1.  ",num));
 					break;
+				}
 				case DEXTERITY: // +dex
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base dexterity of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base dexterity of at least @x1.  ",num):
+											L("Requires a base dexterity of at least @x1.  ",num));
 					break;
+				}
 				case CONSTITUTION: // +con
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base constitution of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base constitution of at least @x1.  ",num):
+											L("Requires a base constitution of at least @x1.  ",num));
 					break;
+				}
 				case CHARISMA: // +cha
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base charisma of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base charisma of at least @x1.  ",num):
+											L("Requires a base charisma of at least @x1.  ",num));
 					break;
+				}
 				case _STRENGTH: // -str
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base strength of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base strength of at most @x1.  ",num):
+											L("Requires a base strength of at most @x1.  ",num));
 					break;
+				}
 				case _INTELLIGENCE: // -int
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base intelligence of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base intelligence of at most @x1.  ",num):
+											L("Requires a base intelligence of at most @x1.  ",num));
 					break;
+				}
 				case _WISDOM: // -wis
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base wisdom of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base wisdom of at most @x1.  ",num):
+											L("Requires a base wisdom of at most @x1.  ",num));
 					break;
+				}
 				case _DEXTERITY: // -dex
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base dexterity of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base dexterity of at most @x1.  ",num):
+											L("Requires a base dexterity of at most @x1.  ",num));
 					break;
+				}
 				case _CONSTITUTION: // -con
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base constitution of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base constitution of at most @x1.  ",num):
+											L("Requires a base constitution of at most @x1.  ",num));
 					break;
+				}
 				case _CHARISMA: // -cha
-					buf.append(L((skipFirstWord?"A":"Requires a")+" base charisma of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A base charisma of at most @x1.  ",num):
+											L("Requires a base charisma of at most @x1.  ",num));
 					break;
+				}
 				case _CHANCE: // -chance
-					buf.append(L((skipFirstWord?"":"Allowed ")+" "+(100-(((++v)<V.size())?CMath.s_int(V.get(v)):0))+"% of the time.  "));
+				{
+					final String pct = ""+(100-(((++v)<V.size())?CMath.s_int(V.get(v)):0));
+					buf.append(skipFirstWord?L("@x1% of the time.  ",pct):L("Allowed @x1% of the time.  ",pct));
 					break;
+				}
 				case ABILITY: // +ability
-					buf.append(L((skipFirstWord?"A":"Requires a")+" magic/ability of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A magic/ability of at most @x1.  ",num):
+											L("Requires a magic/ability of at most @x1.  ",num));
 					break;
+				}
 				case _ABILITY: // -ability
-					buf.append(L((skipFirstWord?"A":"Requires a")+" magic/ability of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A magic/ability of at least @x1.  ",num):
+											L("Requires a magic/ability of at least @x1.  ",num));
 					break;
+				}
 				case VALUE: // +value
-					buf.append(L((skipFirstWord?"A":"Requires a")+" value of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A value of at most @x1.  ",num):
+											L("Requires a value of at most @x1.  ",num));
 					break;
+				}
 				case _VALUE: // -value
-					buf.append(L((skipFirstWord?"A":"Requires a")+" value of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A value of at least @x1.  ",num):
+											L("Requires a value of at least @x1.  ",num));
 					break;
+				}
 				case WEIGHT: // +weight
-					buf.append(L((skipFirstWord?"A":"Requires a")+" weight/encumbrance of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A weight/encumbrance of at most @x1.  ",num):
+											L("Requires a weight/encumbrance of at most @x1.  ",num));
 					break;
+				}
 				case _WEIGHT: // -weight
-					buf.append(L((skipFirstWord?"A":"Requires a")+" weight/encumbrance of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A weight/encumbrance of at least @x1.  ",num):
+											L("Requires a weight/encumbrance of at least @x1.  ",num));
 					break;
+				}
 				case ARMOR: // +armor
-					buf.append(L((skipFirstWord?"A":"Requires a")+" armor rating of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An armor rating of at most @x1.  ",num):
+											L("Requires an armor rating of at most @x1.  ",num));
 					break;
+				}
 				case _ARMOR: // -armor
-					buf.append(L((skipFirstWord?"A":"Requires a")+" armor rating of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An armor rating of at least @x1.  ",num):
+											L("Requires an armor rating of at least @x1.  ",num));
 					break;
+				}
 				case DAMAGE: // +damage
-					buf.append(L((skipFirstWord?"A":"Requires a")+" damage ability of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A damage ability of at most @x1.  ",num):
+											L("Requires a damage ability of at most @x1.  ",num));
 					break;
+				}
 				case _DAMAGE: // -damage
-					buf.append(L((skipFirstWord?"A":"Requires a")+" damage ability of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A damage ability of at least @x1.  ",num):
+											L("Requires a damage ability of at least @x1.  ",num));
 					break;
+				}
 				case ATTACK: // +attack
-					buf.append(L((skipFirstWord?"An":"Requires an")+" attack bonus of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An attack bonus of at most @x1.  ",num):
+											L("Requires an attack bonus of at most @x1.  ",num));
 					break;
+				}
 				case _ATTACK: // -attack
-					buf.append(L((skipFirstWord?"An":"Requires an")+" attack bonus of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("An attack bonus of at least @x1.  ",num):
+											L("Requires an attack bonus of at least @x1.  ",num));
 					break;
+				}
 				case AREA: // +Area
 					{
-						buf.append(L("Disallows the following area"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following areas: "));
+						else
+							buf.append(L("Disallows the following area: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _AREA: // -Area
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following area"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following areas: "):L("Requires the following areas: "));
+						else
+							buf.append(skipFirstWord?L("The following area: "):L("Requires the following area: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _PARENTAREA:
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following general area"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following general areas: "):L("Requires the following general areas: "));
+						else
+							buf.append(skipFirstWord?L("The following general area: "):L("Requires the following general area: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case PARENTAREA:
 					{
-						buf.append(L("Disallows the following general area"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following general areas: "));
+						else
+							buf.append(L("Disallows the following general area: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case AREABLURB: // +Areablurb
 					{
-						buf.append(L("Disallows the following area blurb"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following area blurbs: "));
+						else
+							buf.append(L("Disallows the following area blurb: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _AREABLURB: // -Areablurb
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following area blurb"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("The following area blurbs: "):L("Requires one of the following area blurbs: "));
+						else
+							buf.append(skipFirstWord?L("The following area blurb: "):L("Requires the following area blurb: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
@@ -2806,79 +3276,118 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case HOME: // +Home
 					{
-						buf.append(L("Disallows those whose home is the following area"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those whose home is the following areas: "));
+						else
+							buf.append(L("Disallows those whose home is the following area: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case PLANE: // +Plane
 					{
-						buf.append(L("Disallows those whose are on the following plane"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those whose who are on one of the following planes: "));
+						else
+							buf.append(L("Disallows those whose who are on the following plane: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _HOME: // -Home
 					{
-						buf.append(L((skipFirstWord?"From the":"Requires being from the")+" following area"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("From one of the following areas: "):L("Requires being from one of the following areas: "));
+						else
+							buf.append(skipFirstWord?L("From the following area: "):L("Requires being from the following area: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _PLANE: // -Plane
 					{
-						buf.append(L((skipFirstWord?"On the":"Requires being on the")+" following plane"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("On one of the following planes"):L("Requires being on one of the following planes: "));
+						else
+							buf.append(skipFirstWord?L("On the following plane"):L("Requires being on the following plane: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case _IFSTAT:
 					{
-						buf.append(L("Allows only those with "+(multipleQuals(V,v,"-")?"one of the following values":"the following value")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(L("Allows only those with one of the following values: "));
+						else
+							buf.append(L("Allows only those with the following value: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case IFSTAT:
 					{
-						buf.append(L("Disallows those with "+(multipleQuals(V,v,"-")?"one of the following values":"the following value")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those with one of the following values: "));
+						else
+							buf.append(L("Disallows those with the following value: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case SUBNAME:
 					{
-						buf.append(L("Disallows those with the following partial name"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those with the following partial names: "));
+						else
+							buf.append(L("Disallows those with the following partial name: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _SUBNAME:
 					{
-						buf.append(L("Allows only those with the following partial name"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Allows only those with the following partial names: "));
+						else
+							buf.append(L("Allows only those with the following partial name: "));
 						v=appendCommaList(buf,V,v,"+");
 					}
 					break;
 				case ITEM: // +Item
 					{
-						buf.append(L("Disallows those with the following item"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows those with the following items: "));
+						else
+							buf.append(L("Disallows those with the following item: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case WORN:
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following worn item"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(skipFirstWord?L("The following worn items: "):L("Requires the following worn items: "));
+						else
+							buf.append(skipFirstWord?L("The following worn item: "):L("Requires the following worn item: "));
 						v=appendCommaList(buf,V,v,"-");
 					}
 					break;
 				case _ITEM:
 					{
-						buf.append(L((skipFirstWord?"H":"Requires h")+"aving the following item"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Having the following items: "));
+						else
+							buf.append(L("Requires having the following item: "));
 						v=appendCommaList(buf,V,v);
 					}
 					break;
 				case _WORN: // -Worn
 					{
-						buf.append(L((skipFirstWord?"W":"Requires w")+"earing the following item"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+							buf.append(skipFirstWord?L("Wearing the following items: "):L("Requires wearing the following items: "));
+						else
+							buf.append(skipFirstWord?L("Wearing the following item: "):L("Requires wearing the following item: "));
 						v=appendCommaList(buf,V,v);
 					}
 					break;
 				case EFFECT: // +Effects
 					{
-						buf.append(L("Disallows the following activities/effect"+(multipleQuals(V,v,"-")?"s":"")+": "));
+						if(multipleQuals(V,v,"-"))
+							buf.append(L("Disallows the following activities/effects: "));
+						else
+							buf.append(L("Disallows the following activity/effect: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2901,7 +3410,16 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _EFFECT: // -Effects
 					{
-						buf.append(L((skipFirstWord?"P":"Requires p")+"articipation in the following activities/effect"+(multipleQuals(V,v,"+")?"s":"")+": "));
+						if(multipleQuals(V,v,"+"))
+						{
+							buf.append(skipFirstWord?L("Participation in the following activities/effects: "):
+													L("Requires participation in the following activities/effects: "));
+						}
+						else
+						{
+							buf.append(skipFirstWord?L("Participation in the following activity/effect: "):
+													L("Requires participation in the following activity/effect: "));
+						}
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2953,7 +3471,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case _FACTION: // -faction
 					{
-						buf.append(L((skipFirstWord?"The":"Requires the")+" following: "));
+						buf.append(skipFirstWord?L("The following: "):L("Requires the following: "));
 						for(int v2=v+1;v2<V.size();v2++)
 						{
 							final String str2=V.get(v2);
@@ -2986,9 +3504,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case WEAPONCLASS: // +weaponclass
 					{
 						if(key == ZapperKey._WEAPONTYPE )
-							buf.append(L((skipFirstWord?"The":"Requires the")+" following type of weapon(s): "));
+							buf.append(skipFirstWord?L("The following type of weapon(s): "):L("Requires the following type of weapon(s): "));
 						else
-							buf.append(L((skipFirstWord?"The":"Disallows the")+" following type of weapon(s): "));
+							buf.append(skipFirstWord?L("The following type of weapon(s): "):L("Disallows the following type of weapon(s): "));
 						final String cw=(key == ZapperKey._WEAPONTYPE )?"+":"-";
 						for(int v2=v+1;v2<V.size();v2++)
 						{
@@ -3009,13 +3527,21 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					}
 					break;
 				case _GROUPSIZE: // -groupsize
-					buf.append(L((skipFirstWord?"A":"Requires a")+" group size of at most @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A group size of at most @x1.  ",num):
+											L("Requires a group size of at most @x1.  ",num));
 					break;
+				}
 				case GROUPSIZE: // +groupsize
-					buf.append(L((skipFirstWord?"A":"Requires a")+" group size of at least @x1.  ",((++v)<V.size())?V.get(v):"0"));
+				{
+					final String num = ((++v)<V.size())?V.get(v):"0";
+					buf.append(skipFirstWord?L("A group size of at least @x1.  ",num):
+												L("Requires a group size of at least @x1.  ",num));
 					break;
+				}
 				case _IF: // -if
-					buf.append(L((skipFirstWord?"n":"Requires n")+"ot meeting the following condition(s):"));
+					buf.append(skipFirstWord?L("not meeting the following condition(s):"):L("Requires not meeting the following condition(s):"));
 					for(int v2=v+1;v2<V.size();v2++)
 					{
 						final String str2=V.get(v2);
@@ -3026,7 +3552,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					}
 					break;
 				case IF: // +if
-					buf.append(L((skipFirstWord?"m":"Requires m")+"meets the following condition(s):"));
+					buf.append(skipFirstWord?L("meets the following condition(s):"):L("Requires meets the following condition(s):"));
 					for(int v2=v+1;v2<V.size();v2++)
 					{
 						final String str2=V.get(v2);
@@ -3037,16 +3563,16 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					}
 					break;
 				case OFFICER:
-					buf.append(L((skipFirstWord?"Being":"Requires being")+" an officer of the law "));
+					buf.append(skipFirstWord?L("Being an officer of the law "):L("Requires being an officer of the law "));
 					break;
 				case _OFFICER:
-					buf.append(L((skipFirstWord?"Not":"Disallows being")+" an officer of the law "));
+					buf.append(skipFirstWord?L("Not an officer of the law "):L("Disallows being an officer of the law "));
 					break;
 				case JUDGE:
-					buf.append(L((skipFirstWord?"Being":"Requires being")+" a legal judge "));
+					buf.append(skipFirstWord?L("Being a legal judge "):L("Requires being a legal judge "));
 					break;
 				case _JUDGE:
-					buf.append(L((skipFirstWord?"Not":"Disallows being")+" a lega judge "));
+					buf.append(skipFirstWord?L("Not a lega judge "):L("Disallows being a lega judge "));
 					break;
 				case SUBOP:
 					// this line intentionally left blank
@@ -3122,14 +3648,6 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				return true;
 		}
 		else
-		if(o instanceof Pair)
-		{
-			@SuppressWarnings("unchecked")
-			final Pair<Integer,Integer> p=(Pair<Integer,Integer>)o;
-			if((int)Math.round(CMath.floor(CMath.div(num,p.second.intValue())))==p.first.intValue())
-				return true;
-		}
-		else
 		if(o instanceof Triad)
 		{
 			@SuppressWarnings("unchecked")
@@ -3137,7 +3655,47 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			if((num % p.second.intValue())==p.first.intValue())
 				return true;
 		}
+		else
+		if(o instanceof Pair)
+		{
+			@SuppressWarnings("unchecked")
+			final Pair<Integer,Integer> p=(Pair<Integer,Integer>)o;
+			if((int)Math.round(CMath.floor(CMath.div(num,p.second.intValue())))==p.first.intValue())
+				return true;
+		}
 		return false;
+	}
+
+	protected final void addDateValues(final Object o, final List<Integer> vals, final int min, final int max)
+	{
+		if(o instanceof Integer)
+			vals.add((Integer)o);
+		else
+		if(o instanceof Triad)
+		{
+			@SuppressWarnings("unchecked")
+			final Triad<Integer,Integer,String> p=(Triad<Integer,Integer,String>)o;
+			if(min == 0)
+			{
+				for(int i=p.first.intValue();i<=max;i+=p.second.intValue())
+					vals.add(Integer.valueOf(i));
+			}
+			else
+			{
+				int firstVal = min - (min % p.second.intValue()) + p.first.intValue() ;
+				if(firstVal <= min)
+					firstVal += p.second.intValue();
+				for(int i=firstVal;i<=max;i+=p.second.intValue())
+					vals.add(Integer.valueOf(i));
+			}
+		}
+		else
+		if(o instanceof Pair)
+		{
+			@SuppressWarnings("unchecked")
+			final Pair<Integer,Integer> p=(Pair<Integer,Integer>)o;
+			vals.add(Integer.valueOf(min+(p.second.intValue() * p.first.intValue())));
+		}
 	}
 
 	@Override
@@ -3162,6 +3720,110 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 		}
 		errorSink.add("No valid zapper codes found.");
 		return false;
+	}
+
+	private XHashSet<String> populateRequiredRaces(final CompiledZMaskEntry[] eset, final Set<String> allRaces, final Map<String,List<String>> catMap)
+	{
+		final XHashSet<String> subResult = new XHashSet<String>();
+		for(int i=0;i<eset.length;i++)
+		{
+			switch(eset[i].maskType())
+			{
+			case RACE: // allow all races except...
+				subResult.addAll(allRaces);
+				for(final Object o : eset[i].parms())
+					subResult.remove(o.toString());
+				break;
+			case _RACE: // only allow the following races...
+				for(final Object o : eset[i].parms())
+					subResult.add(o.toString());
+				break;
+			case RACECAT: // allow all races of all categories except ...
+				subResult.addAll(allRaces);
+				for(final Object o : eset[i].parms())
+				{
+					final String racialCat = o.toString().toLowerCase();
+					final List<String> subRaces = catMap.get(racialCat);
+					if(subRaces != null)
+						subResult.removeAll(subRaces);
+				}
+				break;
+			case _RACECAT: // only allow races of the following categories
+				for(final Object o : eset[i].parms())
+				{
+					final String racialCat = o.toString().toLowerCase();
+					final List<String> subRaces = catMap.get(racialCat);
+					if(subRaces != null)
+						subResult.addAll(subRaces);
+				}
+				break;
+			default:
+				break;
+			}
+		}
+		return subResult;
+	}
+
+	final Set<ZapperKey> RACE_RELEVANT_KEYS =new XHashSet<ZapperKey>(new ZapperKey[] {ZapperKey.RACE,ZapperKey._RACE,ZapperKey.RACECAT,ZapperKey._RACECAT});
+
+	@Override
+	public Set<Race> getRequiredRaces(final CompiledZMask mask)
+	{
+		boolean foundEntry=false;
+		for(int i=0;i<mask.entries().length && !foundEntry;i++)
+		{
+			final CompiledZMaskEntry[] set = mask.entries()[i];
+			for(int i2=0;i2<set.length;i2++)
+			{
+				if(RACE_RELEVANT_KEYS.contains(set[i2].maskType()))
+				{
+					foundEntry=true;
+					break;
+				}
+			}
+		}
+		if(!foundEntry)
+			return new HashSet<Race>();
+		final Map<String, Race> allRaces = new HashMap<String,Race>();
+		final TreeMap<String,List<String>> catMap = new TreeMap<String, List<String>>();
+		for(final Enumeration<Race> r = CMClass.races(); r.hasMoreElements(); )
+		{
+			final Race R = r.nextElement();
+			allRaces.put(R.name(), R);
+			final String lowerCatName = R.racialCategory().toLowerCase();
+			if(!catMap.containsKey(lowerCatName))
+				catMap.put(lowerCatName, new ArrayList<String>());
+			catMap.get(lowerCatName).add(R.name());
+		}
+		final XHashSet<String> races;
+		if(mask.entries().length<3)
+			races = populateRequiredRaces(mask.entries()[0], allRaces.keySet(), catMap);
+		else
+		{
+			races = new XHashSet<String>();
+			boolean lastConnectorNot = false;
+			for(int i=0;i<mask.entries().length;i+=2)
+			{
+				final XHashSet<String> subResult = populateRequiredRaces(mask.entries()[i], allRaces.keySet(), catMap);
+				if(lastConnectorNot)
+					subResult.invert(allRaces.keySet());
+				races.addAll(subResult);
+				if(i==mask.entries().length-1)
+					break;
+				final CompiledZMaskEntry entry = mask.entries()[i+1][0];
+				if(entry.maskType()==MaskingLibrary.ZapperKey._OR)
+					lastConnectorNot=true;
+				else
+				if(entry.maskType()==MaskingLibrary.ZapperKey.OR)
+					lastConnectorNot=false;
+				else
+					Log.errOut("Badly compiled zappermask");
+			}
+		}
+		final Set<Race> finalSet = new HashSet<Race>();
+		for(final String name : races)
+			finalSet.add(allRaces.get(name));
+		return finalSet;
 	}
 
 	@Override
@@ -3789,7 +4451,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 								{
 									for(final SavedClass C : charClasses())
 									{
-										if(C.plusNameStart.startsWith(str2))
+										if(C.plusNameStart.startsWith(str2)
+										||(C.plusIdStart.startsWith(str2)))
 										{
 											charClassC = C;
 											found=true;
@@ -3801,7 +4464,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 								{
 									for(final SavedClass C : charClasses())
 									{
-										if(C.minusNameStart.startsWith(str2))
+										if(C.minusNameStart.startsWith(str2)
+										||C.minusIdStart.startsWith(str2))
 										{
 											charClassC = C;
 											found=true;
@@ -4031,6 +4695,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					buildRoomFlag=true;
 				//$FALL-THROUGH$
 				case _TATTOO: // -Tattoos
+				case _TAG: // -Tag
 				case _MOOD: // -Mood
 				case _ACCCHIEVE: // -Accchieves
 				case _EXPERTISE: // -expertise
@@ -4263,6 +4928,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					buildRoomFlag=true;
 				//$FALL-THROUGH$
 				case TATTOO: // +Tattoos
+				case TAG: // +Tag
 				case MOOD: // +Mood
 				case ACCCHIEVE: // +Accchieves
 				case EXPERTISE: // +expertise
@@ -4439,9 +5105,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							else
 							if((str2.startsWith("-"))||(str2.startsWith("+")))
 							{
-								final int code=CMLib.flags().getDispositionIndex(str2.substring(1));
-								if(code>=0)
-									parms.add(Integer.valueOf((int)CMath.pow(2,code)));
+								final Disposition d=CMLib.flags().getDisposition(str2.substring(1));
+								if(d != null)
+									parms.add(Integer.valueOf(d.getMask()));
 							}
 							v=V.size();
 						}
@@ -4463,9 +5129,9 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							else
 							if((str2.startsWith("-"))||(str2.startsWith("+")))
 							{
-								final int code=CMLib.flags().getSensesIndex(str2.substring(1));
-								if(code>=0)
-									parms.add(Integer.valueOf((int)CMath.pow(2,code)));
+								final Senses s=CMLib.flags().getSenses(str2.substring(1));
+								if(s != null)
+									parms.add(Integer.valueOf(s.getMask()));
 							}
 							v=V.size();
 						}
@@ -4608,8 +5274,12 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case DAY: // +DAY
 				case _DAY: // -DAY
 				case DAYOFYEAR: // +DAYOFYEAR
-				case _DAYOFYEAR: // -DAY
+				case _DAYOFYEAR: // -DAYOFYEAR
 					{
+						// three data formats supported:
+						// -MONTH +5 (the month numbered 5)
+						// -DAY +3rd 5 -- no earthly idea
+						// -MONTH +3 of 5 - 3rd of every 5 months
 						final ArrayList<Object> parms=new ArrayList<Object>();
 						buildRoomFlag=true;
 						for(int v2=v+1;v2<V.size();v2++)
@@ -4637,7 +5307,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 										if(amt > 0)
 										{
 											parms.add(new Pair<Integer,Integer>(
-													Integer.valueOf(amt-1), // because 0 is the first X
+													Integer.valueOf(amt), //-1 because 0 is the first X -- so what?
 													Integer.valueOf(CMath.s_int(nstr.trim()))));
 										}
 									}
@@ -4649,7 +5319,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 										{
 											parms.add(new Triad<Integer,Integer,String>(
 													Integer.valueOf(CMath.s_int(lstr3)),
-													Integer.valueOf(amt-1), // // because 0 is the first in every X
+													Integer.valueOf(amt), // -1 because 0 is the first in every X -- how is that an excuse?
 													null));
 										}
 									}
@@ -4735,10 +5405,21 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 							else
 							if((str2.startsWith("-"))||(str2.startsWith("+")))
 							{
-								final int x=str2.indexOf('=');
+								int x=str2.indexOf('=');
 								if(x>0)
 								{
-									parms.add(str2.toUpperCase().substring(1, x));
+									if((x>2)&&("!&|<>".indexOf(str2.charAt(x-1))>=0))
+									{
+										parms.add(str2.toUpperCase().substring(1, x-1));
+										parms.add(Character.valueOf(str2.charAt(x-1)));
+									}
+									else
+									{
+										parms.add(str2.toUpperCase().substring(1, x));
+										parms.add(Character.valueOf('='));
+										if((x<str2.length()-1)&&(str2.charAt(x+1)=='='))
+											x++;
+									}
 									parms.add(str2.substring(x+1));
 								}
 							}
@@ -4886,7 +5567,7 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 								catch(final ScriptParseException spe)
 								{
 									Log.errOut("MUDZapper","Script parse Exception for "+str2);
-									Log.errOut("MUDZapper",spe);
+									//Log.errOut("MUDZapper",spe);
 								}
 							}
 							v=V.size();
@@ -5084,6 +5765,281 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			break;
 		}
 		return false;
+	}
+
+	@Override
+	public boolean maskCheckDateEntries(final CompiledZMask cset, final TimeClock C)
+	{
+		if(C==null)
+			return true;
+		if((cset==null)||(cset.empty())||(cset.entries().length<1))
+			return true;
+		getMaskCodes();
+		if(cset.entries().length<3)
+			return maskCheckDateEntries(cset.entries()[0], C);
+		else
+		{
+			boolean lastValue = false;
+			boolean lastConnectorNot = false;
+			for(int i=0;i<cset.entries().length;i+=2)
+			{
+				boolean subResult =  maskCheckDateEntries(cset.entries()[i],C);
+				if(lastConnectorNot)
+					subResult = !subResult;
+				lastValue = lastValue || subResult;
+				if(i==cset.entries().length-1)
+					return lastValue;
+				final CompiledZMaskEntry entry = cset.entries()[i+1][0];
+				if(entry.maskType()==MaskingLibrary.ZapperKey._OR)
+					lastConnectorNot=true;
+				else
+				if(entry.maskType()==MaskingLibrary.ZapperKey.OR)
+					lastConnectorNot=false;
+				else
+					Log.errOut("Badly compiled zappermask @ "+C.name());
+			}
+			return lastValue;
+		}
+	}
+
+	protected boolean maskCheckDateEntries(final CompiledZMaskEntry[] set, final TimeClock C)
+	{
+		for(final CompiledZMaskEntry entry : set)
+		{
+			try
+			{
+				switch(entry.maskType())
+				{
+				case HOUR: // +HOUR
+					{
+						final int num = C.getHourOfDay();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _HOUR: // -HOUR
+					{
+						boolean found=false;
+						final int num = C.getHourOfDay();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHYEAR: // +BIRTHYEAR
+				case YEAR: // +YEAR
+					{
+						final int num = C.getYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHYEAR: // -BIRTHYEAR
+				case _YEAR: // -YEAR
+					{
+						boolean found=false;
+						final int num = C.getYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHWEEK: // +BIRTHWEEK
+				case WEEK: // +WEEK
+					{
+						final int num = C.getWeekOfMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHWEEK: // -BIRTHWEEK
+				case _WEEK: // -WEEK
+					{
+						boolean found=false;
+						final int num = C.getWeekOfMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHSEASON: // +birthseason
+				case SEASON: // +season
+					{
+						final int num = C.getSeasonCode().ordinal();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHSEASON: // -birthseason
+				case _SEASON: // -season
+					{
+						boolean found=false;
+						final int num = C.getSeasonCode().ordinal();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHMONTH:
+				case MONTH:
+					{
+						final int num = C.getMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHMONTH:
+				case _MONTH:
+					{
+						boolean found=false;
+						final int num = C.getMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHWEEKOFYEAR:
+				case WEEKOFYEAR:
+					{
+						final int num = C.getWeekOfYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHWEEKOFYEAR:
+				case _WEEKOFYEAR:
+					{
+						boolean found=false;
+						final int num = C.getWeekOfYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHDAY:
+				case DAY:
+					{
+						final int num = C.getDayOfMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHDAY:
+				case _DAY:
+					{
+						boolean found=false;
+						final int num = C.getDayOfMonth();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case BIRTHDAYOFYEAR:
+				case DAYOFYEAR:
+					{
+						final int num = C.getDayOfYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+								return false;
+						}
+					}
+					break;
+				case _BIRTHDAYOFYEAR:
+				case _DAYOFYEAR:
+					{
+						boolean found=false;
+						final int num = C.getDayOfYear();
+						for(final Object o : entry.parms())
+						{
+							if(isDateMatch(o,num))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				default:
+					break;
+				}
+			}
+			catch(final Exception e)
+			{}
+		}
+		return true;
 	}
 
 	protected boolean maskCheckSubEntries(final CompiledZMaskEntry[] set, final Environmental E, final boolean actual,
@@ -5465,6 +6421,30 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						}
 					}
 					break;
+				case _TAG: // -tag
+					{
+						boolean found=false;
+						for(final Object o : entry.parms())
+						{
+							if(mob.hasTag((String)o))
+							{
+								found = true;
+								break;
+							}
+						}
+						if(!found)
+							return false;
+					}
+					break;
+				case TAG: // +tag
+					{
+						for(final Object o : entry.parms())
+						{
+							if(mob.hasTag((String)o))
+								return false;
+						}
+					}
+					break;
 				case WEAPONTYPE: // +weapontype
 					{
 						final Environmental W=(E instanceof MOB) ? ((MOB)E).fetchWieldedItem() : E;
@@ -5716,6 +6696,20 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case _SKILL: // -skill
 					{
 						boolean found=false;
+						if(E instanceof SpellHolder)
+						{
+							final SpellHolder spellE = (SpellHolder)E;
+							final String lowerSpellList = spellE.getSpellList().toLowerCase();
+							for(int v=0;v<entry.parms().length-1;v+=2)
+							{
+								if(lowerSpellList.indexOf(((String)entry.parms()[v]).toLowerCase())>=0)
+								{
+									found = true;
+									break;
+								}
+							}
+						}
+						else
 						for(int v=0;v<entry.parms().length-1;v+=2)
 						{
 							final Ability A=mob.fetchAbility((String)entry.parms()[v]);
@@ -5732,6 +6726,24 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case _SKILLFLAG: // -skillflag
 					{
 						boolean found=false;
+						if(E instanceof SpellHolder)
+						{
+							final SpellHolder spellE = (SpellHolder)E;
+							for(final Object o : entry.parms())
+							{
+								for(final Ability A : spellE.getSpells())
+								{
+									if(evaluateSkillFlagObject(o,A))
+									{
+										found = true;
+										break;
+									}
+								}
+								if(found)
+									break;
+							}
+						}
+						else
 						for(final Object o : entry.parms())
 						{
 							for(final Enumeration<Ability> a=mob.allAbilities();a.hasMoreElements();)
@@ -5752,6 +6764,17 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case SKILL: // +skill
 					{
+						if(E instanceof SpellHolder)
+						{
+							final SpellHolder spellE = (SpellHolder)E;
+							final String lowerSpellList = spellE.getSpellList().toLowerCase();
+							for(int v=0;v<entry.parms().length-1;v+=2)
+							{
+								if(lowerSpellList.indexOf(((String)entry.parms()[v]).toLowerCase())>=0)
+									return false;
+							}
+						}
+						else
 						for(int v=0;v<entry.parms().length-1;v+=2)
 						{
 							final Ability A=mob.fetchAbility((String)entry.parms()[v]);
@@ -5762,6 +6785,19 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					break;
 				case SKILLFLAG: // +skillflag
 					{
+						if(E instanceof SpellHolder)
+						{
+							final SpellHolder spellE = (SpellHolder)E;
+							for(final Object o : entry.parms())
+							{
+								for(final Ability A : spellE.getSpells())
+								{
+									if(evaluateSkillFlagObject(o,A))
+										return false;
+								}
+							}
+						}
+						else
 						for(final Object o : entry.parms())
 						{
 							for(final Enumeration<Ability> a=mob.allAbilities();a.hasMoreElements();)
@@ -6220,7 +7256,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						final MudHost host=CMLib.host();
 						for(final Object o : entry.parms())
 						{
-							if(host.getPort()==((Integer)o).intValue())
+							if((host.getPort()==((Integer)o).intValue())
+							||(host.getPublicPort()==((Integer)o).intValue()))
 								return false;
 						}
 					}
@@ -6231,7 +7268,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						boolean found=false;
 						for(final Object o : entry.parms())
 						{
-							if(host.getPort()==((Integer)o).intValue())
+							if((host.getPort()==((Integer)o).intValue())
+							||(host.getPublicPort()==((Integer)o).intValue()))
 							{
 								found=true;
 								break;
@@ -7630,9 +8668,12 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						boolean found=false;
 						if(E instanceof Physical)
 						{
-							for(int i=0;i<entry.parms().length;i+=2)
+							for(int i=0;i<entry.parms().length;i+=3)
 							{
-								if(CMLib.coffeeMaker().getAnyGenStat((Physical)E,(String)entry.parms()[i]).equalsIgnoreCase((String)entry.parms()[i+1]))
+								final char c = ((Character)entry.parms()[i+1]).charValue();
+								final String statVal = CMLib.coffeeMaker().getAnyGenStat((Physical)E,(String)entry.parms()[i]);
+								final String compVal = (String)entry.parms()[i+2];
+								if(ifStatCheck(statVal,c,compVal))
 								{
 									found=true;
 									break;
@@ -7641,9 +8682,12 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						}
 						else
 						{
-							for(int i=0;i<entry.parms().length;i+=2)
+							for(int i=0;i<entry.parms().length;i+=3)
 							{
-								if(E.getStat((String)entry.parms()[i]).equalsIgnoreCase((String)entry.parms()[i+1]))
+								final char c = ((Character)entry.parms()[i+1]).charValue();
+								final String statVal = E.getStat((String)entry.parms()[i]);
+								final String compVal = (String)entry.parms()[i+2];
+								if(ifStatCheck(statVal,c,compVal))
 								{
 									found=true;
 									break;
@@ -7658,17 +8702,23 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 					{
 						if(E instanceof Physical)
 						{
-							for(int i=0;i<entry.parms().length;i+=2)
+							for(int i=0;i<entry.parms().length;i+=3)
 							{
-								if(CMLib.coffeeMaker().getAnyGenStat((Physical)E,(String)entry.parms()[i]).equalsIgnoreCase((String)entry.parms()[i+1]))
+								final char c = ((Character)entry.parms()[i+1]).charValue();
+								final String statVal = CMLib.coffeeMaker().getAnyGenStat((Physical)E,(String)entry.parms()[i]);
+								final String compVal = (String)entry.parms()[i+2];
+								if(ifStatCheck(statVal,c,compVal))
 									return false;
 							}
 						}
 						else
 						{
-							for(int i=0;i<entry.parms().length;i+=2)
+							for(int i=0;i<entry.parms().length;i+=3)
 							{
-								if(E.getStat((String)entry.parms()[i]).equalsIgnoreCase((String)entry.parms()[i+1]))
+								final char c = ((Character)entry.parms()[i+1]).charValue();
+								final String statVal = E.getStat((String)entry.parms()[i]);
+								final String compVal = (String)entry.parms()[i+2];
+								if(ifStatCheck(statVal,c,compVal))
 									return false;
 							}
 						}
@@ -7865,6 +8915,341 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			}
 		}
 		return true;
+	}
+
+	protected int getTimeValue(final TimeClock C, final ZapperKey key)
+	{
+		switch(key)
+		{
+		case WEEK/*ofmonth*/:
+		case _WEEK/*ofmonth*/:
+			return C.getWeekOfMonth();
+		case DAYOFYEAR:
+		case _DAYOFYEAR:
+			return C.getDayOfYear();
+		default:
+			return C.get(toTimePeriod(key));
+		}
+	}
+
+	protected int getTimeMax(final TimeClock C, final ZapperKey key)
+	{
+		switch(key)
+		{
+		case WEEK/*ofmonth*/:
+		case _WEEK/*ofmonth*/:
+			if(C.getDaysInWeek()<1)
+				return 0;
+			return (C.getDaysInMonth() / C.getDaysInWeek())-1;
+		case DAYOFYEAR:
+		case _DAYOFYEAR:
+			return C.getDaysInYear();
+		default:
+			return C.getMax(toTimePeriod(key));
+		}
+	}
+
+	protected TimePeriod toTimePeriod(final ZapperKey key)
+	{
+		switch(key)
+		{
+		case HOUR:
+		case _HOUR:
+			return TimePeriod.HOUR;
+		case YEAR:
+		case _YEAR:
+			return TimePeriod.YEAR;
+		case MONTH:
+		case _MONTH:
+			return TimePeriod.MONTH;
+		case SEASON:
+		case _SEASON:
+			return TimePeriod.SEASON;
+		case WEEK/*ofmonth*/:
+		case _WEEK/*ofmonth*/:
+		case WEEKOFYEAR:
+		case _WEEKOFYEAR:
+			return TimePeriod.WEEK;
+		case DAY:
+		case _DAY:
+		case DAYOFYEAR:
+		case _DAYOFYEAR:
+			return TimePeriod.DAY;
+		case BIRTHDAY:
+		case _BIRTHDAY:
+		case BIRTHDAYOFYEAR:
+		case _BIRTHDAYOFYEAR:
+			return TimePeriod.DAY;
+		case BIRTHSEASON:
+		case _BIRTHSEASON:
+			return TimePeriod.SEASON;
+		case BIRTHWEEK:
+		case _BIRTHWEEK:
+		case BIRTHWEEKOFYEAR:
+		case _BIRTHWEEKOFYEAR:
+			return TimePeriod.WEEK;
+		case BIRTHYEAR:
+		case _BIRTHYEAR:
+			return TimePeriod.YEAR;
+		case BIRTHMONTH:
+		case _BIRTHMONTH:
+			return TimePeriod.MONTH;
+		default:
+			return null;
+		}
+	}
+
+	protected boolean useBirthTimePeriod(final ZapperKey key)
+	{
+		switch(key)
+		{
+		case BIRTHDAY:
+		case _BIRTHDAY:
+		case BIRTHDAYOFYEAR:
+		case _BIRTHDAYOFYEAR:
+		case BIRTHSEASON:
+		case _BIRTHSEASON:
+		case BIRTHWEEK:
+		case _BIRTHWEEK:
+		case BIRTHWEEKOFYEAR:
+		case _BIRTHWEEKOFYEAR:
+		case BIRTHYEAR:
+		case _BIRTHYEAR:
+		case BIRTHMONTH:
+		case _BIRTHMONTH:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	protected boolean containsMaskRange(final CompiledZMaskEntry[] sset, final TimePeriod P)
+	{
+		for(final CompiledZMaskEntry entry : sset)
+			if(toTimePeriod(entry.maskType()) == P)
+				return true;
+		return false;
+	}
+
+	protected TimeClock dateMaskSubEntryToNextTimeClock(final Physical pP, final CompiledZMaskEntry[] set, final boolean[] not)
+	{
+		final CompiledZMaskEntry[] sset = Arrays.copyOf(set, set.length);
+		Arrays.sort(sset, new Comparator<CompiledZMaskEntry>()
+		{
+			@Override
+			public int compare(final CompiledZMaskEntry o1, final CompiledZMaskEntry o2)
+			{
+				final TimePeriod p1 = toTimePeriod(o1.maskType());
+				final TimePeriod p2 = toTimePeriod(o2.maskType());
+				if(p1.getIncrement()<p2.getIncrement())
+					return -1;
+				if(p1.getIncrement()>p2.getIncrement())
+					return 1;
+				return 0;
+			}
+		});
+		final TimeClock nowC = CMLib.time().homeClock(pP);
+		final TimeClock C = (TimeClock)nowC.copyOf();
+		if((pP instanceof MOB)&&(((MOB)pP).playerStats()!=null))
+		{
+			final List<CompiledZMaskEntry> bdEntries = new ArrayList<CompiledZMaskEntry>(3);
+			for(final CompiledZMaskEntry entry : set)
+			{
+				if(useBirthTimePeriod(entry.maskType()))
+					bdEntries.add(entry);
+			}
+			if((bdEntries.size()>0) && (!maskCheck(bdEntries.toArray(new CompiledZMaskEntry[bdEntries.size()]), pP, true)))
+				return null;
+		}
+		final Map<TimePeriod, List<Integer>> okVals = new HashMap<TimePeriod, List<Integer>>();
+		for(final CompiledZMaskEntry entry : sset)
+		{
+			try
+			{
+				final TimePeriod period = toTimePeriod(entry.maskType());
+				if((period == null)||useBirthTimePeriod(entry.maskType()))
+					continue;
+				List<Integer> okV = okVals.get(period);
+				if(okV == null)
+				{
+					okV = new ArrayList<Integer>();
+					okVals.put(period, okV);
+				}
+				final int min = (period == TimePeriod.YEAR)?C.get(period):C.getMin(period);
+				final int max = (period == TimePeriod.YEAR)?C.get(period)+100:getTimeMax(C,entry.maskType());
+				for(final Object o : entry.parms())
+					addDateValues(o, okV, min, max);
+			}
+			catch (final NullPointerException n)
+			{
+			}
+		}
+		for(final CompiledZMaskEntry entry : sset)
+		{
+			try
+			{
+				final TimePeriod period = toTimePeriod(entry.maskType());
+				if((period == null)||useBirthTimePeriod(entry.maskType()))
+					continue;
+				final List<Integer> okV = okVals.get(period);
+				if(okV == null) // if null, anything will do!
+					continue;
+				final int max = (period == TimePeriod.YEAR)?(C.get(period)+100):
+								1+getTimeMax(C,entry.maskType());
+				boolean useNot = !entry.maskType().name().startsWith("_");
+				useNot = (not == null || (!not[0])) ? useNot : !useNot;
+				Integer perI = Integer.valueOf(getTimeValue(C,entry.maskType()));
+				if(useNot)
+				{
+					for(int i=0;i<=max;i++) // time for brute force
+					{
+						if(!okV.contains(perI))
+							break;
+						else
+						{
+							C.bump(period, 1);
+							perI = Integer.valueOf(getTimeValue(C,entry.maskType()));
+						}
+					}
+				}
+				else
+				if(!okV.contains(perI))
+				{
+					int bump = Integer.MAX_VALUE;
+					for(final Integer I : okV)
+					{
+						final int bmp;
+						if((I.intValue()>perI.intValue())||(period == TimePeriod.YEAR))
+							bmp = I.intValue()-perI.intValue();
+						else
+						{
+							if(period == TimePeriod.HOUR)
+								bmp = 1+(max - perI.intValue()) + I.intValue();
+							else
+								bmp = (max - perI.intValue()) + I.intValue();
+						}
+						if(bmp < bump)
+						{
+							bump = bmp;
+							if(bump < 2)
+								break;
+						}
+					}
+					if(bump != Integer.MAX_VALUE)
+						C.bump(period, bump);
+				}
+				// if months matter, set days and lower to min
+				{
+					for(final TimePeriod P : TimePeriod.values())
+					{
+						if((P.getIncrement() < period.getIncrement())
+						&&(!containsMaskRange(sset,P)))
+						{
+							switch(P)
+							{
+							case DAY: // period is month, week, year, etc
+								if(period == TimePeriod.WEEK)
+									C.set(TimePeriod.DAY, (C.getWeekOfMonth()*C.getDaysInWeek())+1);
+								else
+								if(!containsMaskRange(sset,TimePeriod.WEEK))
+									C.set(P, C.getMin(P));
+								break;
+							case MONTH: // period must be year
+							case HOUR: // period is year, month, day, etc
+								C.set(P, C.getMin(P));
+								break;
+							default:
+								break;
+							}
+						}
+					}
+				}
+			}
+			catch (final NullPointerException n)
+			{
+			}
+		}
+		return C;
+	}
+
+	@Override
+	public TimeClock dateMaskToExpirationTimeClock(final Physical P, final CompiledZMask cset)
+	{
+		final Pair<CompiledZMaskEntry[], TimeClock> clock = dateMasksToNextTimeClock(P, cset);
+		if((clock == null)||(clock.second==null))
+			return null;
+		TimePeriod lowestPeriodC = null;
+		ZapperKey lowestKey = null;
+		for(int i=0;i<clock.first.length;i++)
+		{
+			final CompiledZMaskEntry entry = clock.first[i];
+			final TimePeriod period = toTimePeriod(entry.maskType());
+			if((period == null)||(period==TimePeriod.ALLTIME))
+				continue;
+			if((lowestPeriodC == null)
+			||(lowestPeriodC.getIncrement()>period.getIncrement()))
+			{
+				lowestPeriodC = period;
+				lowestKey = entry.maskType();
+			}
+		}
+
+		if(lowestPeriodC == null)
+			return clock.second;
+		final TimeClock C = (TimeClock)clock.second.copyOf();
+		final int max = (lowestPeriodC == TimePeriod.YEAR)?C.get(lowestPeriodC)+100:getTimeMax(C,lowestKey);
+		for(int i=0;i<max;i++)
+		{
+			C.bump(lowestPeriodC, 1);
+			if(!maskCheckDateEntries(clock.first, C))
+				return C;
+		}
+		return clock.second;
+	}
+
+	@Override
+	public TimeClock dateMaskToNextTimeClock(final Physical P, final CompiledZMask cset)
+	{
+		final Pair<CompiledZMaskEntry[], TimeClock> clock = dateMasksToNextTimeClock(P, cset);
+		if((clock == null)||(clock.second==null))
+			return null;
+		return clock.second;
+	}
+
+	protected Pair<CompiledZMaskEntry[], TimeClock> dateMasksToNextTimeClock(final Physical P, final CompiledZMask cset)
+	{
+		final boolean[] not = new boolean[] {false};
+		if(cset.entries().length<3)
+		{
+			final CompiledZMaskEntry[] e = cset.entries()[0];
+			return new Pair<CompiledZMaskEntry[], TimeClock>(e, dateMaskSubEntryToNextTimeClock(P, e, not));
+		}
+		else
+		{
+			TimeClock lastValue = null;
+			CompiledZMaskEntry[] lastE = null;
+			boolean lastConnectorNot = false;
+			for(int i=0;i<cset.entries().length;i+=2)
+			{
+				final TimeClock C = dateMaskSubEntryToNextTimeClock(P, cset.entries()[i], new boolean[] { lastConnectorNot });
+				if(C == null)
+					continue;
+				if((lastValue == null)||(lastValue.isBefore(C)))
+				{
+					lastValue = C;
+					lastE = cset.entries()[i];
+				}
+				if(i==cset.entries().length-1)
+					return new Pair<CompiledZMaskEntry[], TimeClock>(lastE, lastValue);
+				final CompiledZMaskEntry entry = cset.entries()[i+1][0];
+				if(entry.maskType()==MaskingLibrary.ZapperKey._OR)
+					lastConnectorNot=true;
+				else
+				if(entry.maskType()==MaskingLibrary.ZapperKey.OR)
+					lastConnectorNot=false;
+			}
+			return new Pair<CompiledZMaskEntry[], TimeClock>(lastE, lastValue);
+		}
 	}
 
 	@Override
@@ -8309,6 +9694,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 				case _CLANLEVEL: // -clanlevel
 				case _TATTOO: // -tattoo
 				case TATTOO: // +tattoo
+				case _TAG: // -tag
+				case TAG: // +tag
 				case _MOOD: // -mood
 				case MOOD: // +mood
 				case _OFFICER: // -officer
@@ -8483,7 +9870,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						final MudHost host=CMLib.host();
 						for(final Object o : entry.parms())
 						{
-							if(host.getPort()==((Integer)o).intValue())
+							if((host.getPort()==((Integer)o).intValue())
+							||(host.getPublicPort()==((Integer)o).intValue()))
 								return false;
 						}
 					}
@@ -8494,7 +9882,8 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 						boolean found=false;
 						for(final Object o : entry.parms())
 						{
-							if(host.getPort()==((Integer)o).intValue())
+							if((host.getPort()==((Integer)o).intValue())
+							||(host.getPublicPort()==((Integer)o).intValue()))
 							{
 								found=true;
 								break;
@@ -8526,7 +9915,14 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 	{
 		if(newText == null)
 			return "";
-		final List<String> p = CMParms.parse(newText);
+		return separateZapperMask(CMParms.parse(newText));
+	}
+
+	@Override
+	public String separateZapperMask(final List<String> p)
+	{
+		if(p == null)
+			return "";
 		int start = 0;
 		for(start=0;start<p.size();start++)
 		{
@@ -8616,5 +10012,233 @@ public class MUDZapper extends StdLibrary implements MaskingLibrary
 			strs[1]="";
 		}
 		return strs;
+	}
+
+	@Override
+	public CompiledZMask parseSpecialItemMask(final List<String> parsed)
+	{
+		SpecialItemType type = null;
+		final StringBuilder finalMaskStr = new StringBuilder("");
+		for(int i=0;i<parsed.size();i++)
+		{
+			String s = parsed.get(i).trim();
+			if(s.length()==0)
+				continue;
+			if(Character.isDigit(s.charAt(0)))
+			{
+				if(s.endsWith("-")&&(i<parsed.size()-1)&&(CMath.isInteger(parsed.get(i+1))))
+					s=s+parsed.remove(i+1);
+				int x = s.indexOf('-');
+				if((x<0)&&(i<parsed.size()-1)&&(parsed.get(i+1).startsWith("-")))
+				{
+					x=s.length();
+					s+=parsed.remove(i+1);
+				}
+				if(x<0)
+				{
+					final int level = CMath.s_int(s);
+					if(level <= 0)
+					{
+						parsed.add(0,L("@x1 is not a valid level or level range.",s));
+						return null;
+					}
+					finalMaskStr.append(" -LEVEL +="+level);
+					continue;
+				}
+				else
+				if(x==s.length()-1)
+				{
+					final int level = CMath.s_int(s.substring(0,x));
+					if(level <= 0)
+					{
+						parsed.add(0,L("@x1 is not a valid level or level range.",s));
+						return null;
+					}
+					finalMaskStr.append(" -LEVEL +>="+level);
+					continue;
+				}
+				else
+				if(x==0)
+				{
+					final int level = CMath.s_int(s.substring(0,x));
+					if(level <= 0)
+					{
+						parsed.add(0,L("@x1 is not a valid level or level range.",s));
+						return null;
+					}
+					finalMaskStr.append(" -LEVEL +<="+level);
+					continue;
+				}
+				else
+				{
+					final int minlevel = CMath.s_int(s.substring(0,x));
+					final int maxlevel = CMath.s_int(s.substring(x+1));
+					if((minlevel<=0)||(maxlevel <= 0))
+					{
+						parsed.add(0,L("@x1 is not a valid level or level range.",s));
+						return null;
+					}
+					finalMaskStr.append(" +LEVEL -<"+minlevel+" ->"+maxlevel);
+					continue;
+				}
+			}
+			final String us = s.toUpperCase();
+			if(CMath.s_valueOf(SpecialItemType.class, us) != null)
+			{
+				type = (SpecialItemType)CMath.s_valueOf(SpecialItemType.class, us);
+				switch(type)
+				{
+				case ARMOR:
+					finalMaskStr.append(" -JAVACLASS +GenArmor +StdArmor");
+					break;
+				case RESOURCE:
+					finalMaskStr.append(" -JAVACLASS +GenResource +GenLiquidResource +GenFoodResource");
+					break;
+				case RING:
+					finalMaskStr.append(" -WORNON +finger");
+					break;
+				case WAND:
+					finalMaskStr.append(" -JAVACLASS +Wand +GenWand +StdWand");
+					break;
+				case WEAPON:
+					finalMaskStr.append(" -JAVACLASS +Weapon +GenWeapon +StdWeapon");
+					break;
+				case FOOD:
+					finalMaskStr.append(" -JAVACLASS +Food +StdFood +GenFood +GenFoodResource");
+					break;
+				case DRINK:
+					finalMaskStr.append(" -JAVACLASS +Drink +StdDrink +GenDrink +GenLiquidResource");
+					break;
+				case POTION:
+					finalMaskStr.append(" -JAVACLASS +Potion +StdPotion +GenPotion");
+					break;
+				}
+				continue;
+			}
+			if((us.equalsIgnoreCase("NAME")||us.equalsIgnoreCase("NAMED"))
+			&&(i<parsed.size()-1))
+			{
+				finalMaskStr.append(" -NAME +\""+CMParms.combine(parsed,i+1)+"\"");
+				break;
+			}
+			final int cd = RawMaterial.CODES.FIND_IgnoreCase(us);
+			if(cd >= 0)
+			{
+				finalMaskStr.append(" -RESOURCE +"+RawMaterial.CODES.NAME(cd));
+				continue;
+			}
+			if(type != null)
+			{
+				switch(type)
+				{
+				case ARMOR:
+				{
+					final long wc = Wearable.CODES.FIND_ignoreCase(us);
+					if(wc >=0)
+					{
+						finalMaskStr.append(" -WORNON +\""+Wearable.CODES.NAME(wc)+"\"");
+						continue;
+					}
+					parsed.add(0,L("@x1 is not a valid term for armor.",s));
+					return null;
+				}
+				case WEAPON:
+				{
+					boolean found=false;
+					for(int cl=0;cl<Weapon.TYPE_DESCS.length;cl++)
+					{
+						if(s.equalsIgnoreCase(Weapon.TYPE_DESCS[cl]))
+						{
+							finalMaskStr.append(" -WEAPONTYPE +\""+Weapon.TYPE_DESCS[cl]+"\"");
+							found=true;
+							break;
+						}
+					}
+					if(found)
+						continue;
+					for(int cl=0;cl<Weapon.CLASS_DESCS.length;cl++)
+					{
+						if(s.equalsIgnoreCase(Weapon.CLASS_DESCS[cl]))
+						{
+							finalMaskStr.append(" -WEAPONCLASS +\""+Weapon.CLASS_DESCS[cl]+"\"");
+							found=true;
+							break;
+						}
+					}
+					if(found)
+						continue;
+					for(int cl=0;cl<Weapon.TYPE_DESCS.length;cl++)
+					{
+						if(us.startsWith(Weapon.TYPE_DESCS[cl]))
+						{
+							finalMaskStr.append(" -WEAPONTYPE +\""+Weapon.TYPE_DESCS[cl]+"\"");
+							found=true;
+							break;
+						}
+					}
+					if(found)
+						continue;
+					for(int cl=0;cl<Weapon.CLASS_DESCS.length;cl++)
+					{
+						if(us.startsWith(Weapon.CLASS_DESCS[cl]))
+						{
+							finalMaskStr.append(" -WEAPONCLASS +\""+Weapon.CLASS_DESCS[cl]+"\"");
+							found=true;
+							break;
+						}
+					}
+					if(found)
+						continue;
+					parsed.add(0,L("@x1 is not a valid term for armor.",s));
+					return null;
+				}
+				case POTION:
+				case WAND:
+				{
+					Ability A =CMClass.getAbilityByName(s,true);
+					if(A == null)
+						A = CMClass.getAbilityByName(s,false);
+					if(A != null)
+					{
+						finalMaskStr.append(" -SKILL +"+A.ID());
+						continue;
+					}
+					parsed.add(0,L("@x1 is not a valid term for potions and wands.",s));
+					return null;
+				}
+				default:
+					parsed.add(0,L("@x1 is not a valid term for @x2s.",s,type.name().toLowerCase()));
+					return null;
+				}
+			}
+			boolean found=false;
+			for(int cl=0;cl<Weapon.CLASS_DESCS.length;cl++)
+			{
+				if(s.equalsIgnoreCase(Weapon.CLASS_DESCS[cl]))
+				{
+					finalMaskStr.append(" -JAVACLASS +Weapon +GenWeapon +StdWeapon");
+					finalMaskStr.append(" -WEAPONCLASS +\""+Weapon.CLASS_DESCS[cl]+"\"");
+					found=true;
+					break;
+				}
+			}
+			if(found)
+				continue;
+			for(int cl=0;cl<Weapon.CLASS_DESCS.length;cl++)
+			{
+				if(us.startsWith(Weapon.CLASS_DESCS[cl]))
+				{
+					finalMaskStr.append(" -JAVACLASS +Weapon +GenWeapon +StdWeapon");
+					finalMaskStr.append(" -WEAPONCLASS +\""+Weapon.CLASS_DESCS[cl]+"\"");
+					found=true;
+					break;
+				}
+			}
+			if(found)
+				continue;
+			parsed.add(0,L("@x1 is not a valid term for an unknown type.",s));
+			return null;
+		}
+		return maskCompile(finalMaskStr.toString());
 	}
 }

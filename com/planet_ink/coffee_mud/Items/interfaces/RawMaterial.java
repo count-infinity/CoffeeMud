@@ -9,6 +9,8 @@ import java.util.Hashtable;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.Vector;
 
@@ -31,7 +33,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -59,7 +61,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
  * @author Bo Zimmerman
  *
  */
-public interface RawMaterial extends Item
+public interface RawMaterial extends Item, AutoBundler
 {
 	/**
 	 * Gets the specific origin of this resource. If a resource has a specific
@@ -80,15 +82,6 @@ public interface RawMaterial extends Item
 	 * @param src the specific origin of this resource
 	 */
 	public void setDomainSource(String src);
-
-	/**
-	 * Scans the owner of this item (room, mob, whatever) for other rawmaterial
-	 * resources of the exact same kind and, if found, combines with them. May
-	 * result in this item being destroyed.
-	 *
-	 * @return true if this item was rebundled, false otherwise.
-	 */
-	public boolean rebundle();
 
 	/**
 	 * A slightly faster version of {@link Item#destroy()} that eliminates the
@@ -1013,6 +1006,8 @@ public interface RawMaterial extends Item
 		private String[]	effects			= new String[0];
 		private Ability[][]	effectAs		= new Ability[0][];
 
+		private final Map<String,Integer> descLookup		= new TreeMap<String,Integer>(String.CASE_INSENSITIVE_ORDER);
+
 		private PairList<Integer, Double>[]	buckets	= null;
 
 		/**
@@ -1178,9 +1173,10 @@ public interface RawMaterial extends Item
 			if (rsc == null)
 				return -1;
 			final CODES C = c();
-			final int x = CMParms.indexOf(C.descs, rsc);
-			if (x >= 0)
-				return C.allCodes[x];
+			final Integer I = C.descLookup.get(rsc);
+			if ((I!=null)
+			&&(C.descs[I.intValue() & RESOURCE_MASK].equals(rsc)))
+				return I.intValue();
 			return -1;
 		}
 
@@ -1195,9 +1191,9 @@ public interface RawMaterial extends Item
 			if (rsc == null)
 				return -1;
 			final CODES C = c();
-			final int x = CMParms.indexOfIgnoreCase(C.descs, rsc);
-			if (x >= 0)
-				return C.allCodes[x];
+			final Integer I = C.descLookup.get(rsc);
+			if(I!=null)
+				return I.intValue();
 			return -1;
 		}
 
@@ -1662,7 +1658,8 @@ public interface RawMaterial extends Item
 				fishes[fishes.length - 1] = newResourceCode;
 			}
 			descs = Arrays.copyOf(descs, descs.length + 1);
-			descs[descs.length - 1] = name;
+			descs[descs.length - 1] = name.replace('_', ' ');
+			descLookup.put(name, Integer.valueOf(newResourceCode));
 
 			smells = Arrays.copyOf(smells, smells.length + 1);
 			smells[smells.length - 1] = smell;
@@ -1750,7 +1747,11 @@ public interface RawMaterial extends Item
 			smells[resourceIndex] = smell;
 			effects[resourceIndex] = abilityID;
 			effectAs[resourceIndex] = null;
+			if((descs[resourceIndex] != null)
+			&&(descLookup.get(descs[resourceIndex]).intValue() == resourceCode))
+				descLookup.remove(descs[resourceIndex]);
 			descs[resourceIndex] = name;
+			descLookup.put(name, Integer.valueOf(resourceCode));
 			final int[] newRow = { resourceCode, value, frequ, hardness, buoyancy };
 			data[resourceIndex] = newRow;
 		}

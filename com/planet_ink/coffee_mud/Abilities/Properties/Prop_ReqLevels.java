@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -56,7 +56,7 @@ public class Prop_ReqLevels extends Property implements TriggeredAffect
 	private boolean			noSneak		= false;
 	private boolean			allFlag		= false;
 	private boolean			sysopFlag	= false;
-	private String			message		= L("You are not allowed to go that way.");
+	private String			message		= "You are not allowed to go that way.";
 	private int[]			lvls		= new int[0];
 
 	@Override
@@ -69,6 +69,24 @@ public class Prop_ReqLevels extends Property implements TriggeredAffect
 	public int triggerMask()
 	{
 		return TriggeredAffect.TRIGGER_ENTER;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"([CHECK(name=ALL/prompt=ALL/colh=ALL)])/"
+			+"([CHECK(name=SYSOP/prompt=SYSOP/colh=SYSOP)])/"
+			+"(-[STRING(prompt=Ignored/colh=Ignored).. ])/"
+			+"((((+)[>=[NUMBER(prompt=Minimum or Equal/colh=MinEq)]/"
+			+"<=[NUMBER(prompt=Maximum or Equal/colh=MaxEq)]/"
+			+">[NUMBER(prompt=Minimum Level/colh=MinLvl)]/"
+			+"<[NUMBER(prompt=Maximum Level/colh=MaxLvl)]/"
+			+"==[NUMBER(prompt=Equal Level/colh=Level)]/"
+			+"=[NUMBER(prompt=Equal Level/colh=Level)]])...)(\\)))/"
+			+"((\\()MESSAGE=(\")[STRING(prompt=Message/colh=Msg)...](\"))/"
+			+"([CHOICES_PREFIX(choices=NOFOLLOW,NOSNEAK/prompt=Flag/colh=Flag)])"
+			+")...)";
 	}
 
 	@Override

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -177,7 +177,7 @@ public class Trawling extends GatheringSkill
 
 		if(fishRoom==null)
 		{
-			this.commonTelL(mob,"You need to be on the deck of a ship to trawl.");
+			this.commonFaiL(mob,commands,"You need to be on the deck of a ship to trawl.");
 			return false;
 		}
 		for(final int fishCode : RawMaterial.CODES.FISHES())
@@ -194,7 +194,7 @@ public class Trawling extends GatheringSkill
 		}
 		if(!maybeFish)
 		{
-			commonTelL(mob,"The fishing doesn't look too good around here.");
+			commonFaiL(mob,commands,"The fishing doesn't look too good around here.");
 			return false;
 		}
 		verb=L("trawling");
@@ -212,13 +212,13 @@ public class Trawling extends GatheringSkill
 				foundShortName=RawMaterial.CODES.NAME(found.material()).toLowerCase();
 		}
 		final int duration=getDuration(mob,1);
-		final Item oldFound=found;
+		final String oldFoundName = (found==null)?"":found.Name();
 		final CMMsg msg=CMClass.getMsg(mob,found,this,getActivityMessageType(),L("<S-NAME> start(s) trawling for fish."));
 		if(R.okMessage(mob,msg))
 		{
 			R.send(mob,msg);
 			found=(Item)msg.target();
-			if((found != oldFound)&&(found!=null))
+			if((found!=null)&&(!found.Name().equals(oldFoundName)))
 				foundShortName=CMLib.english().removeArticleLead(found.Name());
 			beneficialAffect(mob,mob,asLevel,duration);
 		}

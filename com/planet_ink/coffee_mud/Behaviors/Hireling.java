@@ -19,7 +19,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -108,6 +108,15 @@ public class Hireling extends StdBehavior
 			setPrice(newParms);
 			setMinutes("30");
 		}
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "([NUMBER(prompt=Price/colh=price)]"
+				+"(;[NUMBER(prompt=Minutes/colh=mins)]"
+				+"([ZAPPERMASK(prompt=Zappermask/colh=Mask).. ]))"
+				+")";
 	}
 
 	protected double price()

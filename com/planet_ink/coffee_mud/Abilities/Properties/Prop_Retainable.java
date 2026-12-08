@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -85,6 +85,23 @@ public class Prop_Retainable extends Property
 				return CMath.s_long(s);
 		}
 		return 0;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "("
+				+"("
+				+"([NUMBER(prompt=Pay Amt/colh=Amt)])/"
+				+"(PERSIST=[CONFIRM(prompt=Persist/colh=Persist)])"
+				+")..."
+				+"(;("
+				+"([NUMBER(prompt=Period MudDays/colh=PerMD)])/"
+				+"(PERSIST=[CONFIRM(prompt=Persist/colh=Persist)])"
+				+")...(;("
+				+"([NUMBER(prompt=Last PaydayMS/colh=Last)])/"
+				+"(PERSIST=[CONFIRM(prompt=Persist/colh=Persist)])"
+				+")...)))";
 	}
 
 	@Override

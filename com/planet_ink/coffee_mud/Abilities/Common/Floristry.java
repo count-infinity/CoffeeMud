@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -124,7 +124,8 @@ public class Floristry extends CommonSkill
 
 						commonTelL(mob,"@x1 appears to be @x2.",found.name(),flower);
 						String name=found.Name();
-						name=name.substring(0,name.length()-8).trim();
+						if(name.length()>8)
+							name=name.substring(0,name.length()-8).trim();
 						if(name.startsWith("a pound of"))
 							name="some"+name.substring(10);
 						if(name.length()>0)
@@ -192,7 +193,7 @@ public class Floristry extends CommonSkill
 		Item target=mob.fetchItem(null,Wearable.FILTER_UNWORNONLY,finalName);
 		if((target==null)||(!CMLib.flags().canBeSeenBy(target,mob)))
 		{
-			commonTelL(mob,"You don't seem to have a '@x1'.",(commands.get(0)));
+			commonFaiL(mob,commands,"You don't seem to have a '@x1'.",(commands.get(0)));
 			return false;
 		}
 		commands.remove(commands.get(0));
@@ -204,7 +205,7 @@ public class Floristry extends CommonSkill
 		||(!(target instanceof RawMaterial))
 		||(!target.isGeneric()))
 		{
-			commonTelL(mob,"You can only identify unknown flowers.");
+			commonFaiL(mob,commands,"You can only identify unknown flowers.");
 			return false;
 		}
 		if(isLimitedToOne() && target.basePhyStats().weight()>1)

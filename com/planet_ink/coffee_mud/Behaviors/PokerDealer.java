@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-	Copyright (c) 2005-2024 Bo Zimmerman
+	Copyright 2005-2026 Bo Zimmerman
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
@@ -47,6 +47,24 @@ public class PokerDealer extends StdBehavior
 	public String ID()
 	{
 		return "PokerDealer";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		final StringBuilder games=new StringBuilder();
+		for(int i=0;i<GAME_DESCS.length;i++)
+		{
+			if(games.length()>0)
+				games.append(',');
+			games.append(i).append(',').append(GAME_DESCS[i]);
+		}
+		return "("
+				+ "((GAME=(\")[CHOICES(choices=" + games.toString() + "/prompt=Poker game/colh=Game)..\"](\"))/"
+				+ "(GAME=[CHOICES(choices=" + games.toString() + "/prompt=Poker game/colh=Game)]))/"
+				+ "(MINPLAYERS=[NUMBER(prompt=Min players/colh=MinPlayers)])/"
+				+ "(ANTI=[DECIMAL(prompt=Ante amount/colh=Anti)])"
+				+ ")...";
 	}
 
 	// the poker dealer operates as a state machine

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -65,7 +65,7 @@ public class Prayer_Bless extends Prayer implements MendingSkill
 	@Override
 	protected int canTargetCode()
 	{
-		return Ability.CAN_MOBS|Ability.CAN_ITEMS;
+		return Ability.CAN_MOBS;
 	}
 
 	@Override
@@ -110,7 +110,7 @@ public class Prayer_Bless extends Prayer implements MendingSkill
 		{
 			if(canBeUninvoked())
 			if((affected instanceof Item)&&(((Item)affected).owner()!=null)&&(((Item)affected).owner() instanceof MOB)&&(super.canBeUninvoked()))
-				((MOB)((Item)affected).owner()).tell(L("The blessing on @x1 fades.",((Item)affected).name()));
+				((MOB)((Item)affected).owner()).tell(L("The blessing on @x1 fades.",affected.name()));
 			super.unInvoke();
 			return;
 		}
@@ -221,7 +221,9 @@ public class Prayer_Bless extends Prayer implements MendingSkill
 
 		if(success)
 		{
-			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),L(auto?"<T-NAME> appear(s) blessed!":"^S<S-NAME> bless(es) <T-NAMESELF>"+inTheNameOf(mob)+".^?")+CMLib.protocol().msp("bless.wav",10));
+			final String msgStr = auto?L("<T-NAME> appear(s) blessed!")
+									: L("^S<S-NAME> bless(es) <T-NAMESELF>@x1.^?",inTheNameOf(mob));
+			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),msgStr+CMLib.protocol().msp("bless.wav",10));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);

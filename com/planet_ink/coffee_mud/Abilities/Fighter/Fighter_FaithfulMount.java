@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -103,7 +103,7 @@ public class Fighter_FaithfulMount extends FighterSkill
 				{
 					final MOB M = (MOB)R;
 					if((M.isMonster())
-					&&(CMLib.flags().isAnimalIntelligence(M))
+					&&(CMLib.flags().isAnAnimal(M))
 					&&(M instanceof Rideable)
 					&&(M.location()==msg.source().location())
 					&&(CMLib.flags().isAliveAwakeMobileUnbound(M, true)))

@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Commands;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.MudHost.ShutdownState;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMProps.Bool;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -20,7 +21,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,12 +49,12 @@ public class Shutdown extends StdCommand implements Tickable
 		return access;
 	}
 
-	protected MOB		shuttingDownMob				= null;
-	protected long		shuttingDownNextAnnounce	= 0;
-	protected long		shuttingDownCompletes		= 0;
-	protected String	reason						= "";
-	protected boolean	keepItDown					= true;
-	protected String	externalCommand				= null;
+	protected MOB			shuttingDownMob				= null;
+	protected long			shuttingDownNextAnnounce	= 0;
+	protected long			shuttingDownCompletes		= 0;
+	protected ShutdownState	state						= ShutdownState.NORMAL_STOP;
+	protected String		command						= "";
+	protected String		reason						= "";
 
 	protected String getDisplayableShutdownTimeRemaining()
 	{
@@ -63,7 +64,7 @@ public class Shutdown extends StdCommand implements Tickable
 			tm = " now";
 		else
 			tm=" in "+tm;
-		return L("\n\r\n\r^Z@x1 will be @x2@x3@x4^.^?\n\r",CMProps.getVar(CMProps.Str.MUDNAME),(keepItDown?"shutting down":"restarting"),tm,reason);
+		return L("\n\r\n\r^Z@x1 will be @x2@x3@x4^.^?\n\r",CMProps.getVar(CMProps.Str.MUD_NAME),"shutting down",tm,reason);
 	}
 
 	protected void showDisplayableShutdownTimeRemaining()
@@ -79,16 +80,16 @@ public class Shutdown extends StdCommand implements Tickable
 	{
 		if(mob.isMonster())
 			return false;
-		if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+		if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 		{
 			mob.tell(L("A shutdown is already in progress."));
 			return false;
 		}
 		boolean noPrompt=false;
-		String externalCommand=null;
-		boolean keepItDown=true;
 		String reason=null;
 		boolean startCountDown=false;
+		ShutdownState newState = this.state;
+		String newCommand = this.command;
 		MOB newShutdownMob=this.shuttingDownMob;
 		for(int i=commands.size()-1;i>=1;i--)
 		{
@@ -98,17 +99,26 @@ public class Shutdown extends StdCommand implements Tickable
 
 			}
 			else
+			if(s.equalsIgnoreCase("RESTART"))
+			{
+				state = ShutdownState.RESTART;
+			}
+			else
+			if(s.equalsIgnoreCase("NORMAL"))
+			{
+				state = ShutdownState.NORMAL_STOP;
+			}
+			else
+			if(s.equalsIgnoreCase("ERROR"))
+			{
+				state = ShutdownState.ERROR_STOP;
+			}
+			else
 			if(s.equalsIgnoreCase("FOR"))
 			{
 				reason=" "+CMParms.combine(commands,i);
 				while(commands.size()>i)
 					commands.remove(i);
-			}
-			else
-			if(s.equalsIgnoreCase("RESTART") && (mob.Name().equals("Zac")))
-			{
-				keepItDown = false;
-				commands.remove(i);
 			}
 			else
 			if(s.equalsIgnoreCase("NOPROMPT"))
@@ -146,7 +156,7 @@ public class Shutdown extends StdCommand implements Tickable
 					mob.tell(L("I don't know how to shutdown within the next @x1 @x2; try `5 minutes` or something similar.",""+wait,multiplier));
 					return false;
 				}
-				if((!mob.session().confirm(L("Shutdown @x1 in @x2 @x3 (y/N)?",CMProps.getVar(CMProps.Str.MUDNAME),""+wait,multiplier.toLowerCase()),"N")))
+				if((!mob.session().confirm(L("Shutdown @x1 in @x2 @x3 (y/N)?",CMProps.getVar(CMProps.Str.MUD_NAME),""+wait,multiplier.toLowerCase()),"N")))
 					return false;
 				shuttingDownCompletes=System.currentTimeMillis()+(wait * timeMultiplier)-1;
 				shuttingDownNextAnnounce=System.currentTimeMillis() + ((wait * timeMultiplier)/2)-100;
@@ -165,7 +175,7 @@ public class Shutdown extends StdCommand implements Tickable
 					mob.session().println(L("'@x1' is not a valid time.",atWhat));
 					return false;
 				}
-				if((!mob.session().confirm(L("Shutdown @x1 at @x2 (y/N)?",CMProps.getVar(CMProps.Str.MUDNAME),CMLib.time().date2String(C)),"N")))
+				if((!mob.session().confirm(L("Shutdown @x1 at @x2 (y/N)?",CMProps.getVar(CMProps.Str.MUD_NAME),CMLib.time().date2String(C)),"N")))
 					return false;
 				shuttingDownCompletes=C.getTimeInMillis();
 				shuttingDownNextAnnounce=System.currentTimeMillis() + ((C.getTimeInMillis()-System.currentTimeMillis())/2)-100;
@@ -173,27 +183,22 @@ public class Shutdown extends StdCommand implements Tickable
 				startCountDown=true;
 			}
 		}
-		if((!keepItDown)&&(commands.size()>1))
-			externalCommand=CMParms.combine(commands,1);
-
 		if(shuttingDownMob != null)
 		{
 			mob.tell(L("@x1 has already scheduled a shutdown, or one is imminent.  Use SHUTDOWN CANCEL first.",shuttingDownMob.name()));
 			return false;
 		}
-		shuttingDownMob=newShutdownMob;
+		this.shuttingDownMob=newShutdownMob;
+		this.state = newState;
+		this.command = newCommand;
 		if(!startCountDown)
 		{
 			if((!noPrompt)
-			&&(!mob.session().confirm(L("Shutdown @x1 (y/N)?",CMProps.getVar(CMProps.Str.MUDNAME)),"N")))
+			&&(!mob.session().confirm(L("Shutdown @x1 (y/N)?",CMProps.getVar(CMProps.Str.MUD_NAME)),"N")))
 				return false;
-
 			shuttingDownMob=null;
 		}
-		this.externalCommand=externalCommand;
-		this.keepItDown=keepItDown;
 		this.reason=(reason==null)?"":reason;
-
 		if(startCountDown)
 		{
 			CMLib.threads().startTickDown(this, Tickable.TICKID_AREA, 1);
@@ -201,7 +206,7 @@ public class Shutdown extends StdCommand implements Tickable
 			return true;
 		}
 		else
-			startShutdown(mob);
+			startShutdown(mob,state,command);
 		return false;
 	}
 
@@ -217,7 +222,7 @@ public class Shutdown extends StdCommand implements Tickable
 		return CMSecurity.isAllowed(mob, mob.location(), CMSecurity.SecFlag.SHUTDOWN);
 	}
 
-	public void startShutdown(final MOB mob)
+	public void startShutdown(final MOB mob, final ShutdownState state, final String command)
 	{
 		new Thread(Thread.currentThread().getThreadGroup(),"Shutdown"+Thread.currentThread().getThreadGroup().getName().charAt(0))
 		{
@@ -225,16 +230,10 @@ public class Shutdown extends StdCommand implements Tickable
 			public void run()
 			{
 				for(final Session S : CMLib.sessions().allIterable())
-					S.colorOnlyPrintln(L("\n\r\n\r^Z@x1 is now @x2!^.^?\n\r",CMProps.getVar(CMProps.Str.MUDNAME),(keepItDown?"shutting down":"restarting")));
-				if(keepItDown)
-					Log.errOut("CommandProcessor",mob.Name()+" starts system shutdown...");
-				else
-				if(externalCommand!=null)
-					Log.errOut("CommandProcessor",mob.Name()+" starts system restarting '"+externalCommand+"'...");
-				else
-					Log.errOut("CommandProcessor",mob.Name()+" starts system restart...");
-				mob.tell(L("Starting @x1...",(keepItDown?"shutdown":"restart")));
-				com.planet_ink.coffee_mud.application.MUD.globalShutdown(mob.session(),keepItDown,externalCommand);
+					S.colorOnlyPrintln(L("\n\r\n\r^Z@x1 is now shutting down!^.^?\n\r",CMProps.getVar(CMProps.Str.MUD_NAME)));
+				Log.errOut("CommandProcessor",mob.Name()+" starts system shutdown...");
+				mob.tell(L("Starting @x1...shutdown",CMProps.getVar(CMProps.Str.MUD_NAME)));
+				com.planet_ink.coffee_mud.application.MUD.globalShutdown(mob.session(),state,command);
 			}
 		}.start();
 	}
@@ -259,7 +258,7 @@ public class Shutdown extends StdCommand implements Tickable
 			return false;
 		if(System.currentTimeMillis() > shuttingDownCompletes)
 		{
-			startShutdown(mob);
+			startShutdown(mob,state,command);
 			return false;
 		}
 		else
@@ -283,15 +282,18 @@ public class Shutdown extends StdCommand implements Tickable
 			if(args[0] instanceof Boolean)
 			{
 				final Boolean upDn = (Boolean)args[0];
-				if(CMProps.getBoolVar(Bool.MUDSHUTTINGDOWN))
+				if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 					return Boolean.FALSE;
 				if(CMLib.threads().isTicking(this, Tickable.TICKID_AREA))
 					CMLib.threads().deleteTick(this, Tickable.TICKID_AREA);
-				shuttingDownMob=null;
-				shuttingDownCompletes=0;
-				shuttingDownNextAnnounce=0;
+				this.shuttingDownMob=null;
+				this.command="";
+				this.reason="";
+				this.state = ShutdownState.NORMAL_STOP;
+				this.shuttingDownCompletes=0;
+				this.shuttingDownNextAnnounce=0;
 				if(upDn.booleanValue())
-					startShutdown(mob);
+					startShutdown(mob,state,command);
 				return Boolean.TRUE;
 			}
 			else
@@ -300,6 +302,8 @@ public class Shutdown extends StdCommand implements Tickable
 				final Long millis = (Long)args[0];
 				shuttingDownMob = mob;
 				shuttingDownCompletes = millis.longValue();
+				this.reason="";
+				this.state = ShutdownState.NORMAL_STOP;
 				shuttingDownNextAnnounce = System.currentTimeMillis() + ((shuttingDownCompletes - System.currentTimeMillis())/2)-100;
 				if(!CMLib.threads().isTicking(this, Tickable.TICKID_AREA))
 					CMLib.threads().startTickDown(this, Tickable.TICKID_AREA, 1);

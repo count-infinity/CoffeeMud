@@ -14,6 +14,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -21,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -203,6 +204,14 @@ public class GenTrap extends StdTrap
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((`)[STRINGORNULL(prompt=Invoker name/colh=Invoker)..\\`]` )"
+			+ "((:[NUMBER(prompt=Trap level/colh=Level)]\\/[NUMBER(prompt=Ability code/colh=Code)]:))"
+			+ "([ABILITY_ID(prompt=Ability Effect ID/colh=Effect).. ])";
+	}
+
+	@Override
 	public Trap setTrap(final MOB mob, final Physical P, final int trapBonus, final int qualifyingClassLevel, final boolean perm)
 	{
 		if(P==null)
@@ -243,7 +252,7 @@ public class GenTrap extends StdTrap
 				failureTell(mob,mob,false,
 						L("You lack the necessary materials to set @x1, the requirements are: @x2.",
 						name(),
-						CMLib.ableComponents().getAbilityComponentDesc(mob,componentsRequirements)));
+						CMLib.ableComponents().getAbilityComponentDesc(mob,componentsRequirements)), new XArrayList<String>((P==null)?"":P.name()));
 				return false;
 			}
 		}
@@ -541,10 +550,10 @@ public class GenTrap extends StdTrap
 			super.ableCode = CMath.s_int(val);
 			break;
 		case 5:
-			SV(ID, V_CAFF, Integer.valueOf(convert(Ability.CAN_DESCS, val, true)));
+			SV(ID, V_CAFF, Integer.valueOf((int)convert(Ability.CAN_DESCS, val, true)));
 			break;
 		case 6:
-			SV(ID, V_CTAR, Integer.valueOf(convert(Ability.CAN_DESCS, val, true)));
+			SV(ID, V_CTAR, Integer.valueOf((int)convert(Ability.CAN_DESCS, val, true)));
 			break;
 		case 7:
 			SV(ID, V_BOMB, Boolean.valueOf(CMath.s_bool(val)));
@@ -640,7 +649,7 @@ public class GenTrap extends StdTrap
 
 	private void parseAllXML(final String xml)
 	{
-		final List<XMLLibrary.XMLTag> V=CMLib.xml().parseAllXML(xml);
+		final List<XMLTag> V=CMLib.xml().parseAllXML(xml);
 		if((V==null)||(V.size()==0))
 			return;
 		for(int c=0;c<getStatCodes().length;c++)
@@ -670,29 +679,29 @@ public class GenTrap extends StdTrap
 		return str.toString();
 	}
 
-	private int convert(final String[] options, final String val, final boolean mask)
+	private long convert(final String[] options, final String val, final boolean mask)
 	{
-		if(CMath.isInteger(val))
-			return CMath.s_int(val);
+		if(CMath.isLong(val))
+			return CMath.s_long(val);
 		for(int i=0;i<options.length;i++)
 		{
 			if(val.equalsIgnoreCase(options[i]))
-				return mask?(1<<i):i;
+				return mask?(1L<<i):i;
 		}
 		if(val.length()>0)
 		{
 			for(int i=0;i<options.length;i++)
 			{
 				if(options[i].toUpperCase().startsWith(val.toUpperCase()))
-					return mask?(1<<i):i;
+					return mask?(1L<<i):i;
 			}
 		}
 		if(mask)
 		{
 			final List<String> V=CMParms.parseCommas(val,true);
-			int num=0;
+			long num=0;
 			for(int v=0;v<V.size();v++)
-				num=num|(1<<convert(options,V.get(v),false));
+				num=num|(1L<<convert(options,V.get(v),false));
 			return num;
 		}
 		return 0;

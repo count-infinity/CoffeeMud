@@ -11,6 +11,7 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MaskingLibrary.CompiledZMask;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
@@ -20,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -46,6 +47,49 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 	public String name()
 	{
 		return "Adjustments to stats when owned";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final List<String> alts = new ArrayList<String>();
+		addMiscTextAlternatives(alts);
+		final StringBuilder fmt = new StringBuilder();
+		for(final String alt : alts)
+		{
+			if(fmt.length() > 0)
+				fmt.append('/');
+			fmt.append(alt);
+		}
+		return "(((;)" + fmt + ")...)(MASK=[ZAPPERMASK(prompt=Wearer Mask/colh=Mask).. ])";
+	}
+
+	protected void addMiscTextAlternatives(final List<String> alts)
+	{
+		final String amt = "[ADJUSTER_AMOUNT(prompt=Amount/colh=Amt)]";
+		alts.add("([CHAR_STAT_ANY(prompt=Char Stat/colh=Stat)][+/-/=]" + amt + ")");
+		alts.add("([PHY_STAT_ANY(prompt=Phys Stat/colh=PStat)][+/-/=]" + amt + ")");
+		alts.add("([CHAR_STATE_ANY(prompt=Char State/colh=CStat)][+/-/=]" + amt + ")");
+		alts.add("(move+" + amt + ")");
+		alts.add("(move-" + amt + ")");
+		alts.add("(ALLSAVES+[ADJUSTER_AMOUNT(prompt=All Saves/colh=Saves)])");
+		alts.add("([disposition/dis][=/-/+][DISPOSITION_INSTR(prompt=Disposition/colh=Dis)])");
+		alts.add("([senses/sen][=/-/+][SENSE_INSTR(prompt=Sense/colh=Sense)])");
+		alts.add("([gender/gen]=[GENDER_PREFIX(prompt=Gender/colh=Gen)])");
+		alts.add("([class/cla]=[CHAR_CLASS(prompt=Char Class/colh=Class)])");
+		alts.add("([clstart/cls]=[NUMBER(prompt=Class Level/colh=Level)])");
+		alts.add("([race/rac]=[RACE_ID(prompt=Race/colh=Race)])");
+		alts.add("(DEITY=[DEITY(prompt=Deity Name/colh=Deity)])");
+		alts.add("(MULTIPLYPH=[CONFIRM(prompt=Multiply Phys Stats/colh=MulPh)])");
+		alts.add("(MULTIPLYCH=[CONFIRM(prompt=Multiply Char State/colh=MulCh)])");
+		alts.add("(RONDEATH=[CONFIRM(prompt=Remove On Death/colh=RemDie)])");
+		alts.add("(ALLSET=[STRING(prompt=Item Set Name/colh=Set)])");
+		alts.add("([CHOICES_PREFIX(choices=ABLETICKS,ABLEPROFS,ABLEHPCOSTS,ABLEMNCOSTS,ABLEMVCOSTS,ABLELVLS/prompt=Adjuster Parm/colh=Field)]"
+			+ "=(\")(([ABILITY_ID(prompt=Ability/colh=Able)]\\(((+)[NUMBER(prompt=Amount/colh=Amt)]"
+			+ "/[NUMBER(prompt=Amount/colh=Amt)])\\))..,)(\"))");
+		alts.add("(AMBIANCE=(\")[STRING(prompt=Ambiance/colh=Amb).. ](\"))");
+		alts.add("(AMBIANCE+[STRING(prompt=Ambiance/colh=Amb)])");
+		alts.add("(AMBIANCE-[STRING(prompt=Ambiance/colh=Amb)])");
 	}
 
 	@Override
@@ -202,7 +246,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 					final int x=s.indexOf('(');
 					if(x>0)
 					{
-						final String ableID = s.substring(0,x);
+						final String ableID = s.substring(0,x).trim();
 						String amts=s.substring(x+1, s.length()-1).trim();
 						if(amts.startsWith("+"))
 							amts=amts.substring(1);
@@ -245,7 +289,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 
 	private final String getParmStr(final Map<String,String> ps, final String newText, final String parm, final String def)
 	{
-		if(ps.containsKey(parm))
+		if((parm!=null)&&(ps!=null)&&(parm!=null)&&ps.containsKey(parm))
 			return ps.get(parm);
 		return def;
 	}
@@ -309,7 +353,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 				"MULTIPLYPH", "MULTIPLYCH", "abi", "arm", "att", "dam", "dis", "lev",
 				"rej", "sen", "spe", "wei", "hei", "gen", "cla", "cls", "rac", "hit",
 				"hun", "man", "mov", "thi", "ALLSAVES", "ABLEPROFS", "ABLELVLS","chr","hp",
-				"ALLSET","RONDEATH","AMBIANCE"
+				"ALLSET","RONDEATH","AMBIANCE","DEITY"
 			}));
 			for(final int i : CharStats.CODES.BASECODES())
 			{
@@ -325,6 +369,12 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 		}
 		final List<String> errors = new LinkedList<String>();
 		final Map<String,String> ps = CMParms.parseLooseParms(parameters[0], allParms, errors);
+		if(ps == null)
+		{
+			errors.add("PS was null (probably a loose parms cache failure)");
+			displayErrors(errors);
+			return;
+		}
 		if(parameters[0].startsWith("+")
 		|| parameters[0].startsWith("-"))
 			errors.add("Likely bad arguments: "+parameters[0]);
@@ -377,6 +427,12 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 		{
 			charStatsV.add(Character.valueOf('G'));
 			charStatsV.add(Character.valueOf(val.charAt(0)));
+		}
+		val=getParmStr(ps,parameters[0],"DEITY","").toUpperCase();
+		if(val.length()>0)
+		{
+			charStatsV.add(Character.valueOf('W'));
+			charStatsV.add(val);
 		}
 		val=getParmStr(ps,parameters[0],"cla","").toUpperCase();
 		if(val.length()>0)
@@ -433,12 +489,21 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 				}
 			}
 		}
+		this.addAbleAdjustments(ps, parameters[0], "ABLETICKS", "TICK+", charStatsV, errors);
 		this.addAbleAdjustments(ps, parameters[0], "ABLEPROFS", "PROF+", charStatsV, errors);
+		this.addAbleAdjustments(ps, parameters[0], "ABLEHPCOSTS", "HPCOST+", charStatsV, errors);
+		this.addAbleAdjustments(ps, parameters[0], "ABLEMNCOSTS", "MNCOST+", charStatsV, errors);
+		this.addAbleAdjustments(ps, parameters[0], "ABLEMVCOSTS", "MVCOST+", charStatsV, errors);
 		this.addAbleAdjustments(ps, parameters[0], "ABLELVLS", "LEVEL+", charStatsV, errors);
 		addIfPlussed(ps,parameters[0],"chr",CharStats.STAT_CHARISMA,charStatsV,errors);
 		this.charStateChanges=makeObjectArray(charStateV);
 		this.phyStatsChanges=makeObjectArray(phyStatsV);
 		this.charStatsChanges=makeObjectArray(charStatsV);
+		displayErrors(errors);
+	}
+
+	public void displayErrors(final List<String> errors)
+	{
 		if(errors.size()>0)
 		{
 			final Prop_HaveAdjuster meSave=this;
@@ -469,7 +534,6 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 					for(final String err: errs)
 						Log.errOut(ID(),err);
 				}
-
 			}, 500);
 		}
 	}
@@ -703,7 +767,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 	public boolean canApply(final MOB mob)
 	{
 		if((affected instanceof Item)
-		&&(!((Item)affected).amDestroyed())
+		&&(!affected.amDestroyed())
 		&&((mask==null)||(CMLib.masking().maskCheck(mask,mob,true)))
 		&&(setCheck((Item)affected)))
 			return true;
@@ -773,12 +837,19 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 		for(int i=0;i<changes.length;i+=2)
 		{
 			if(changes[i] instanceof Integer)
-				charStats.setStat(((Integer)changes[i]).intValue(),charStats.getStat(((Integer)changes[i]).intValue())+((Integer)changes[i+1]).intValue());
+			{
+				charStats.setStat(((Integer)changes[i]).intValue(),
+							charStats.getStat(((Integer)changes[i]).intValue())
+							+((Integer)changes[i+1]).intValue());
+			}
 			else
 			if(changes[i] instanceof Character)
 			{
 				switch(((Character)changes[i]).charValue())
 				{
+				case 'W':
+					charStats.setWorshipCharID((String) changes[i + 1]);
+					break;
 				case 'G':
 					charStats.setStat(CharStats.STAT_GENDER, ((Character) changes[i + 1]).charValue());
 					break;
@@ -917,12 +988,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 			final int y=parameters.indexOf(""+val,x);
 			if((val!=0)&&(y>x))
 			{
-				final StringBuffer middle=new StringBuffer("");
-				for(int num=0;num<PhyStats.IS_VERBS.length;num++)
-				{
-					if(CMath.bset(val,CMath.pow(2,num)))
-						middle.append(PhyStats.IS_VERBS[num]+" ");
-				}
+				final String middle=CMLib.flags().getDispositionVerbList(val, " ");
 				parameters=parameters.substring(0,x)+middle.toString().trim()+parameters.substring(y+((""+val).length()));
 			}
 		}
@@ -933,12 +999,7 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 			final int y=parameters.indexOf(""+val,x);
 			if((val!=0)&&(y>x))
 			{
-				final StringBuffer middle=new StringBuffer("");
-				for(int num=0;num<PhyStats.CAN_SEE_VERBS.length;num++)
-				{
-					if(CMath.bset(val,CMath.pow(2,num)))
-						middle.append(PhyStats.CAN_SEE_VERBS[num]+" ");
-				}
+				final String middle = CMLib.flags().getSensesVerbList(val, " ");
 				parameters=parameters.substring(0,x)+middle.toString().trim()+parameters.substring(y+((""+val).length()));
 			}
 		}
@@ -1466,11 +1527,16 @@ public class Prop_HaveAdjuster extends Property implements TriggeredAffect
 							{
 								final String wd=s.substring(spacebefore,plusminus).trim().toUpperCase();
 								if(wd.startsWith("DIS")) {}
-								else if(wd.startsWith("SEN"))  {}
-								else if(wd.startsWith("ARM")&&(I instanceof Armor))  {}
-								else if(wd.startsWith("ATT")&&(I instanceof Weapon))  {}
-								else if(wd.startsWith("DAM")&&(I instanceof Weapon))  {}
-								else if(wd.startsWith("ARM")&&(s.charAt(plusminus)=='+'))  {}
+								else
+								if(wd.startsWith("SEN"))  {}
+								else
+								if(wd.startsWith("ARM")&&(I instanceof Armor))  {}
+								else
+								if(wd.startsWith("ATT")&&(I instanceof Weapon))  {}
+								else
+								if(wd.startsWith("DAM")&&(I instanceof Weapon))  {}
+								else
+								if(wd.startsWith("ARM")&&(s.charAt(plusminus)=='+'))  {}
 								else
 								if((!wd.startsWith("ARM"))&&(s.charAt(plusminus)=='-'))
 								{

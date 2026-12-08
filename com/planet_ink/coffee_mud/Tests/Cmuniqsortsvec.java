@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -142,7 +142,7 @@ public class Cmuniqsortsvec extends StdTest
 				for(int i=0;i<vec.size();i++)
 					if(found.contains(vec.get(i).ID()))
 					{
-						return (L("Error#"+i+"("+vec.get(i).ID()+")"));
+						return ("Error#"+i+"("+vec.get(i).ID()+")");
 					}
 					else
 					{
@@ -150,7 +150,7 @@ public class Cmuniqsortsvec extends StdTest
 					}
 				if(vec.size() != found.size())
 				{
-					return (L("Error#"));
+					return (("Error#"));
 				}
 			}
 		}

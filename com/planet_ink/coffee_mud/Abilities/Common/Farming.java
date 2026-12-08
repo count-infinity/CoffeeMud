@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,9 +99,9 @@ public class Farming extends GatheringSkill
 
 	protected String seedWord()
 	{
-		return "seed";
+		return L("seed");
 	}
-	
+
 	@Override
 	public void executeMsg(final Environmental host, final CMMsg msg)
 	{
@@ -114,19 +114,19 @@ public class Farming extends GatheringSkill
 			if(R!=null)
 			{
 				final double age = (tickDown == 0) ? 0 : CMath.div(tickDown, tickDown+tickUp);
-				String adj;
+				String msgStr;
 				if(age < .25)
-					adj="Mature @x1";
+					msgStr=L("Mature @x1 are growing here.",foundShortName);
 				else
 				if(age < .5)
-					adj="@x1";
+					msgStr=L("@x1 are growing here.",foundShortName);
 				else
 				if(age < .75)
-					adj="Young @x1";
+					msgStr=L("Young @x1 are growing here.",foundShortName);
 				else
-					adj=CMStrings.capitalizeFirstLetter(CMLib.english().makePlural(seedWord()))+" of @x1";
+					msgStr=CMStrings.capitalizeFirstLetter(CMLib.english().makePlural(seedWord()))+L(" of @x1",foundShortName);
 				msg.addTrailerMsg(CMClass.getMsg(msg.source(),null,null,CMMsg.MSG_OK_VISUAL,CMMsg.NO_EFFECT,CMMsg.NO_EFFECT,
-						L(adj+" are growing here.",foundShortName)));
+						msgStr));
 			}
 		}
 	}
@@ -302,15 +302,20 @@ public class Farming extends GatheringSkill
 				||((rsc&RawMaterial.MATERIAL_MASK)==RawMaterial.MATERIAL_WOODEN);
 	}
 
-	protected boolean plantable(final MOB mob, final Item I2)
+	protected boolean[] plantable(final MOB mob, final Item I2)
 	{
 		if((I2!=null)
 		&&(I2 instanceof RawMaterial)
 		&&(I2.container()==null)
-		&&((I2 instanceof Food)||(((RawMaterial)I2).getSubType().equals(RawMaterial.ResourceSubType.SEED.name())))
 		&&(plantableResource(I2.material())))
-			return true;
-		return false;
+		{
+			if(I2 instanceof Food)
+				return new boolean[] { true };
+			if(((RawMaterial)I2).getSubType().equals(RawMaterial.ResourceSubType.SEED.name()))
+				return new boolean[] { true };
+			return new boolean[] { false, true };
+		}
+		return new boolean[] { false, false };
 	}
 
 	protected boolean canGrowHere(final MOB mob, final Room R, final boolean quiet)
@@ -370,7 +375,7 @@ public class Farming extends GatheringSkill
 			return false;
 		if(R.fetchEffect(ID())!=null)
 		{
-			commonTelL(mob,"It looks like a crop is already growing here.");
+			commonFaiL(mob,commands,"It looks like a crop is already growing here.");
 			return false;
 		}
 		if(mob.isMonster()
@@ -382,7 +387,7 @@ public class Farming extends GatheringSkill
 			for(int i=0;i<R.numItems();i++)
 			{
 				final Item I2=R.getItem(i);
-				if(plantable(mob,I2))
+				if(plantable(mob,I2)[0])
 				{
 					mine=I2;
 					commands.add(RawMaterial.CODES.NAME(I2.material()));
@@ -394,7 +399,7 @@ public class Farming extends GatheringSkill
 				for(int i=0;i<mob.numItems();i++)
 				{
 					final Item I2=mob.getItem(i);
-					if(plantable(mob,I2))
+					if(plantable(mob,I2)[0])
 					{
 						commands.add(RawMaterial.CODES.NAME(I2.material()));
 						mine=(Item)I2.copyOf();
@@ -406,7 +411,7 @@ public class Farming extends GatheringSkill
 			}
 			if(mine==null)
 			{
-				commonTelL(mob,"You don't have anything you can plant.");
+				commonFaiL(mob,commands,"You don't have anything you can plant.");
 				return false;
 			}
 		}
@@ -419,6 +424,7 @@ public class Farming extends GatheringSkill
 		int code=-1;
 		final String what=CMParms.combine(commands,0).toUpperCase();
 		final RawMaterial.CODES codes = RawMaterial.CODES.instance();
+		String reqSubType = "";
 		for(final int cd : codes.all())
 		{
 			final String str=codes.name(cd).toUpperCase();
@@ -444,38 +450,66 @@ public class Farming extends GatheringSkill
 				}
 			}
 		}
+		if(code < 0)
+		{
+			final Item I = R.findItem(what);
+			if((I instanceof RawMaterial)&&(plantableResource(I.material())))
+			{
+				final RawMaterial mI = (RawMaterial)I;
+				if((mI.getSubType().length()>0)
+				&&(!mI.getSubType().equals(RawMaterial.ResourceSubType.SEED.name())))
+				{
+					code = I.material();
+					foundShortName = CMStrings.capitalizeAndLower(mI.getSubType());
+					reqSubType = mI.getSubType();
+				}
+			}
+		}
 		if(code<0)
 		{
-			commonTelL(mob,"You can't seem to grow '@x1'.",CMParms.combine(commands,0));
+			commonFaiL(mob,commands,"You can't seem to grow '@x1'  Is it on the ground?.",CMParms.combine(commands,0));
 			return false;
 		}
 
 		Item mine=null;
+		boolean seedProb = false;
 		for(int i=0;i<R.numItems();i++)
 		{
 			final Item I=R.getItem(i);
-			if(plantable(mob,I)
-			&&(I.material()==code))
+			if((I  != null)
+			&&(I.material()==code)
+			&&((reqSubType.length()==0)
+				||((I instanceof RawMaterial)&&(reqSubType.equals(((RawMaterial)I).getSubType())))))
 			{
-				mine = I;
-				break;
+				final boolean[] resp = plantable(mob,I);
+				if(resp[0])
+				{
+					mine = I;
+					break;
+				}
+				else
+				if(resp[1])
+					seedProb = true;
 			}
 		}
 		if(mine==null)
 		{
-			commonTelL(mob,"You'll need to have some @x1 to seed from on the ground first.",foundShortName);
+			if(seedProb)
+				commonTelL(mob,"You'll need to have some @x1 Seeds on the ground first.",foundShortName);
+			else
+				commonFaiL(mob,commands,"You'll need to have some @x1 to seed from on the ground first.",foundShortName);
 			return false;
 		}
 		final String mineName=mine.name();
 		mine=CMLib.materials().unbundle(mine,-1,null);
 		if(mine==null)
 		{
-			commonTelL(mob,"'@x1' is not suitable for use as a seed crop.",mineName);
+			commonFaiL(mob,commands,"'@x1' is not suitable for use as a seed crop.",mineName);
 			return false;
 		}
 		if(!(isPotentialCrop(R,code)))
 		{
-			commonTelL(mob,"'@x1' does not seem to be taking root here.",mineName);
+			commonFaiL(mob,commands,"'@x1' does not seem to be taking root here.",mineName);
 			return false;
 		}
 
@@ -486,7 +520,10 @@ public class Farming extends GatheringSkill
 		if((proficiencyCheck(mob,0,auto))
 		&&(isPotentialCrop(R,code)))
 		{
-			found=(Item)CMLib.materials().makeResource(code,Integer.toString(R.domainType()),false,null, "");
+			if((mine instanceof RawMaterial)&&(!((RawMaterial)mine).getSubType().equals(RawMaterial.ResourceSubType.SEED.name())))
+				found=(Item)CMLib.materials().makeResource(code,Integer.toString(R.domainType()),false,null, ((RawMaterial)mine).getSubType());
+			else
+				found=(Item)CMLib.materials().makeResource(code,Integer.toString(R.domainType()),false,null, "");
 			if((found!=null)
 			&&(found.material()==RawMaterial.RESOURCE_HERBS)
 			&&(mine.material()==found.material()))
@@ -503,7 +540,7 @@ public class Farming extends GatheringSkill
 
 		mine.destroy();
 		final int duration=getDuration(mob,1);
-		final Item oldFound=found;
+		final String oldFoundName = (found==null)?"":found.Name();
 		final CMMsg msg=CMClass.getMsg(mob,found,this,getActivityMessageType(),L("<S-NAME> start(s) planting @x1.",foundShortName));
 		verb=L("planting @x1",foundShortName);
 		displayText=L("You are planting @x1",foundShortName);
@@ -512,7 +549,7 @@ public class Farming extends GatheringSkill
 		{
 			R.send(mob,msg);
 			found=(Item)msg.target();
-			if((found != oldFound)&&(found!=null))
+			if((found!=null)&&(!found.Name().equals(oldFoundName)))
 				foundShortName=CMLib.english().removeArticleLead(found.Name());
 			beneficialAffect(mob,mob,asLevel,duration);
 		}

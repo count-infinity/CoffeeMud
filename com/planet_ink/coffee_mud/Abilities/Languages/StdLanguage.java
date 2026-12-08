@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -145,6 +145,14 @@ public class StdLanguage extends StdAbility implements Language
 	public boolean isANaturalLanguage()
 	{
 		return true;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((ALWAYS=[CONFIRM(prompt=Speak this language at all times/colh=ALWAYS)])"
+			+"/(SPOKEN=[CONFIRM(prompt=Speak this language now/colh=SPOKEN)]))"
+			+"...)";
 	}
 
 	@Override
@@ -590,14 +598,51 @@ public class StdLanguage extends StdAbility implements Language
 						if((heardL==null)
 						||((CMLib.dice().rollPercentage()*2)>(spokenL.getProficiency(spokenL.ID())+heardL.getProficiency(heardL.ID()))))
 						{
+							String reply=null;
+							if(heardL==null)
+							{
+								if(msg.targetMinor()==CMMsg.TYP_ORDER)
+								{
+									final Object[][] cmds = CMProps.getListFileStringChoices(CMProps.ListFile.ANIMAL_ORDER_LIST);
+									final String order = CMStrings.getSayFromMessage(msg.targetMessage());
+									if((order != null) && (order.length()>0) && (cmds.length>0))
+									{
+										final String word = CMStrings.getFirstWord(order.trim()).toUpperCase();
+										Object[] found=null;
+										for(final Object[] cmd : cmds)
+										{
+											final String cmdStr = (String)cmd[0];
+											if((CMStrings.getFirstWord(cmdStr).toUpperCase().startsWith(word)))
+											{
+												final int switchDex = cmdStr.indexOf('(');
+												final String cmdMatch = (switchDex<0)?cmdStr:cmdStr.substring(0,switchDex);
+												if(cmdMatch.endsWith("*") || (order.indexOf(' ')<0))
+												{
+													found=cmd;
+													break;
+												}
+											}
+										}
+										if(found != null)
+										{
+											final int switchDex = found[0].toString().indexOf('(');
+											if((switchDex >= 0)
+											&&(found[0].toString().endsWith(")")))
+											{
+												msg.setTargetMessage(CMStrings.replaceSayInMessage(msg.targetMessage(),
+														found[0].toString().substring(switchDex+1,found[0].toString().length()-1)));
+											}
+											break;
+										}
+									}
+								}
+								reply="<S-NAME> do(es) not speak "+spokenL.name()+" and would not understand <T-HIM-HER>.";
+							}
+							else
+								reply="<T-NAME> <T-IS-ARE> having trouble understanding <T-YOUPOSS> pronunciation.";
 							msg.setTargetCode(CMMsg.TYP_SPEAK);
 							msg.setSourceCode(CMMsg.TYP_SPEAK);
 							msg.setOthersCode(CMMsg.TYP_SPEAK);
-							String reply=null;
-							if(heardL==null)
-								reply="<S-NAME> do(es) not speak "+spokenL.name()+" and would not understand <T-HIM-HER>.";
-							else
-								reply="<T-NAME> <T-IS-ARE> having trouble understanding <T-YOUPOSS> pronunciation.";
 							msg.addTrailerMsg(CMClass.getMsg((MOB)msg.target(),msg.source(),null,CMMsg.MSG_OK_VISUAL,reply));
 						}
 					}
@@ -721,13 +766,15 @@ public class StdLanguage extends StdAbility implements Language
 
 	protected boolean translateOthersMessage(final CMMsg msg, final String sourceWords)
 	{
-		if((msg.othersMessage()!=null)&&(msg.othersMessage().indexOf('\'')>0))
+		if((msg.othersMessage()!=null)
+		&&(msg.othersMessage().indexOf('\'')>0))
 		{
 			String otherMes=fixSayVerb(msg.othersMessage(), getTranslationVerb());
 			if(msg.target()!=null)
 				otherMes=CMLib.coffeeFilter().fullOutFilter(null,(MOB)affected,msg.source(),msg.target(),msg.tool(),otherMes,false);
-			msg.addTrailerMsg(CMClass.getMsg(msg.source(),affected,null,CMMsg.NO_EFFECT,null,msg.othersCode(),
-					L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(otherMes,sourceWords),name()),CMMsg.NO_EFFECT,null));
+			final CMMsg newMsg = CMClass.getMsg(msg.source(),affected,null,CMMsg.NO_EFFECT,null,msg.othersCode(),
+					L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(otherMes,sourceWords),name()),CMMsg.NO_EFFECT,null);
+			msg.addTrailerMsg(newMsg);
 			return true;
 		}
 		return false;
@@ -740,8 +787,9 @@ public class StdLanguage extends StdAbility implements Language
 			String targetMes=fixSayVerb(msg.targetMessage(), getTranslationVerb());
 			if(msg.target()!=null)
 				targetMes=CMLib.coffeeFilter().fullOutFilter(null,(MOB)affected,msg.source(),msg.target(),msg.tool(),targetMes,false);
-			msg.addTrailerMsg(CMClass.getMsg(msg.source(),affected,null,CMMsg.NO_EFFECT,null,msg.targetCode(),
-					L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(targetMes,sourceWords),name()),CMMsg.NO_EFFECT,null));
+			final CMMsg newMsg = CMClass.getMsg(msg.source(),affected,null,CMMsg.NO_EFFECT,null,msg.targetCode(),
+					L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(targetMes,sourceWords),name()),CMMsg.NO_EFFECT,null);
+			msg.addTrailerMsg(newMsg);
 			return true;
 		}
 		return false;
@@ -754,8 +802,10 @@ public class StdLanguage extends StdAbility implements Language
 			final ChannelsLibrary.CMChannel C = CMLib.channels().getChannelFromMsg(msg);
 			if((C==null)||(!C.flags().contains(ChannelsLibrary.ChannelFlag.NOLANGUAGE)))
 			{
-				msg.addTrailerMsg(CMClass.getMsg(msg.source(),null,null,CMMsg.NO_EFFECT,CMMsg.NO_EFFECT,msg.othersCode(),
-						L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(msg.othersMessage(),sourceWords),name())));
+				final CMMsg newMsg = CMClass.getMsg(msg.source(),affected,null,CMMsg.NO_EFFECT,null,msg.othersCode(),
+						L("@x1 (translated from @x2)",CMStrings.substituteSayInMessage(msg.othersMessage(),sourceWords),name())
+						,CMMsg.NO_EFFECT,null);
+				msg.addTrailerMsg(newMsg);
 				return true;
 			}
 		}

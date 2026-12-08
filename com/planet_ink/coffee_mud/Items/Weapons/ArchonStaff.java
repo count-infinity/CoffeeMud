@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -100,11 +100,15 @@ public class ArchonStaff extends Staff implements Wand, MiscMagic, ArchonOnly
 
 	public boolean safetyCheck(final MOB mob, final String message)
 	{
-		if((!mob.isMonster())
+		final Session S = mob.session();
+		if((S!=null)
 		&&(message.length()>0)
-		&&(mob.session().getPreviousCMD()!=null)
-		&&(CMParms.combine(mob.session().getPreviousCMD(),0).toUpperCase().indexOf(message.toUpperCase())<0)
-		&&((!mob.isPlayer())||(mob.isMonster())||(mob.playerStats().getAlias(mob.session().getPreviousCMD().get(0))==null)))
+		&&(S.getHistory().size()>0)
+		&&(S.getHistory().getLast().size()>0)
+		&&(CMParms.combine(S.getHistory().getLast(),0).toUpperCase().indexOf(message.toUpperCase())<0)
+		&&((!mob.isPlayer())
+			||(mob.isMonster())
+			||(mob.playerStats().getAlias(S.getHistory().getLast().get(0))==null)))
 		{
 			mob.tell(L("The wand fizzles in an irritating way."));
 			return false;

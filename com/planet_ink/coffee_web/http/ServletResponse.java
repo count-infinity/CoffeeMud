@@ -4,12 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.sql.Date;
 import java.util.HashSet;
-import java.util.Hashtable;
-import java.util.Map;
 
-import com.planet_ink.coffee_web.http.HTTPException;
-import com.planet_ink.coffee_web.http.HTTPStatus;
-import com.planet_ink.coffee_web.http.MIMEType;
 import com.planet_ink.coffee_web.interfaces.DataBuffers;
 import com.planet_ink.coffee_web.interfaces.HTTPIOHandler;
 import com.planet_ink.coffee_web.interfaces.HTTPRequest;
@@ -18,7 +13,7 @@ import com.planet_ink.coffee_web.util.CWDataBuffers;
 import com.planet_ink.coffee_web.util.CWThread;
 
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -44,13 +39,10 @@ import com.planet_ink.coffee_web.util.CWThread;
  * @author Bo Zimmerman
  *
  */
-public class ServletResponse implements SimpleServletResponse
+public class ServletResponse extends HTTPReqResponse implements SimpleServletResponse
 {
-	private int		 					statusCode 	= HTTPStatus.S200_OK.getStatusCode();
 	private String 						statusString= HTTPStatus.S200_OK.description();
-	private final Map<String, String> 	headers 	= new Hashtable<String, String>();
 	private final ByteArrayOutputStream	bout		= new ByteArrayOutputStream();
-	private final Map<String,String>	cookies		= new Hashtable<String,String>();
 	private static final String			EOLN		= HTTPIOHandler.EOLN;
 
 	/**
@@ -60,32 +52,23 @@ public class ServletResponse implements SimpleServletResponse
 	{
 	}
 
-	public int getStatusCode()
+	/**
+	 * Construct a response object for servlets
+	 * @param response the response to base this response on
+	 */
+	public ServletResponse(final HTTPReqResponse response)
 	{
-		return statusCode;
+		super(response);
 	}
 
 	@Override
-	public void setStatusCode(final int httpStatusCode)
+	public void setStatusCode(final HTTPStatus httpStatusCode)
 	{
-		statusCode = httpStatusCode;
-		final HTTPStatus status = HTTPStatus.find(httpStatusCode);
-		if(status!=null)
-			statusString = status.description();
+		super.setStatusCode(httpStatusCode);
+		if(httpStatusCode!=null)
+			statusString = httpStatusCode.description();
 		else
 			statusString = "Unknown";
-	}
-
-	@Override
-	public void setHeader(final String name, final String value)
-	{
-		headers.put(name, value);
-	}
-
-	@Override
-	public void setMimeType(final String mimeType)
-	{
-		headers.put(HTTPHeader.Common.CONTENT_TYPE.toString(), mimeType);
 	}
 
 	@Override
@@ -109,7 +92,7 @@ public class ServletResponse implements SimpleServletResponse
 	public DataBuffers generateOutput(final HTTPRequest request) throws HTTPException
 	{
 		final StringBuilder str=new StringBuilder("");
-		str.append("HTTP/").append(request.getHttpVer()).append(" ").append(statusCode).append(" ").append(statusString).append(EOLN);
+		str.append("HTTP/").append(request.getHttpVer()).append(" ").append(statusCode.getStatusCode()).append(" ").append(statusString).append(EOLN);
 		final HashSet<String> normalizedHeaders = new HashSet<String>();
 		for(final String header : headers.keySet())
 		{
@@ -119,13 +102,11 @@ public class ServletResponse implements SimpleServletResponse
 		// since the servlet could have overwridden ANY of our default headers, we make
 		// sure to check a normalizsed set of servlet generated headers BEFORE writing
 		// our own.
-		if(bout.size()>0)
-		{
-			if(!normalizedHeaders.contains(HTTPHeader.Common.CONTENT_TYPE.lowerCaseName()))
-				str.append(HTTPHeader.Common.CONTENT_TYPE.makeLine(MIMEType.All.html.getType()));
-			if(!normalizedHeaders.contains(HTTPHeader.Common.CONTENT_LENGTH.lowerCaseName()))
-				str.append(HTTPHeader.Common.CONTENT_LENGTH.makeLine(bout.size()));
-		}
+		if(!normalizedHeaders.contains(HTTPHeader.Common.CONTENT_LENGTH.lowerCaseName()))
+			str.append(HTTPHeader.Common.CONTENT_LENGTH.makeLine(bout.size()));
+		if((bout.size()>0)
+		&&(!normalizedHeaders.contains(HTTPHeader.Common.CONTENT_TYPE.lowerCaseName())))
+			str.append(HTTPHeader.Common.CONTENT_TYPE.makeLine(MIMEType.All.html.getType()));
 		if((Thread.currentThread() instanceof CWThread) && ((CWThread)Thread.currentThread()).getConfig().isDebugging())
 			((CWThread)Thread.currentThread()).getConfig().getLogger().finer("Response Servlet: "+str.toString().replace('\r', ' ').replace('\n', ' '));
 		if(!normalizedHeaders.contains(HTTPHeader.Common.SERVER.lowerCaseName()))
@@ -155,11 +136,5 @@ public class ServletResponse implements SimpleServletResponse
 			}
 		}
 		return bufs;
-	}
-
-	@Override
-	public void setCookie(final String name, final String value)
-	{
-		cookies.put(name, value);
 	}
 }

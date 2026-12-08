@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -104,7 +104,7 @@ public class DefaultClimate implements Climate
 	public String nextWeatherDescription(final Room room)
 	{
 		if(!CMLib.map().hasASky(room))
-			return CMLib.lang().fullSessionTranslation("You can't tell much about the weather from here.");
+			return CMLib.lang().L(getClass(), "You can't tell much about the weather from here.");
 		return getNextWeatherDescription(room.getArea());
 	}
 

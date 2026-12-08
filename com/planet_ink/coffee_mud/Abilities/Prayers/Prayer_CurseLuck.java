@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -83,6 +83,17 @@ public class Prayer_CurseLuck extends Prayer
 	protected HashSet<Environmental> permProts=new HashSet<Environmental>();
 	protected int prots=4;
 	boolean notAgain=false;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Prayer_CurseLuck)
+		{
+			Prayer_CurseLuck A=(Prayer_CurseLuck)parentA;
+			permProts = new XHashSet<Environmental>(A.permProts);
+		}
+	}
 
 	@Override
 	public void unInvoke()

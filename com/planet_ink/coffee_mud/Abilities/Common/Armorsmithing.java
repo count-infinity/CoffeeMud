@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -97,6 +97,14 @@ public class Armorsmithing extends EnhancedCraftingSkill implements ItemCraftor,
 	protected String primeMaterialDesc()
 	{
 		return "metal";
+	}
+
+	protected boolean fireRequired = true;
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return fireRequired;
 	}
 
 	@Override
@@ -400,17 +408,17 @@ public class Armorsmithing extends EnhancedCraftingSkill implements ItemCraftor,
 			if(((buildingI.material()&RawMaterial.MATERIAL_MASK)!=RawMaterial.MATERIAL_METAL)
 			&&((buildingI.material()&RawMaterial.MATERIAL_MASK)!=RawMaterial.MATERIAL_MITHRIL))
 			{
-				commonTelL(mob,"That's not made of metal.  That can't be refitted.");
+				commonFaiL(mob,commands,"That's not made of metal.  That can't be refitted.");
 				return false;
 			}
 			if(!(buildingI instanceof Armor))
 			{
-				commonTelL(mob,"You don't know how to refit that sort of thing.");
+				commonFaiL(mob,commands,"You don't know how to refit that sort of thing.");
 				return false;
 			}
 			if(buildingI.phyStats().height()==0)
 			{
-				commonTelL(mob,"@x1 is already the right size.",buildingI.name(mob));
+				commonFaiL(mob,commands,"@x1 is already the right size.",buildingI.name(mob));
 				return false;
 			}
 			activity = CraftingActivity.REFITTING;
@@ -461,7 +469,7 @@ public class Armorsmithing extends EnhancedCraftingSkill implements ItemCraftor,
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to make a '@x1'.  Try \"armorsmith list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"armorsmith list\" for a list.",recipeName);
 				return false;
 			}
 			final String realRecipeName=replacePercent(foundRecipe.get(RCP_FINALNAME),"");
@@ -504,7 +512,7 @@ public class Armorsmithing extends EnhancedCraftingSkill implements ItemCraftor,
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),6);
@@ -537,9 +545,9 @@ public class Armorsmithing extends EnhancedCraftingSkill implements ItemCraftor,
 			addSpellsOrBehaviors(buildingI,spell,deadMats.getLostProps(),deadComps.getLostProps());
 			if((buildingI instanceof Armor)&&(!(buildingI instanceof FalseLimb)))
 			{
-				((Armor)buildingI).basePhyStats().setArmor(0);
+				buildingI.basePhyStats().setArmor(0);
 				if(armordmg!=0)
-					((Armor)buildingI).basePhyStats().setArmor(armordmg+(baseYield()+abilityCode()-1));
+					buildingI.basePhyStats().setArmor(armordmg+(baseYield()+abilityCode()-1));
 				setWearLocation(buildingI,misctype,hardness);
 			}
 			if(buildingI instanceof Container)

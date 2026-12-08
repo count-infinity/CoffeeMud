@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -105,6 +105,12 @@ public class Chant_Flood extends Chant
 				}
 			}
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(ATMOSPHERE=[NUMBER(prompt=Atmo Rsc #/colh=Atmo#)])";
 	}
 
 	@Override
@@ -274,8 +280,10 @@ public class Chant_Flood extends Chant
 
 		if(success)
 		{
-			if(mobR.show(mob,null,this,verbalCastCode(mob,null,auto), L(auto?"A flood rushes in from @x1":
-				"^S<S-NAME> chant(s) thunderously as flood waters rush in from @x1.^?",fromDir)+CMLib.protocol().msp("earthquake.wav",40)))
+			if(mobR.show(mob,null,this,verbalCastCode(mob,null,auto),
+					(auto?L("A flood rushes in from @x1"):
+					L("^S<S-NAME> chant(s) thunderously as flood waters rush in from @x1.^?",fromDir))
+					+CMLib.protocol().msp("earthquake.wav",40)))
 			{
 				final int oldAtmo=mobR.getAtmosphereCode();
 				final Ability A=maliciousAffect(mob,mobR,asLevel,0,-1);

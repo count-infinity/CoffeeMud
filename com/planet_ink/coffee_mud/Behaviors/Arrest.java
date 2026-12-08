@@ -12,7 +12,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.TrackingLibrary.TrackingFlags;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -24,7 +24,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -65,6 +65,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 	protected Map<String, Object>	suppressedCrimes	= Collections.synchronizedMap(new TreeMap<String, Object>());
 	protected Map<String,Boolean>	bannedItemCache		= new LimitedTreeMap<String,Boolean>(99999,1000,false);
 	protected Set<String>			bannedMOBCheck		= new LimitedTreeSet<String>(60000,250,false);
+	protected Set<MOB>				tickMobsSet			= new HashSet<MOB>(); // synchronized in Use
+	protected String				lawName				= "laws.ini";
+	protected Properties 			extraParms			= new Properties();
+	protected String				extraLawParms		= "";
+	protected long					lastLawChange		= 0;
+	protected final RoomnumberSet	trespassSet			= (RoomnumberSet) CMClass.getCommon("DefaultRoomnumberSet");
 
 	@Override
 	public boolean isFullyControlled()
@@ -78,54 +84,25 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return 0;
 	}
 
-	protected String getLawParms()
-	{
-		final String parms=getParms();
-		final int x=parms.indexOf(';');
-		if(x>=0)
-			return parms.substring(0, x).trim();
-		return parms;
-	}
-
-	public final String getExtraLawString()
-	{
-		final String extraLawString=getParms();
-		final int x=extraLawString.indexOf(';');
-		if(x>=0)
-		{
-			return extraLawString.substring(x+1).trim();
-		}
-		return "";
-	}
-
-	public final Properties getExtraLawParms()
-	{
-		final String extraLawString=getExtraLawString();
-		final Properties p=new Properties();
-		if(extraLawString.length()>0)
-			p.putAll(CMParms.parseEQParms(extraLawString));
-		return p;
-	}
-
 	@Override
 	public String accountForYourself()
 	{
 		return "legaliness";
 	}
 
-	public void debugLogLostConvicts(final String lead, final LegalWarrant W, final MOB officer)
+	protected void debugLogLostConvicts(final String lead, final LegalWarrant W, final MOB officer)
 	{
 		final StringBuilder errLogMsg=new StringBuilder("("+lastAreaName+"): ");
-		errLogMsg.append(!W.criminal().location().isInhabitant(officer)?L("AE1 "):"");
-		errLogMsg.append(W.criminal().amDead()?L("AE2 "):"");
-		errLogMsg.append(!CMLib.flags().isAliveAwakeMobile(W.criminal(),true)?L("AE3 "):"");
-		errLogMsg.append(!CMLib.flags().isInTheGame(W.criminal(),true)?L("AE4 "):"");
-		errLogMsg.append(W.crime().equalsIgnoreCase("pardoned")?L("AE5 "):"");
-		errLogMsg.append(!((W.travelAttemptTime()==0)||((System.currentTimeMillis()-W.travelAttemptTime())<(5*60*1000)))?L("AE6 "):"");
-		errLogMsg.append(!CMLib.flags().isAliveAwakeMobile(officer,true)?L("AE7 "):"");
-		errLogMsg.append(!CMLib.flags().isBound(W.criminal())?L("AE8 "):"");
+		errLogMsg.append(!W.criminal().location().isInhabitant(officer)?("AE1 "):"");
+		errLogMsg.append(W.criminal().amDead()?("AE2 "):"");
+		errLogMsg.append(!CMLib.flags().isAliveAwakeMobile(W.criminal(),true)?("AE3 "):"");
+		errLogMsg.append(!CMLib.flags().isInTheGame(W.criminal(),true)?("AE4 "):"");
+		errLogMsg.append(W.crime().equalsIgnoreCase("pardoned")?("AE5 "):"");
+		errLogMsg.append(!((W.travelAttemptTime()==0)||((System.currentTimeMillis()-W.travelAttemptTime())<(5*60*1000)))?("AE6 "):"");
+		errLogMsg.append(!CMLib.flags().isAliveAwakeMobile(officer,true)?("AE7 "):"");
+		errLogMsg.append(!CMLib.flags().isBound(W.criminal())?("AE8 "):"");
 		if(CMSecurity.isDebugging(DbgFlag.ARREST))
-			Log.debugOut("Arrest",lead+errLogMsg.toString());
+			Log.debugOut(ID(),lead+errLogMsg.toString());
 	}
 
 	@Override
@@ -262,10 +239,10 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if(laws!=null)
 		{
 			laws.resetLaw();
-			if(getLawParms().equalsIgnoreCase("custom")
+			if(lawName.equals("custom")
 			&&(myArea!=null))
 			{
-				CMLib.database().DBReCreatePlayerData(myArea.Name(),"ARREST",myArea.Name()+"/ARREST",laws.rawLawString());
+				CMLib.database().DBReCreateAreaData(myArea.Name(),"ARREST",myArea.Name()+"/ARREST",laws.rawLawString());
 				return true;
 			}
 		}
@@ -384,7 +361,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return false;
 	}
 
-	public boolean addWarrant(final Law laws, final LegalWarrant W)
+	protected boolean addWarrant(final Law laws, final LegalWarrant W)
 	{
 		if(!theLawIsEnabled())
 			return false;
@@ -417,7 +394,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			{
 				final List<String> channels=CMLib.channels().getFlaggedChannelNames(ChannelsLibrary.ChannelFlag.WARRANTS, W.criminal());
 				for(int i=0;i<channels.size();i++)
-					CMLib.commands().postChannel(channels.get(i),null,L("@x1 has been accused of @x2.",W.criminal().name(),fixCharge(W)),true);
+					CMLib.commands().postChannel(channels.get(i),null,L("@x1 has been accused of @x2.",W.criminal().name(),fixCharge(W)),true,W.criminal());
 			}
 			return true;
 		}
@@ -509,19 +486,83 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return false;
 	}
 
-	@Override
-	public boolean isJailRoom(final Area myArea, final List<Room> jails)
+	protected void populateRoomSet(final Area myArea, final List<String> list, final RoomnumberSet set)
+	{
+		if(set.isEmpty())
+		{
+			final List<Room> rooms = findSpecialRooms(myArea,list);
+			for(final Room R : rooms)
+			{
+				final String roomID = CMLib.map().getExtendedRoomID(R);
+				if(roomID.length()>0)
+					set.add(roomID);
+			}
+			if(set.isEmpty())
+				set.add("NOWHERE"+CMLib.dice().rollPercentage()+"#"+CMLib.dice().rollPercentage());
+		}
+	}
+
+	protected boolean isTrespassRoom(final Area myArea, final Room room)
 	{
 		if(!theLawIsEnabled())
+			return false;
+		if(room != null)
+		{
+			final Law laws=getLaws(myArea,false);
+			if(laws!=null)
+			{
+				final List<String> trespassDescs = laws.trespassRooms();
+				if((trespassDescs.size()==0)||(trespassDescs.get(0).equals("@")))
+					return false;
+				this.populateRoomSet(myArea, trespassDescs, trespassSet);
+				return trespassSet.contains(CMLib.map().getExtendedRoomID(room));
+			}
+		}
+		return false;
+	}
+
+	protected boolean isJailRoom(final Area myArea, final Room room)
+	{
+		if(!theLawIsEnabled())
+			return false;
+		if(room != null)
+		{
+			final Law laws=getLaws(myArea,false);
+			if(laws!=null)
+			{
+				final List<String> jailDescs = laws.jailRooms();
+				if((jailDescs.size()==0)||(jailDescs.get(0).equals("@")))
+					return false;
+				for(final String jailDesc : jailDescs)
+					if(this.isSpecialRoom(myArea, room, jailDesc))
+						return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public boolean isAnyJailRoom(final Area myArea, final List<Room> jails)
+	{
+		if(!theLawIsEnabled())
+			return false;
+		if(jails.size()==0)
 			return false;
 		final Law laws=getLaws(myArea,false);
 		if(laws!=null)
 		{
-			final List<Room> rooms=getRooms(myArea,laws.jailRooms());
-			boolean answer=false;
-			for(int i=0;i<jails.size();i++)
-				answer=answer||rooms.contains(jails.get(i));
-			return answer;
+			final List<String> jailDescs = laws.jailRooms();
+			if((jailDescs.size()==0)||(jailDescs.get(0).equals("@")))
+				return false;
+			for(int r=0;r<jails.size();r++)
+			{
+				final Room R = jails.get(r);
+				if(R == null)
+					continue;
+				for(final String jailDesc : jailDescs)
+					if(this.isSpecialRoom(myArea, R, jailDesc))
+						return true;
+			}
 		}
 		return false;
 	}
@@ -534,8 +575,9 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		final Law laws=getLaws(myArea,false);
 		if(laws!=null)
 		{
-			for (final String brokenLaw : accusableLaws)
+			for (int i=0;i<accusableLaws.length;i++)
 			{
+				final String brokenLaw = accusableLaws[i].toUpperCase().trim();
 				String[] info=null;
 				if((laws.basicCrimes().containsKey(brokenLaw))&&(laws.basicCrimes().get(brokenLaw) !=null))
 					info=laws.basicCrimes().get(brokenLaw);
@@ -545,6 +587,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				else
 				if((laws.abilityCrimes().containsKey(brokenLaw))&&(laws.abilityCrimes().get(brokenLaw) !=null))
 					info=laws.abilityCrimes().get(brokenLaw);
+				else
+				if((i==0)&&(accusableLaws.length == Law.BIT_NUMBITS))
+				{
+					i=accusableLaws.length-1;
+					info=accusableLaws;
+				}
 				if(info!=null)
 				{
 					if((info[Law.BIT_CRIMENAME]!=null)
@@ -573,7 +621,31 @@ public class Arrest extends StdBehavior implements LegalBehavior
 	public void setParms(final String newParms)
 	{
 		super.setParms(newParms);
+		final int x=newParms.indexOf(';');
+		if(x>=0)
+		{
+			this.lawName = newParms.substring(0, x).trim().toLowerCase();
+			this.extraLawParms = newParms.substring(x+1).trim();
+		}
+		else
+		{
+			this.lawName = newParms.trim().toLowerCase();
+			this.extraLawParms = "";
+		}
+		if(lawName.length()==0)
+			lawName="laws.ini";
+		extraParms = new Properties();
+		if(extraLawParms.length()>0)
+			extraParms.putAll(CMParms.parseEQParms(this.extraLawParms));
 		loadAttempt=false;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "([STRING(prompt=Law File/colh=LawFil)..;]"
+				+"(;(([STRING(prompt=Extra Parm Key/colh=Parm)]=(\")[STRING(prompt=Value/colh=Value)...](\")))...)"
+				+"))";
 	}
 
 	protected boolean defaultModifiableNames()
@@ -618,45 +690,47 @@ public class Arrest extends StdBehavior implements LegalBehavior
 	@Override
 	public List<String> externalFiles()
 	{
-		String lawName=getLawParms();
-		if(lawName.length()==0)
-			lawName="laws.ini";
-		if(lawName.equalsIgnoreCase("custom"))
+		if(lawName.equals("custom"))
 			return super.externalFiles();
-		if(lawName.equalsIgnoreCase("laws.ini"))
+		if(lawName.equals("laws.ini"))
 			return super.externalFiles();
 		if(new CMFile(Resources.makeFileResourceName(lawName),null).exists())
 			return new XVector<String>(lawName);
 		return super.externalFiles();
 	}
 
-	public final String getResourceKey(final String lawName)
+	protected Law getLaws(final Environmental what, final boolean cachedOnly)
 	{
-		return "LEGAL-"+lawName+Long.toString(getExtraLawString().hashCode());
-	}
-
-	protected Law getLaws(final Environmental what, final boolean cleanOnly)
-	{
-		String lawName=getLawParms();
-
 		boolean modifiableLaw=false;
 		boolean modifiableNames=defaultModifiableNames();
 
 		Law laws=null;
-		if((lawName.equalsIgnoreCase("custom"))&&(what!=null))
+		String resourceKey;
+		if((lawName.equals("custom"))&&(what!=null))
 		{
 			modifiableLaw=true;
-			laws=(Law)Resources.getResource(getResourceKey(what.Name()));
+			resourceKey = "LEGAL-"+what.Name()+Long.toString(extraLawParms.hashCode());
+			laws=(Law)Resources.getResource(resourceKey);
 		}
 		else
 		{
-			if(lawName.length()==0)
-				lawName="laws.ini";
-			laws=(Law)Resources.getResource(getResourceKey(lawName));
+			resourceKey = "LEGAL-"+lawName+Long.toString(extraLawParms.hashCode());
+			laws=(Law)Resources.getResource(resourceKey);
 			modifiableNames=false;
 		}
 
-		if((laws==null)&&(cleanOnly))
+		if(laws != null)
+		{
+			if(laws.lastResetTime() > this.lastLawChange)
+			{
+				bannedItemCache.clear();
+				bannedMOBCheck.clear();
+				trespassSet.clear();
+				laws = null;
+			}
+		}
+		else
+		if(cachedOnly)
 			return null;
 
 		if(laws==null)
@@ -664,12 +738,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			final Properties lawprops=new Properties();
 			try
 			{
-				if((lawName.equalsIgnoreCase("custom"))&&(what!=null))
+				if((lawName.equals("custom"))&&(what!=null))
 				{
-					final List<PlayerData> data=CMLib.database().DBReadPlayerData(what.Name(),"ARREST",what.Name()+"/ARREST");
+					final List<PAData> data=CMLib.database().DBReadAreaData(what.Name(),"ARREST",what.Name()+"/ARREST");
 					if((data!=null)&&(data.size()>0))
 					{
-						final DatabaseEngine.PlayerData pdata=data.get(0);
+						final DatabaseEngine.PAData pdata=data.get(0);
 						String s=CMStrings.replaceAll(pdata.xml(),"~","\n");
 						s=CMStrings.replaceAll(s,"`","'");
 						lawprops.load(new ByteArrayInputStream(CMStrings.strToBytes(s)));
@@ -681,11 +755,18 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						s=CMStrings.replaceAll(s,"\n","~");
 						s=CMStrings.replaceAll(s,"\r","~");
 						s=CMStrings.replaceAll(s,"'","`");
-						CMLib.database().DBCreatePlayerData(what.Name(),"ARREST",what.Name()+"/ARREST",s);
+						CMLib.database().DBCreateAreaData(what.Name(),"ARREST",what.Name()+"/ARREST",s);
 					}
 				}
 				if(lawprops.isEmpty())
-					lawprops.load(new ByteArrayInputStream(new CMFile(Resources.makeFileResourceName(lawName),null).raw()));
+				{
+					for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.makeFileResourceName(lawName),null, CMFile.FLAG_FORCEALLOW))
+					{
+						final Properties props=new Properties();
+						props.load(new ByteArrayInputStream(F.raw()));
+						lawprops.putAll(props);
+					}
+				}
 			}
 			catch(final IOException e)
 			{
@@ -696,14 +777,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				}
 				return (Law)CMClass.getCommon("DefaultLawSet");
 			}
-			lawprops.putAll(getExtraLawParms());
+			lawprops.putAll(this.extraParms);
 			loadAttempt=true;
 			laws=(Law)CMClass.getCommon("DefaultLawSet");
 			laws.initialize(this,lawprops,modifiableNames,modifiableLaw);
-			if(lawName.equalsIgnoreCase("custom")&&(what!=null))
-				Resources.submitResource(getResourceKey(what.name()),laws);
-			else
-				Resources.submitResource(getResourceKey(lawName),laws);
+			Resources.submitResource(resourceKey,laws);
+			this.lastLawChange = System.currentTimeMillis();
 		}
 		return laws;
 	}
@@ -908,7 +987,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if((W.witness()!=null)&&W.witness().amDead())
 		{
 			if(debugging)
-				Log.debugOut("ARREST", "("+lastAreaName+"): "+W.crime()+" Witness ("+W.witness().Name()+") is DEAD!");
+				Log.debugOut(ID(), "("+lastAreaName+"): "+W.crime()+" Witness ("+W.witness().Name()+") is DEAD!");
 			return false;
 		}
 		if(W.arrestingOfficer()!=null)
@@ -922,20 +1001,20 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if((W.witness()!=null)&&H.contains(W.witness()))
 		{
 			if(debugging)
-				Log.debugOut("ARREST", "("+lastAreaName+"): "+W.crime()+" Witness ("+W.witness().Name()+") is a friend of the accused!");
+				Log.debugOut(ID(), "("+lastAreaName+"): "+W.crime()+" Witness ("+W.witness().Name()+") is a friend of the accused!");
 			return false;
 		}
 		if((W.victim()!=null)&&(H.contains(W.victim())))
 		{
 			if(debugging)
-				Log.debugOut("ARREST", "("+lastAreaName+"): "+W.crime()+" Victim ("+W.victim().Name()+") is a friend of the accused!");
+				Log.debugOut(ID(), "("+lastAreaName+"): "+W.crime()+" Victim ("+W.victim().Name()+") is a friend of the accused!");
 			return false;
 		}
 		// crimes expire after three real days
 		if((W.lastOffense()>0)&&((System.currentTimeMillis()-W.lastOffense())>EXPIRATION_MILLIS))
 		{
 			if(debugging)
-				Log.debugOut("ARREST","("+lastAreaName+"): "+W.crime()+" Crime has expired: "+W.lastOffense());
+				Log.debugOut(ID(),"("+lastAreaName+"): "+W.crime()+" Crime has expired: "+W.lastOffense());
 			return false;
 		}
 		return true;
@@ -986,10 +1065,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 
 	public int getBanishmentTicks(final Law laws, final LegalWarrant W, final MOB criminal)
 	{
-		TimeClock C=CMLib.time().globalClock();
-		if(criminal != null)
-			C=CMLib.time().localClock(criminal);
-
+		final TimeClock C=CMLib.time().localClock(criminal);
 		String s=null;
 		int days=0;
 		if(CMath.bset(W.punishmentCode(),Law.PUNISHMENTMASK_SEPARATE))
@@ -1025,10 +1101,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 
 	public int getShameTicks(final Law laws, final LegalWarrant W, final MOB criminal)
 	{
-		TimeClock C=CMLib.time().globalClock();
-		if(criminal != null)
-			C=CMLib.time().localClock(criminal);
-
+		final TimeClock C=CMLib.time().localClock(criminal);
 		String s=null;
 		int days=0;
 		if(CMath.bset(W.punishmentCode(),Law.PUNISHMENTMASK_SEPARATE))
@@ -1322,9 +1395,9 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			if((laws.releaseRooms().size()==0)||(laws.releaseRooms().get(0).equals("@")))
 				return myArea.getMetroMap().nextElement();
 			if(criminal.location()!=null)
-				room=getRoom(criminal.location().getArea(),laws.releaseRooms());
+				room=findSpecialRoom(criminal.location().getArea(),laws.releaseRooms());
 			if(room==null)
-				room=getRoom(myArea,laws.releaseRooms());
+				room=findSpecialRoom(myArea,laws.releaseRooms());
 			if(room==null)
 				room=findTheJudge(laws,myArea);
 			if(room==null)
@@ -1346,16 +1419,18 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return (M.fetchEffect("QuestBound")!=null); // questing mobs are, by default, trouble makers
 	}
 
-	public List<Room> getRooms(final Area A, final List<String> V)
+	public List<Room> findSpecialRooms(final Area A, final List<String> descList)
 	{
 		final Vector<Room> finalV=new Vector<Room>();
 		Room jail=null;
-		if(V.size()==0)
+		if(descList.size()==0)
 			return finalV;
-		for(int v=0;v<V.size();v++)
+		for(int v=0;v<descList.size();v++)
 		{
-			final String which=V.get(v);
-			jail=getRoom(A,which);
+			final String which=descList.get(v);
+			if(which.equals("@"))
+				continue;
+			jail=findSpecialRoom(A,which);
 			if((jail!=null)
 			&&(!finalV.contains(jail)))
 				finalV.addElement(jail);
@@ -1363,7 +1438,22 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return finalV;
 	}
 
-	public Room getRoom(final Area A, final String which)
+	protected boolean isSpecialRoom(final Area A, final Room room, final String which)
+	{
+		if(room==null)
+			return false;
+		if(which.equals("@"))
+			return false;
+		if(CMLib.map().getExtendedRoomID(room).equalsIgnoreCase(which))
+			return true;
+		if(CMLib.english().containsString(room.displayText(),which))
+			return true;
+		if(CMLib.english().containsString(room.description(),which))
+			return true;
+		return false;
+	}
+
+	protected Room findSpecialRoom(final Area A, final String which)
 	{
 		Room jail=null;
 		jail=CMLib.map().getRoom(which);
@@ -1394,15 +1484,15 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return jail;
 	}
 
-	public Room getRoom(final Area A, final List<String> V)
+	protected Room findSpecialRoom(final Area A, final List<String> V)
 	{
 		if(V.size()==0)
 			return null;
 		final String which=V.get(CMLib.dice().roll(1,V.size(),-1));
-		return getRoom(A,which);
+		return findSpecialRoom(A,which);
 	}
 
-	public void fileAllWarrants(final Law laws, final LegalWarrant W1, final MOB mob)
+	protected void fileAllWarrants(final Law laws, final LegalWarrant W1, final MOB mob)
 	{
 		final List<LegalWarrant> V=new ArrayList<LegalWarrant>();
 		{
@@ -1446,37 +1536,37 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		}
 	}
 
-	public Room findTheJail(final MOB mob, final Area myArea, final Law laws)
+	protected Room findTheJail(final MOB mob, final Area myArea, final Law laws)
 	{
 		Room jail=null;
 		if((laws.jailRooms().size()==0)||(laws.jailRooms().get(0).equals("@")))
 			return null;
-		jail=getRoom(mob.location().getArea(),laws.jailRooms());
+		jail=findSpecialRoom(mob.location().getArea(),laws.jailRooms());
 		if(jail==null)
-			jail=getRoom(myArea,laws.jailRooms());
+			jail=findSpecialRoom(myArea,laws.jailRooms());
 		return jail;
 	}
 
-	public Room findTheDetentionCenter(final MOB mob, final Area myArea, final Law laws, final LegalWarrant W)
+	protected Room findTheDetentionCenter(final MOB mob, final Area myArea, final Law laws, final LegalWarrant W)
 	{
 		final String detentionCenter=getDetainRoom(laws,W,W.criminal());
 		if(detentionCenter.length()==0)
 			return null;
-		Room detainer=getRoom(mob.location().getArea(),detentionCenter);
+		Room detainer=findSpecialRoom(mob.location().getArea(),detentionCenter);
 		if(detainer==null)
-			detainer=getRoom(myArea,detentionCenter);
+			detainer=findSpecialRoom(myArea,detentionCenter);
 		return detainer;
 	}
 
-	public Room findTheBanishingPoint(final MOB mob, final Area myArea, final Law laws, final LegalWarrant W)
+	protected Room findTheBanishingPoint(final MOB mob, final Area myArea, final Law laws, final LegalWarrant W)
 	{
 		final String banishingPoint=getDetainRoom(laws,W,W.criminal());
 		Room banishRoom = null;
 		if(banishingPoint.length()>0)
 		{
-			banishRoom=getRoom(mob.location().getArea(),banishingPoint);
+			banishRoom=findSpecialRoom(mob.location().getArea(),banishingPoint);
 			if(banishRoom==null)
-				banishRoom=getRoom(myArea,banishingPoint);
+				banishRoom=findSpecialRoom(myArea,banishingPoint);
 		}
 		final Room mobR=mob.location();
 		if((banishRoom == null)
@@ -1596,13 +1686,13 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		return banishRoom;
 	}
 
-	public boolean judgeMe(final Law laws, MOB judge, final MOB officer, final MOB criminal, final LegalWarrant W, final Area A, final boolean debugging)
+	protected boolean judgeMe(final Law laws, MOB judge, final MOB officer, final MOB criminal, final LegalWarrant W, final Area A, final boolean debugging)
 	{
 		final List<LegalWarrant> relevantCrimes=getRelevantWarrants(laws.warrants(),W,criminal);
 		if(CMath.bset(W.punishmentCode(),Law.PUNISHMENTMASK_SKIPTRIAL))
 			judge=officer;
 		if(debugging)
-			Log.debugOut("Arrest","("+lastAreaName+"): "+W.crime()+" "+criminal.Name()+" judged for "+W.crime()+" has base action "+W.punishmentCode()+", and final judgement "+highestCrimeAction(laws,W,W.criminal()));
+			Log.debugOut(ID(),"("+lastAreaName+"): "+W.crime()+" "+criminal.Name()+" judged for "+W.crime()+" has base action "+W.punishmentCode()+", and final judgement "+highestCrimeAction(laws,W,W.criminal()));
 		boolean totallyDone=false;
 		switch(highestCrimeAction(laws,W,W.criminal())&Law.PUNISHMENT_MASK)
 		{
@@ -1792,9 +1882,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		&&(judge != null))
 		{
 			final int ticks=getBanishmentTicks(laws,W,criminal);
-			TimeClock C=CMLib.time().globalClock();
-			if(criminal != null)
-				C=CMLib.time().localClock(criminal);
+			final TimeClock C=CMLib.time().localClock(criminal);
 			if((ticks > 0)
 			&&(judge!=null)
 			&&(criminal != null)
@@ -1828,9 +1916,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		&&(judge != null))
 		{
 			final int ticks=getShameTicks(laws,W,criminal);
-			TimeClock C=CMLib.time().globalClock();
-			if(criminal != null)
-				C=CMLib.time().localClock(criminal);
+			final TimeClock C=CMLib.time().localClock(criminal);
 			if((ticks > 0)
 			&&(judge!=null)
 			&&(criminal != null)
@@ -1864,7 +1950,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			if(officer!=null)
 				W.setArrestingOfficer(A,officer);
 			if(debugging)
-				Log.debugOut("Arrest","("+lastAreaName+"): "+W.crime()+" Putting the above crime into a detain state, officer="+(W.arrestingOfficer()!=null)+".");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+W.crime()+" Putting the above crime into a detain state, officer="+(W.arrestingOfficer()!=null)+".");
 			return false;
 		}
 		return totallyDone;
@@ -1884,19 +1970,19 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if(criminalM.amDead())
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+" * IS DEAD!");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+" * IS DEAD!");
 			return false;
 		}
 		if(criminalM.location()==null)
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is not here.");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is not here.");
 			return false;
 		}
 		if((myArea!=null)&&(!myArea.inMyMetroArea(criminalM.location().getArea())))
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is not in the area.");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is not in the area.");
 			return false;
 		}
 
@@ -1906,7 +1992,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		||(this.isAnUltimateAuthorityHere(criminalM, laws)))
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is an officer ("+isAnyKindOfOfficer(laws,criminalM)+"), judge ("+isTheJudge(laws,criminalM)+"), or above the law ("+CMSecurity.isAllowed(criminalM,criminalM.location(),CMSecurity.SecFlag.ABOVELAW)+").");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused is an officer ("+isAnyKindOfOfficer(laws,criminalM)+"), judge ("+isTheJudge(laws,criminalM)+"), or above the law ("+CMSecurity.isAllowed(criminalM,criminalM.location(),CMSecurity.SecFlag.ABOVELAW)+").");
 			return false;
 		}
 
@@ -1921,7 +2007,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if(criminalM==victim)
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused and victim are the same.");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Accused and victim are the same.");
 			return false;
 		}
 
@@ -1940,7 +2026,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 					if((witness!=null)&&(witness.location()!=criminalM.location()))
 					{
 						if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-							Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Witness required, but not present.");
+							Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Witness required, but not present.");
 						return false;
 					}
 				}
@@ -1951,7 +2037,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 					if(CMLib.dice().rollPercentage()<=chanceToIgnore)
 					{
 						if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-							Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Ignore chance.");
+							Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Ignore chance.");
 						return false;
 					}
 				}
@@ -1962,7 +2048,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 					if(CMLib.dice().rollPercentage()<=chanceToIgnore)
 					{
 						if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-							Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* !Ignore chance.");
+							Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* !Ignore chance.");
 						return false;
 					}
 				}
@@ -1974,7 +2060,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* In combat, but shouldn't be!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* In combat, but shouldn't be!");
 							return false;
 						}
 					}
@@ -1983,7 +2069,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(!str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Not in combat, but should be!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Not in combat, but should be!");
 							return false;
 						}
 					}
@@ -1998,7 +2084,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Not recently, but is!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Not recently, but is!");
 							return false;
 						}
 					}
@@ -2007,7 +2093,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(!str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Recently required, but it isn't!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Recently required, but it isn't!");
 							return false;
 						}
 					}
@@ -2017,7 +2103,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if((requiresWitness)&&(witness==null))
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Witness required, and none present: .");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Witness required, and none present: .");
 			return false;
 		}
 
@@ -2037,7 +2123,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Shouldn't be indoors, but is!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Shouldn't be indoors, but is!");
 							return false;
 						}
 					}
@@ -2046,7 +2132,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(!str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should be indoors, but isn't!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should be indoors, but isn't!");
 							return false;
 						}
 					}
@@ -2060,14 +2146,14 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(str.startsWith("!"))
 						{
 							if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-								Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should not be home, but is!");
+								Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should not be home, but is!");
 							return false;
 						}
 					}
 					if(!str.startsWith("!"))
 					{
 						if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-							Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should be home, but is not!");
+							Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should be home, but is not!");
 						return false;
 					}
 					aCrime=true;
@@ -2076,7 +2162,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				if(str.startsWith("!")&&(CMLib.english().containsString(display,str.substring(1))))
 				{
 					if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-						Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should not be at '"+str.substring(1)+"', but is!");
+						Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Should not be at '"+str.substring(1)+"', but is!");
 					return false;
 				}
 				else
@@ -2089,7 +2175,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			if(!aCrime)
 			{
 				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-					Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Crime flag failure!");
+					Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Crime flag failure!");
 				return false;
 			}
 		}
@@ -2100,7 +2186,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			if(!CMLib.masking().maskCheck(laws.getMessage(Law.MSG_PROTECTEDMASK),victim,false))
 			{
 				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-					Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Victim is not a protected race!");
+					Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Victim is not a protected race!");
 				return false;
 			}
 		}
@@ -2114,7 +2200,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			&&(W.crime().equals(crime)))
 			{
 				if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-					Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant already exists.");
+					Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant already exists.");
 				return false;
 			}
 		}
@@ -2180,13 +2266,13 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		&&((W.witness()==null)||CMLib.flags().canBeSeenBy(W.criminal(),W.witness())))
 		{
 			if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-				Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant filled out.");
+				Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant filled out.");
 			if(!addWarrant(laws,W))
 				return false;
 		}
 		else
 		if(CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST))
-			Log.debugOut("ARREST","("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant fails the is a crime check.");
+			Log.debugOut(ID(),"("+lastAreaName+"): "+criminalM.name()+", data: "+crimeLocs+"->"+crimeFlags+"->"+crime+"->"+sentence+"* Warrant fails the is a crime check.");
 		return true;
 	}
 
@@ -2199,7 +2285,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 
 	protected boolean theLawIsEnabled()
 	{
-		return ((CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		return ((CMProps.isState(CMProps.HostState.RUNNING))
 				&&(!CMSecurity.isDisabled(CMSecurity.DisFlag.ARREST)));
 	}
 
@@ -2307,18 +2393,19 @@ public class Arrest extends StdBehavior implements LegalBehavior
 
 		if((laws.basicCrimes().containsKey("TRESPASSING"))
 		&&((CMLib.masking().maskCheck(laws.getMessage(Law.MSG_TRESPASSERMASK),testMOB,false))
+			//|| isTrespassRoom(myArea, R) //BZ: useless feature
 			||(testMOB.isMonster()
-				&&(testMOB.getStartRoom()!=null)
-				&&(testMOB.getStartRoom().getArea()!=R.getArea())
+				&&(testMOB.getStartRoom() != null)
+				&&(testMOB.getStartRoom().getArea() != R.getArea())
 				&&(CMLib.flags().isPossiblyAggressive(testMOB))
-				&&((!(testMOB instanceof Rideable))||(((Rideable)testMOB).numRiders()==0))
+				&&((!(testMOB instanceof Rideable)) || (((Rideable)testMOB).numRiders() == 0))
 				&&((testMOB.amFollowing()==null)
-					||((!testMOB.amFollowing().isMonster())&&(testMOB.amFollowing().location()==testMOB.location())))
+					||((!testMOB.amFollowing().isMonster()) && (testMOB.amFollowing().location()==testMOB.location())))
 				&&(!CMLib.masking().maskCheck(laws.getMessage(Law.MSG_PROTECTEDMASK),testMOB,false)))))
 		{
 			final String[] info=laws.basicCrimes().get("TRESPASSING");
 			fillOutWarrant(testMOB,
-							laws,
+						   laws,
 						   myArea,
 						   null,
 						   info[Law.BIT_CRIMELOCS],
@@ -2333,8 +2420,8 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			{
 				if((!testMOB.isPlayer())
 				&&(testMOB.getStartRoom() != null)
-				&&(testMOB.getStartRoom().getArea()== R.getArea())
-				&&(CMLib.dice().rollPercentage()>1))
+				&&(testMOB.getStartRoom().getArea() == R.getArea())
+				&&(CMLib.dice().rollPercentage() > 1))
 				{
 					// locals get a pass almost all of the time.
 				}
@@ -2405,47 +2492,8 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			return;
 		if(msg.source()==null)
 			return;
-		if (lastAreaName == null) lastAreaName = myArea.Name();
-
-		// the archons pardon
-		if((msg.sourceMinor()==CMMsg.TYP_SPEAK)
-		&&(msg.sourceMessage()!=null)
-		&&(isAnUltimateAuthorityHere(msg.source(),laws)))
-		{
-			final int x=msg.sourceMessage().toUpperCase().indexOf("I HEREBY PARDON ");
-			if(x>0)
-			{
-				int y=msg.sourceMessage().lastIndexOf('\'');
-				if(y<x)
-					y=msg.sourceMessage().lastIndexOf('`');
-				String name=null;
-				if(y>x)
-					name=msg.sourceMessage().substring(x+16,y).trim();
-				else
-					name=msg.sourceMessage().substring(x+16).trim();
-				if(name.length()>0)
-				for(final LegalWarrant W : laws.warrants())
-				{
-					if((W.criminal()!=null)&&(CMLib.english().containsString(W.criminal().Name(),name)))
-					{
-						final Ability A=W.criminal().fetchEffect("Prisoner");
-						if(A!=null)
-							A.unInvoke();
-						if(W.jail()!=W.criminal().location())
-						{
-							if(W.arrestingOfficer()!=null)
-								dismissOfficer(W.arrestingOfficer());
-							laws.warrants().remove(W);
-						}
-						else
-						{
-							W.setCrime("pardoned");
-							W.setOffenses(0);
-						}
-					}
-				}
-			}
-		}
+		if(lastAreaName == null)
+			lastAreaName = myArea.Name();
 
 		if((msg.sourceMinor()==CMMsg.TYP_DEATH)
 		&&(msg.tool() instanceof MOB)
@@ -2458,8 +2506,8 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			this.fillOutMurderWarrant(laws, myArea, criminal, msg.source());
 			if(criminal.isMonster() && (isAnyKindOfOfficer(laws, msg.source())))
 			{
-				final MOB leaderM = criminal.amUltimatelyFollowing();
-				if((leaderM != null) && (leaderM != criminal) && (!leaderM.isMonster()))
+				final MOB leaderM = criminal.getGroupLeader();
+				if((leaderM != criminal) && (!leaderM.isMonster()))
 					this.fillOutMurderWarrant(laws, myArea, leaderM, msg.source());
 			}
 			return;
@@ -2497,18 +2545,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 		if(R==null)
 			return;
 
+		String[] info;
 		if((msg.tool() instanceof Ability)
 		&&(msg.othersMessage()!=null)
-		&&((laws.abilityCrimes().containsKey(msg.tool().ID().toUpperCase()))
-			||(laws.abilityCrimes().containsKey(CMLib.flags().getAbilityType_((Ability)msg.tool())))
-			||(laws.abilityCrimes().containsKey(CMLib.flags().getAbilityDomain((Ability)msg.tool()))))
+		&&((info=laws.findAbilityCrime((Ability)msg.tool()))!=null)
 		&&(msg.sourceMinor()!=CMMsg.TYP_TEACH))
 		{
-			String[] info=laws.abilityCrimes().get(msg.tool().ID().toUpperCase());
-			if(info==null)
-				info=laws.abilityCrimes().get(CMLib.flags().getAbilityType_((Ability)msg.tool()));
-			if(info==null)
-				info=laws.abilityCrimes().get(CMLib.flags().getAbilityDomain((Ability)msg.tool()));
 			fillOutWarrant(msg.source(),
 							laws,
 							myArea,
@@ -2520,30 +2562,37 @@ public class Arrest extends StdBehavior implements LegalBehavior
 							info[Law.BIT_WARNMSG]);
 		}
 
-		for(final Enumeration<Ability> a=msg.source().effects();a.hasMoreElements();)
+		synchronized(tickMobsSet)
 		{
-			final Ability A=a.nextElement();
-			if((A!=null)
-			&&(!A.isAutoInvoked())
-			&&((A.canBeUninvoked()||(!msg.source().isMonster())))
-			&&((laws.abilityCrimes().containsKey("$"+A.ID().toUpperCase()))
-				||(laws.abilityCrimes().containsKey("$"+CMLib.flags().getAbilityType_(A)))
-				||(laws.abilityCrimes().containsKey("$"+CMLib.flags().getAbilityDomain(A)))))
+			tickMobsSet.add(msg.source());
+		}
+
+		if((msg.sourceMinor()==CMMsg.TYP_QUIT)
+		&& (msg.source().isPlayer())
+		&& (R!=null))
+		{
+			for(final LegalWarrant W : laws.warrants())
 			{
-				String[] info=laws.abilityCrimes().get("$"+A.ID().toUpperCase());
-				if(info==null)
-					info=laws.abilityCrimes().get("$"+CMLib.flags().getAbilityType_(A));
-				if(info==null)
-					info=laws.abilityCrimes().get("$"+CMLib.flags().getAbilityDomain(A));
-				fillOutWarrant(msg.source(),
-								laws,
-								myArea,
-								null,
-								info[Law.BIT_CRIMELOCS],
-								info[Law.BIT_CRIMEFLAGS],
-								info[Law.BIT_CRIMENAME],
-								info[Law.BIT_SENTENCE],
-								info[Law.BIT_WARNMSG]);
+				if((W.criminal()==msg.source())
+				&&(W.arrestingOfficer()!=null)
+				&&(R.isInhabitant(W.arrestingOfficer())))
+				{
+					CMLib.commands().postSay(W.arrestingOfficer(),W.criminal(),laws.getMessage(Law.MSG_RESISTFIGHT),false,false);
+					if(laws.basicCrimes().containsKey("RESISTINGARREST"))
+					{
+						info=laws.basicCrimes().get("RESISTINGARREST");
+						fillOutWarrant(msg.source(),
+										laws,
+										myArea,
+										null,
+										info[Law.BIT_CRIMELOCS],
+										info[Law.BIT_CRIMEFLAGS],
+										info[Law.BIT_CRIMENAME],
+										info[Law.BIT_SENTENCE],
+										info[Law.BIT_WARNMSG]);
+					}
+					break;
+				}
 			}
 		}
 
@@ -2591,8 +2640,8 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(targetIsOfficer
 						&&(W.criminal()==msg.source())
 						&&(W.arrestingOfficer()!=null)
-						&&(W.criminal().location()!=null)
-						&&(W.criminal().location().isInhabitant(W.arrestingOfficer())))
+						&&(R!=null)
+						&&(R.isInhabitant(W.arrestingOfficer())))
 							justResisting=true;
 						else
 						if((!targetIsOfficer)
@@ -2614,7 +2663,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				{
 					if(laws.basicCrimes().containsKey("RESISTINGARREST"))
 					{
-						final String[] info=laws.basicCrimes().get("RESISTINGARREST");
+						info=laws.basicCrimes().get("RESISTINGARREST");
 						fillOutWarrant(msg.source(),
 										laws,
 										myArea,
@@ -2662,7 +2711,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				{
 					if(CMLib.english().containsString(msg.othersMessage(),V.get(v)))
 					{
-						final String[] info=laws.otherBits().get(i);
+						info=laws.otherBits().get(i);
 						fillOutWarrant(msg.source(),
 										laws,
 										myArea,
@@ -2736,6 +2785,38 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			return true;
 		}
 		final boolean debugging=CMSecurity.isDebugging(CMSecurity.DbgFlag.ARREST);
+		if(this.tickMobsSet.size()>0)
+		{
+			final List<MOB> list = new ArrayList<MOB>();
+			synchronized(tickMobsSet)
+			{
+				list.addAll(this.tickMobsSet);
+				this.tickMobsSet.clear();
+			}
+			String[] info;
+			for(final MOB M : list)
+			{
+				for(final Enumeration<Ability> a=M.effects();a.hasMoreElements();)
+				{
+					final Ability A=a.nextElement();
+					if((A!=null)
+					&&(!A.isAutoInvoked())
+					&&((A.canBeUninvoked()||(!M.isMonster())))
+					&&((info=laws.findAffectCrime(A))!=null))
+					{
+						fillOutWarrant(M,
+										laws,
+										myArea,
+										null,
+										info[Law.BIT_CRIMELOCS],
+										info[Law.BIT_CRIMEFLAGS],
+										info[Law.BIT_CRIMENAME],
+										info[Law.BIT_SENTENCE],
+										info[Law.BIT_WARNMSG]);
+					}
+				}
+			}
+		}
 
 		laws.propertyTaxTick(myArea,debugging);
 
@@ -2746,7 +2827,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 			||(W.criminal().location()==null))
 			{
 				if(debugging)
-					Log.debugOut("Arrest","("+lastAreaName+"): Tick: "+W.crime()+": Criminal or Location is null. Skipping.");
+					Log.debugOut(ID(),"("+lastAreaName+"): Tick: "+W.crime()+": Criminal or Location is null. Skipping.");
 				continue;
 			}
 
@@ -2765,7 +2846,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				laws.oldWarrants().add(W);
 				laws.warrants().remove(W);
 				if(debugging)
-					Log.debugOut("Arrest","("+lastAreaName+"): Tick: "+W.crime()+": No longer a crime.");
+					Log.debugOut(ID(),"("+lastAreaName+"): Tick: "+W.crime()+": No longer a crime.");
 				continue;
 			}
 
@@ -2782,12 +2863,12 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				handled.add(W.criminal().Name()+"/"+W.crime());
 			}
 			if(debugging)
-				Log.debugOut("Arrest","("+lastAreaName+"): Tick: Handling "+W.crime()+" for "+W.criminal().Name()+": State "+W.state());
+				Log.debugOut(ID(),"("+lastAreaName+"): Tick: Handling "+W.crime()+" for "+W.criminal().Name()+": State "+W.state());
 
 			if(System.currentTimeMillis() < W.getIgnoreUntilTime())
 			{
 				if(debugging)
-					Log.debugOut("Arrest","("+lastAreaName+"): Tick: Ignoring "+W.crime()+" for "+W.criminal().Name()+": State "+W.state());
+					Log.debugOut(ID(),"("+lastAreaName+"): Tick: Ignoring "+W.crime()+" for "+W.criminal().Name()+": State "+W.state());
 				continue;
 			}
 
@@ -3064,7 +3145,13 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						makePeace(officer.location());
 						CMLib.commands().postStand(W.criminal(),true, false);
 						W.setTravelAttemptTime(System.currentTimeMillis());
-						if(startTracking(officer,W.jail()))
+						if(destR==officer.location())
+						{
+							makePeace(officer.location());
+							W.setState(Law.STATE_REPORTING);
+						}
+						else
+						if(startTracking(officer,W.jail())) // 'jail' is the judge location here
 							makePeace(officer.location());
 						else
 						{
@@ -3608,7 +3695,7 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						if(W.criminal().fetchEffect("Prisoner")==null)
 						{
 							fileAllWarrants(laws,W,W.criminal());
-							if(isJailRoom(myArea, new XVector<Room>(W.jail())))
+							if(isJailRoom(myArea,W.jail()))
 								unCuff(W.criminal());
 						}
 						else
@@ -3931,7 +4018,10 @@ public class Arrest extends StdBehavior implements LegalBehavior
 										unCuff(W.criminal());
 										final Ability pA=W.criminal().fetchEffect("Prisoner");
 										if(pA!=null)
+										{
+											pA.unInvoke();
 											W.criminal().delEffect(pA);
+										}
 										CMLib.commands().postSay(W.arrestingOfficer(),W.criminal(),L("Don't worry, you can always recall."),false,false);
 										dismissOfficer(W.arrestingOfficer());
 										W.setArrestingOfficer(myArea,null);
@@ -3948,7 +4038,10 @@ public class Arrest extends StdBehavior implements LegalBehavior
 								W.setTravelAttemptTime(0);
 								final Ability pA=W.criminal().fetchEffect("Prisoner");
 								if(pA!=null)
+								{
+									pA.unInvoke();
 									W.criminal().delEffect(pA);
+								}
 								fileAllWarrants(laws,W,W.criminal());
 								unCuff(W.criminal());
 								if(officer!=null)
@@ -3966,7 +4059,10 @@ public class Arrest extends StdBehavior implements LegalBehavior
 						W.setTravelAttemptTime(0);
 						final Ability pA=W.criminal().fetchEffect("Prisoner");
 						if(pA!=null)
+						{
+							pA.unInvoke();
 							W.criminal().delEffect(pA);
+						}
 						fileAllWarrants(laws,W,W.criminal());
 						unCuff(W.criminal());
 						if(W.arrestingOfficer()!=null)
@@ -3980,15 +4076,22 @@ public class Arrest extends StdBehavior implements LegalBehavior
 				&&(W.jail()!=null)
 				&&(!W.criminal().amDead())
 				&&(!W.jail().isInhabitant(W.criminal()))
-				&&(CMLib.flags().isInTheGame(W.criminal(), false)))
+				&&(CMLib.flags().isInTheGame(W.criminal(), false))
+				&&(laws.basicCrimes().containsKey("PRISONBREAK")))
 				{
-					W.setState(Law.STATE_SEEKING);
-					W.setTravelAttemptTime(0);
-					final Ability A=W.criminal().fetchEffect("Prisoner");
-					if(A!=null)
-						W.criminal().delEffect(A);
-					if(laws.basicCrimes().containsKey("PRISONBREAK"))
+					final Room criminR = W.criminal().location();
+					if(isJailRoom(myArea, criminR))
+						W.setJail(criminR);
+					else
 					{
+						W.setState(Law.STATE_SEEKING);
+						W.setTravelAttemptTime(0);
+						final Ability A=W.criminal().fetchEffect("Prisoner");
+						if(A!=null)
+						{
+							A.unInvoke();
+							W.criminal().delEffect(A);
+						}
 						final String[] info=laws.basicCrimes().get("PRISONBREAK");
 						fillOutWarrant(W.criminal(),
 										laws,

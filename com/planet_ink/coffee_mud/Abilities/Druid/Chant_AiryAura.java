@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -71,6 +71,20 @@ public class Chant_AiryAura extends Chant
 	protected int canTargetCode()
 	{
 		return 0;
+	}
+
+	@Override
+	public boolean okMessage(final Environmental myHost, final CMMsg msg)
+	{
+		if(!super.okMessage(myHost,msg))
+			return false;
+		if(msg.sourceMinor()==CMMsg.TYP_NOFOLLOW)
+		{
+			final MOB M=(MOB)msg.source();
+			if((M!=null)&&(affected==M)&&(M.fetchEffect(ID())==this))
+				unInvoke();
+		}
+		return true;
 	}
 
 	protected Set<MOB>			druidsGroup		= null;
@@ -196,7 +210,7 @@ public class Chant_AiryAura extends Chant
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already exuding an airy aura."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already exuding an airy aura."), commands);
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

@@ -15,7 +15,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -24,7 +24,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -102,7 +102,7 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 	}
 
 	@Override
-	protected int getTicksBetweenCasts()
+	public int getTicksBetweenCasts()
 	{
 		return (int)CMProps.getTicksPerDay();
 	}
@@ -176,7 +176,7 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 			quest1.enterDormantState();
 			CMLib.quests().delQuest(quest1);
 			if(affected instanceof MOB)
-				((MOB)affected).tell("You have failed to start a divine feud.");
+				((MOB)affected).tell(L("You have failed to start a divine feud."));
 		}
 		else
 		if((quest2 != null)
@@ -185,16 +185,16 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 		{
 			if((affected instanceof MOB)
 			&&(quest2.wasWinner(affected.Name())))
-				((MOB)affected).tell("You have successfully started a divine feud.");
+				((MOB)affected).tell(L("You have successfully started a divine feud."));
 			else
-				((MOB)affected).tell("You have failed to start a divine feud.");
+				((MOB)affected).tell(L("You have failed to start a divine feud."));
 			quest2.stopQuest();
 			quest2.enterDormantState();
 			CMLib.quests().delQuest(quest2);
 		}
 		else
 		if(affected instanceof MOB)
-			((MOB)affected).tell("You have failed to start a divine feud.");
+			((MOB)affected).tell(L("You have failed to start a divine feud."));
 		super.unInvoke();
 	}
 
@@ -412,7 +412,7 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 					&& (!CMath.bset(deity2M.getStartRoom().getArea().flags(), Area.FLAG_INSTANCE_CHILD)))
 						CMLib.database().DBUpdateMOB(deity2M.getStartRoom().roomID(), deity2M);
 				}
-				mob.tell("You have successfully started a divine feud.");
+				mob.tell(L("You have successfully started a divine feud."));
 				final MOB invokerM=invoker();
 				if(invokerM!=null)
 				{
@@ -436,11 +436,17 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "[JSON(prompt=Deity feud state/colh=Deity feud state)...]";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText(newMiscText);
 		if((newMiscText.length()>0)
-		&&(newMiscText.startsWith("{")))
+			&&(newMiscText.startsWith("{")))
 		{
 			try
 			{
@@ -471,7 +477,7 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 					Log.errOut("Unable to generate a quest for "+affected.name()+" because file not found: randareas/example.xml");
 					return null;
 				}
-				final List<XMLLibrary.XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
+				final List<XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
 				if(!definedIDs.containsKey("QUEST_CRITERIA"))
 					definedIDs.put("QUEST_CRITERIA", "-NAME \"+"+affected.Name()+"\" -NPC");
 				definedIDs.put("DURATION", ""+CMProps.getTicksPerHour());
@@ -507,7 +513,7 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 				Q.setScript(s,true);
 				if((Q.name().trim().length()==0)||(Q.duration()<0))
 					throw new CMException("Unable to create your quest.  Please consult the log.");
-				//mob.tell("Generated quest '"+Q.name()+"'");
+				//mob.tell(L("Generated quest '@x1'",Q.name()));
 				final Quest badQ=CMLib.quests().fetchQuest(Q.name());
 				if(badQ!=null)
 					throw new CMException("Unable to create your quest.  One of that name already exists!");
@@ -623,10 +629,10 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 				final Area deity1Area=deity1Areas.get(0);
 				final Area deity2Area=deity2Areas.get(0);
 				final MiniJSON.JSONObject obj = new MiniJSON.JSONObject();
-				obj.putString("deity1", deity1M.Name());
-				obj.putString("deity2", deity2M.Name());
-				obj.putString("area1", deity1Area.Name());
-				obj.putString("area2", deity2Area.Name());
+				obj.put("deity1", deity1M.Name());
+				obj.put("deity2", deity2M.Name());
+				obj.put("area1", deity1Area.Name());
+				obj.put("area2", deity2Area.Name());
 				final Map<String,Object> definedIDs = new Hashtable<String,Object>();
 				definedIDs.put("TARGETAREA_NAME", deity2Area.Name());
 				definedIDs.put("target_level".toUpperCase(), ""+mob.phyStats().level());
@@ -731,17 +737,17 @@ public class Thief_InciteDivineFeud extends ThiefSkill
 						break;
 					}
 				}
-				obj.putString("template1", definedIDs.get("TEMPLATE").toString());
+				obj.put("template1", definedIDs.get("TEMPLATE").toString());
 				final Quest q1=deviseAndStartQuest(mob, definedIDs);
 				if(q1 == null)
 				{
 					mob.tell(L("<S-NAME> attempt(s) to plot a feud between @x1 and @x2, but become(s) exhausted before figuring out a plot.",deity1M.Name(),deity2M.Name()));
 					return false;
 				}
-				obj.putString("quest1", q1.name());
+				obj.put("quest1", q1.name());
 				if(definedIDs.containsKey("target_item_name".toUpperCase()))
-					obj.putString("item1name", definedIDs.get("target_item_name".toUpperCase()).toString());
-				obj.putString("target1name", definedIDs.get("target_name".toUpperCase()).toString());
+					obj.put("item1name", definedIDs.get("target_item_name".toUpperCase()).toString());
+				obj.put("target1name", definedIDs.get("target_name".toUpperCase()).toString());
 				final Thief_InciteDivineFeud dA=(Thief_InciteDivineFeud)beneficialAffect(mob,mob,asLevel,(int)(CMProps.getTicksPerHour()*2));
 				if(dA!=null)
 					dA.setMiscText(obj.toString());

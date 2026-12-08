@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -110,6 +110,7 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 		public final double damagePct;
 		public final int attack;
 		public final double armorPct;
+		private String term = null;
 		private Stage(final int recipeLevel, final int multiplier, final double dmgPct, final int attackAdj, final double armorAdjPct)
 		{
 			this.recipeLevel=recipeLevel;
@@ -121,7 +122,17 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 
 		public final String term()
 		{
-			return CMLib.lang().L(name());
+			if(term == null)
+			{
+				switch(this)
+				{
+				case Hard: term = CMLib.lang().L("Hard"); break;
+				case Normal: term = CMLib.lang().L("Normal"); break;
+				case Studded: term = CMLib.lang().L("Studded"); break;
+				default: term = CMLib.lang().L("Normal"); break;
+				}
+			}
+			return term;
 		}
 
 		public final static Stage find(final String name)
@@ -154,8 +165,12 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 		List<List<String>> recipes=(List<List<String>>)Resources.getResource("PARSED_RECIPE: "+filename);
 		if(recipes==null)
 		{
-			final StringBuffer str=new CMFile(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS).text();
-			recipes=loadList(str);
+			recipes = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				recipes.addAll(loadList(str));
+			}
 			if(recipes.size()==0)
 				Log.errOut("LeatherWorking","Recipes not found!");
 			else
@@ -291,6 +306,7 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 			case FURNITURE_SLEEP:
 			case FURNITURE_SIT:
 			case FURNITURE_TABLE:
+			case FURNITURE_HOOK:
 				return true;
 			default:
 				return false;
@@ -468,17 +484,17 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 				return false;
 			if((buildingI.material()&RawMaterial.MATERIAL_MASK)!=RawMaterial.MATERIAL_LEATHER)
 			{
-				commonTelL(mob,"That's not made of leather.  That can't be refitted.");
+				commonFaiL(mob,commands,"That's not made of leather.  That can't be refitted.");
 				return false;
 			}
 			if(!(buildingI instanceof Armor))
 			{
-				commonTelL(mob,"You don't know how to refit that sort of thing.");
+				commonFaiL(mob,commands,"You don't know how to refit that sort of thing.");
 				return false;
 			}
 			if(buildingI.phyStats().height()==0)
 			{
-				commonTelL(mob,"@x1 is already the right size.",buildingI.name(mob));
+				commonFaiL(mob,commands,"@x1 is already the right size.",buildingI.name(mob));
 				return false;
 			}
 			activity = CraftingActivity.REFITTING;
@@ -529,7 +545,7 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to make a '@x1'.  Try \"leatherwork list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"leatherwork list\" for a list.",recipeName);
 				return false;
 			}
 			final int multiplier=recipeStage.multiplier;
@@ -580,7 +596,7 @@ public class LeatherWorking extends EnhancedCraftingSkill implements ItemCraftor
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(multiplier*CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);

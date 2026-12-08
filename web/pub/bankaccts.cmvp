@@ -1,0 +1,61 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
+<html>
+<head>
+	<META CHARSET="utf-8"/>
+	<link rel="coffeemud icon" href="images/coffeemud.ico" >
+	<!-- tell spiders to sod off -->
+	<meta name="ROBOTS" content="NOINDEX, NOFOLLOW">
+	<link rel="STYLESHEET" TYPE="TEXT/CSS" HREF="coffeemud.css">
+	<title>Bank Accounts</title>
+	<script language="JavaScript">
+	<!--
+	//-->
+	</script>
+</head>
+
+<body>
+<CENTER>
+	<h2>@RequestParameter?PLAYER@ Bank Accounts</H2>
+	<br>
+	<a href="/access.cmvp?@RequestParametersEncoded@"><FONT COLOR=BLUE>Back to the access menu</FONT></A><br>
+	<br>
+</CENTER>
+@BankChainNext?RESET@
+@loop@
+	@BankChainNext@
+	@if?BankAccountInfo?HASACCT@
+	<FONT COLOR="DARKGREEN"><U>@BankChainName@</U></FONT><BR>
+	<TABLE WIDTH=100% BORDER=0 CELLSPACING=0 CELLPADDING=0>
+	<TR>
+		<TD><FONT COLOR=BLUE>Balance: </FONT>
+		</TD>
+		<TD WIDTH=80%><FONT COLOR=BLACK>@BankAccountInfo?BALANCE@</FONT></TD>
+	</TR>
+	<TR>
+		<TD><FONT COLOR=BLUE>Deposited Items: </FONT></TD>
+		<TD><FONT COLOR=BLACK>@BankAccountInfo?ITEMSLIST@</FONT></TD>
+	</TR>
+	<TR>
+		<TD><FONT COLOR=BLUE>Deposited Worth: </FONT></TD>
+		<TD><FONT COLOR=BLACK>@BankAccountInfo?ITEMSWORTH@</FONT></TD>
+	</TR>
+	<TR>
+		<TD><FONT COLOR=BLUE>Debt: </FONT></TD>
+		<TD><FONT COLOR=BLACK>@BankAccountInfo?DEBTAMT@ (@BankAccountInfo?DEBTINT@)</FONT></TD>
+	</TR>
+	<TR>
+		<TD><FONT COLOR=BLUE>Debt due: </FONT></TD>
+		<TD><FONT COLOR=BLACK>@BankAccountInfo?DEBTDUE@</FONT></TD>
+	</TR>
+	<TR>
+		<TD><FONT COLOR=BLUE>Debt info: </FONT></TD>
+		<TD><FONT COLOR=BLACK>@BankAccountInfo?DEBTRSN@</FONT></TD>
+	</TR>
+	</TABLE>
+	@endif@
+	<P>
+@back@
+<P>
+</BODY>
+</HTML>
+

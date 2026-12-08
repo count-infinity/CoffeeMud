@@ -12,7 +12,7 @@ import com.planet_ink.coffee_mud.CharClasses.Fighter;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
-import com.planet_ink.coffee_mud.Common.interfaces.AccountStats.PrideStat;
+import com.planet_ink.coffee_mud.Common.interfaces.PrideStats.PrideStat;
 import com.planet_ink.coffee_mud.Common.interfaces.CMMsg.View;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerStats.PlayerCombatStat;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
@@ -26,7 +26,7 @@ import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -89,6 +89,8 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		attackAdjustmentFormula = CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_ATTACKADJUSTMENT));
 		armorAdjustmentFormula= CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_ARMORADJUSTMENT));
 		attackerFudgeBonusFormula = CMath.compileMathExpression(CMProps.getVar(CMProps.Str.FORMULA_ATTACKFUDGEBONUS));
@@ -518,6 +520,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 
 		if((killerM!=null)&&(killerM.getVictim()==deadM))
 			handleDamageSpamSummary(killerM);
+		handleDamageSpamSummary(deadM);
 
 		final String msp=CMLib.protocol().msp("death"+CMLib.dice().roll(1,7,0)+".wav",50);
 		CMMsg msg=null;
@@ -545,8 +548,18 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 					CMMsg.MSG_OK_VISUAL,null,
 					CMMsg.MSG_DEATH,L("^F^<FIGHT^><S-NAME> is DEAD!!!^</FIGHT^>^?\n\r@x1",msp));
 		}
+		String targetMsg = null;
+		if(addHere!=null)
+		{
+			final Environmental E = addHere.tool();
+			final Integer xtraCode=Weapon.MSG_TYPE_MAP.get(Integer.valueOf(addHere.sourceMinor()));
+			targetMsg=getDeathCorpseAddOn(E,xtraCode);
+			if((targetMsg!=null)&&(targetMsg.trim().length()==0))
+				targetMsg=null;
+		}
+
 		CMLib.map().sendGlobalMessage(deadM,CMMsg.TYP_DEATH, CMClass.getMsg(deadM,null,killerM, CMMsg.TYP_DEATH,null, CMMsg.TYP_DEATH,null, CMMsg.TYP_DEATH,null));
-		final CMMsg msg2=CMClass.getMsg(deadM,null,killerM, CMMsg.MSG_DEATH,null, CMMsg.MSG_DEATH,null, CMMsg.MSG_DEATH,null);
+		final CMMsg msg2=CMClass.getMsg(deadM,null,killerM, CMMsg.MSG_DEATH,null, CMMsg.MSG_DEATH,targetMsg, CMMsg.MSG_DEATH,null);
 		if(addHere!=null)
 		{
 			if(deathRoom.okMessage(deadM,msg2))
@@ -1047,7 +1060,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	}
 
 	@Override
-	public boolean recoverTick(final MOB mob)
+	public boolean recoverTick(final MOB mob, final CharState chgState)
 	{
 		if((mob!=null)
 		&&(!mob.isInCombat()))
@@ -1087,26 +1100,26 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 				final double hpGain = CMath.parseMathExpression(stateHitPointRecoverFormula, vals, 0.0);
 
 				if((hpGain>0)&&(!CMLib.flags().isGolem(mob)))
-					changed = !curState.adjHitPoints((int)Math.round(hpGain),maxState) || changed;
+					changed = !chgState.adjHitPoints((int)Math.round(hpGain),maxState) || changed;
 
 				vals[0]=((charStats.getStat(CharStats.STAT_INTELLIGENCE)+charStats.getStat(CharStats.STAT_WISDOM)));
 				final double manaGain = CMath.parseMathExpression(stateManaRecoverFormula, vals, 0.0);
 
 				if(manaGain>0)
-					changed = !curState.adjMana((int)Math.round(manaGain),maxState) || changed;
+					changed = !chgState.adjMana((int)Math.round(manaGain),maxState) || changed;
 
 				vals[0]=charStats.getStat(CharStats.STAT_STRENGTH);
 				final double moveGain = CMath.parseMathExpression(this.stateMovesRecoverFormula, vals, 0.0);
 
 				if(moveGain>0)
-					changed = !curState.adjMovement((int)Math.round(moveGain),maxState) || changed;
+					changed = !chgState.adjMovement((int)Math.round(moveGain),maxState) || changed;
 
 				if(((hpGain>0)||(manaGain>0)||(moveGain>0))
 				&&(!isSleeping)
 				&&(!isSittingOrRiding)
 				&&(!CMSecurity.isDisabled(DisFlag.FATIGUE))
-				&&(!mob.charStats().getMyRace().infatigueable()))
-					mob.curState().adjFatigue(Math.round(CMProps.getTickMillis()), mob.maxState());
+				&&(!charStats.getMyRace().infatigueable()))
+					chgState.adjFatigue(Math.round(CMProps.getTickMillis()), maxState);
 				return changed;
 			}
 		}
@@ -1302,15 +1315,17 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		}
 	}
 
-	protected void processFormation(final List<MOB>[] done, final MOB leader, final int level)
+	protected List<MOB>[] processFormation(List<MOB>[] done, final MOB leader, final int baseLevel, final int relOrder)
 	{
 		for (final List<MOB> element : done)
 		{
-			if((element!=null)&&(element.contains(leader)))
-				return;
+			if((element!=null)
+			&&(element.contains(leader)))
+				return done;
 		}
+		final int level = baseLevel + relOrder;
 		if(level>=done.length)
-			return;
+			done = Arrays.copyOf(done, level+1);
 		if(done[level]==null)
 			done[level]=new Vector<MOB>();
 		done[level].add(leader);
@@ -1319,32 +1334,24 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			final MOB M=leader.fetchFollower(f);
 			if(M==null)
 				continue;
-			int range=leader.fetchFollowerOrder(M);
-			if(range<0)
-				range=0;
-			processFormation(done,M,level+range);
+			int order=leader.fetchFollowerOrder(M);
+			if(order<0)
+				order=0;
+			done = processFormation(done, M, level, order-level);
 		}
-	}
-
-	@Override
-	public MOB getFollowedLeader(final MOB mob)
-	{
-		MOB leader=mob;
-		if(leader.amFollowing()!=null)
-			leader=leader.amUltimatelyFollowing();
-		return leader;
+		return done;
 	}
 
 	@Override
 	@SuppressWarnings("unchecked")
 	public List<MOB>[] getFormation(final MOB mob)
 	{
-		MOB leader=mob;
-		if(leader.amFollowing()!=null)
-			leader=leader.amUltimatelyFollowing();
-		final Vector<MOB>[] done=new Vector[20];
-		processFormation(done,leader,0);
-		return done;
+		final MOB leader=mob.getGroupLeader();
+		int leaderLevel = leader.fetchFollowerOrder(leader);
+		if(leaderLevel < 0)
+			leaderLevel = 0;
+		final List<MOB>[] first = new List[] { new Vector<MOB>() };
+		return processFormation(first, leader, 0, leaderLevel);
 	}
 
 	@Override
@@ -1353,14 +1360,16 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		final List<MOB>[] form=getFormation(mob);
 		for(int i=1;i<form.length;i++)
 		{
-			if((form[i]!=null)&&(form[i].contains(mob)))
+			if((form[i]!=null)
+			&&(form[i].contains(mob)))
 			{
-				i--;
-				while(i>=0)
+				int j=i-1;
+				while(j>=0)
 				{
-					if((form[i]!=null)&&(form[i].size()>0))
-						return form[i];
-					i--;
+					if((form[j]!=null)
+					&&(form[j].size()>0))
+						return form[j];
+					j--;
 				}
 			}
 		}
@@ -1373,7 +1382,8 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		final List<MOB>[] form=getFormation(mob);
 		for(int i=1;i<form.length;i++)
 		{
-			if((form[i]!=null)&&(form[i].contains(mob)))
+			if((form[i]!=null)
+			&&(form[i].contains(mob)))
 				return i;
 		}
 		return 0;
@@ -1502,7 +1512,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		return dividers;
 	}
 
-	protected DeadBody justDie(final MOB killerM, final MOB deadM)
+	protected DeadBody justDie(final MOB killerM, final MOB deadM, final String specialCorpseDescription)
 	{
 		if(deadM==null)
 			return null;
@@ -1570,16 +1580,35 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		DeadBody body=null; //must be done before consequences because consequences could be purging
 		if((!CMParms.containsIgnoreCase(cmds,"RECALL"))
 		&&(!isKnockedOutUponDeath(deadM,killerM)))
+		{
 			body=(DeadBody)deadM.killMeDead(true);
+			if((body!=null)&&(specialCorpseDescription!=null)&&(specialCorpseDescription.length()>0))
+			{
+				String displayText = body.displayText();
+				if(displayText.endsWith(".")||displayText.endsWith("!")||displayText.endsWith("?"))
+				{
+					displayText=displayText.substring(0,displayText.length()-1)
+							+ ", "+specialCorpseDescription
+							+ displayText.charAt(displayText.length()-1);
+				}
+				else
+					displayText += ", "+specialCorpseDescription;
+				body.setDisplayText(displayText);
+			}
+		}
 
 		if(deadM.isPlayer())
 			deadM.playerStats().deathCounter(1);
 		final boolean stillExists = handleCombatLossConsequences(deadM,killerM,cmds,expLost,"^*You lose @x1 experience points.^?^.");
 		if(!isKnockedOutUponDeath(deadM,killerM))
 		{
-			Room bodyRoom=deathRoom;
-			if((body!=null)&&(body.owner() instanceof Room)&&(((Room)body.owner()).isContent(body)))
+			final Room bodyRoom;
+			if((body!=null)
+			&&(body.owner() instanceof Room)
+			&&(body.owner().isContent(body)))
 				bodyRoom=(Room)body.owner();
+			else
+				bodyRoom=deathRoom;
 			if((killerM!=null)&&(body!=null))
 			{
 				body.setKillerName(killerM.Name());
@@ -1669,10 +1698,13 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 				}
 			}
 
-			if((killerM != null)&&(killerM.getVictim()==deadM))
+			if((killerM != null)
+			&&(killerM.getVictim()==deadM))
 				killerM.setVictim(null);
 			deadM.setVictim(null);
-			if((body!=null)&&(bodyRoom!=null)&&(body.isDestroyedAfterLooting()))
+			if((body!=null)
+			&&(bodyRoom!=null)
+			&&(body.isDestroyedAfterLooting()))
 			{
 				for(int i=bodyRoom.numItems()-1;i>=0;i--)
 				{
@@ -1701,6 +1733,75 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			damnCode = thresholds.length-1;
 		return getStandardHitWordInternal(type, damnCode);
 	}
+
+	protected String getDeathCorpseAddOn(final Environmental E, final Integer xtraCode)
+	{
+		if((E==null)&&(xtraCode==null))
+			return null;
+		final Object[][][] addOns = CMProps.getListFileGrid(CMProps.ListFile.CORPSE_BLURBS);
+		final Object[] hitWords = null;
+		if(E instanceof Ability)
+		{
+			final String ID = E.ID().trim();
+			for (final Object[][] addOnList : addOns)
+			{
+				if(((String)addOnList[0][0]).equalsIgnoreCase(ID))
+				{
+					final Object[] pick = (Object[])CMLib.dice().pick(addOnList, addOnList[0]);
+					return (pick != null)?(String)pick[0]:null;
+				}
+			}
+		}
+		else
+		if(E instanceof Weapon)
+		{
+			try
+			{
+				final String weaponClassName=Weapon.CLASS_DESCS[((Weapon)E).weaponClassification()];
+				final String damageTypeName=Weapon.TYPE_DESCS[((Weapon)E).weaponDamageType()];
+				for (final Object[][] addOnList : addOns)
+				{
+					if(((String)addOnList[0][0]).equalsIgnoreCase(damageTypeName))
+					{
+						final Object[] pick = (Object[])CMLib.dice().pick(addOnList, addOnList[0]);
+						return (pick != null)?(String)pick[0]:null;
+					}
+				}
+				if(hitWords == null)
+				{
+					for (final Object[][] addOnList : addOns)
+					{
+						if(((String)addOnList[0][0]).equalsIgnoreCase(weaponClassName))
+						{
+							final Object[] pick = (Object[])CMLib.dice().pick(addOnList, addOnList[0]);
+							return (pick != null)?(String)pick[0]:null;
+						}
+					}
+				}
+			}
+			catch(final Exception e)
+			{}
+		}
+		if((hitWords == null)&&(xtraCode!=null)&&(xtraCode.intValue()>=0))
+		{
+			try
+			{
+				final String damageTypeName=Weapon.TYPE_DESCS[xtraCode.intValue()];
+				for (final Object[][] addOnList : addOns)
+				{
+					if(((String)addOnList[0][0]).equalsIgnoreCase(damageTypeName))
+					{
+						final Object[] pick = (Object[])CMLib.dice().pick(addOnList, addOnList[0]);
+						return (pick != null)?(String)pick[0]:null;
+					}
+				}
+			}
+			catch(final Exception e)
+			{}
+		}
+		return null;
+	}
+
 
 	protected String getStandardHitWordInternal(final int type, int damnCode)
 	{
@@ -1904,9 +2005,12 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	public String damageProwessStr(final MOB mob)
 	{
 		final int prowessCode = CMProps.getIntVar(CMProps.Int.COMBATPROWESS);
-		if(CMProps.Int.Prowesses.NONE.is(prowessCode))
+		if(CMProps.Int.Prowesses.NONE.is(prowessCode)||(mob==null))
 			return "";
-		final int damageProwess = this.adjustedDamage(mob, (Weapon)mob.fetchWieldedItem(), null, 0, false,true);
+		final Item I = mob.fetchWieldedItem();
+		if(!(I instanceof Weapon))
+			return "";
+		final int damageProwess = this.adjustedDamage(mob, (Weapon)I, null, 0, false,true);
 		final StringBuilder str=new StringBuilder("");
 		if(CMProps.Int.Prowesses.DAMAGE_ADJ.is(prowessCode)||CMProps.Int.Prowesses.DAMAGE_ADV.is(prowessCode))
 		{
@@ -2024,68 +2128,132 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			return;
 
 		String tool=null;
-		String endPart=" from <T-NAME>.";
+		boolean targeted=true;
 		if(source==target)
 		{
 			source=null;
-			endPart=".";
+			targeted=false;
 		}
 		if(msg.tool() instanceof Trap)
-			endPart=".";
+			targeted=false;
 		else
 		if(msg.tool() instanceof Ability)
-			tool=((Ability)msg.tool()).name();
+			tool=msg.tool().name();
 
 		String tackOn=null;
 		switch(msg.targetMinor())
 		{
 		case CMMsg.TYP_MIND:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the mental attack" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the mental attack.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the mental attack from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_GAS:
-			if(tool == null)
-				tackOn = L("<S-NAME> resist(s) the noxious fumes" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> resist(s) the noxious fumes.");
+				else
+					tackOn = L("<S-NAME> resist(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> resist(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> resist(s) the noxious fumes from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> resist(s) the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_COLD:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the cold blast" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the cold blast.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the cold blast from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_ELECTRIC:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the electrical attack" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the electrical attack.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the electrical attack from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_FIRE:
-			if(tool == null)
-				tackOn = L("<S-NAME> resist(s) the blast of heat" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> resist(s) the blast of heat.");
+				else
+					tackOn = L("<S-NAME> resist(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> resist(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> resist(s) the blast of heat from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> resist(s) the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_WATER:
-			if(tool == null)
-				tackOn = L("<S-NAME> dodge(s) the wet blast" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> dodge(s) the wet blast.");
+				else
+					tackOn = L("<S-NAME> dodge(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> dodge(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> dodge(s) the wet blast from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> dodge(s) the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_UNDEAD:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the evil attack" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the evil attack.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the evil attack from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_POISON:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the poison" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the poison.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the poison from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_DISEASE:
 			if(tool == null)
@@ -2096,28 +2264,74 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		case CMMsg.TYP_JUSTICE:
 			break;
 		case CMMsg.TYP_CAST_SPELL:
-			if(tool == null)
-				tackOn = L("<S-NAME> resist(s) the magical attack" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> resist(s) the magical attack.");
+				else
+					tackOn = L("<S-NAME> resist(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> resist(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> resist(s) the magical attack from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> resist(s) the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_PARALYZE:
-			if(tool == null)
-				tackOn = L("<S-NAME> resist(s) the paralysis" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> resist(s) the paralysis.");
+				else
+					tackOn = L("<S-NAME> resist(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> resist(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> resist(s) the paralysis from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> resist(s) the @x1 from <T-NAME>.",tool);
+			break;
+		case CMMsg.TYP_POLYMORPH:
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> resist(s) the polymorph.");
+				else
+					tackOn = L("<S-NAME> resist(s) the @x1.",tool);
+			}
+			else
+			if(tool == null)
+				tackOn = L("<S-NAME> resist(s) the polymorph from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> resist(s) the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_SONIC:
-			if(tool == null)
-				tackOn = L("<S-NAME> shake(s) off the sonic" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> shake(s) off the sonic.");
+				else
+					tackOn = L("<S-NAME> shake(s) off the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> shake(s) off the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> shake(s) off the sonic from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> shake(s) off the @x1 from <T-NAME>.",tool);
 			break;
 		case CMMsg.TYP_LASER:
-			if(tool == null)
-				tackOn = L("<S-NAME> dodge(s) the laser" + endPart);
+			if(!targeted)
+			{
+				if(tool == null)
+					tackOn = L("<S-NAME> dodge(s) the laser.");
+				else
+					tackOn = L("<S-NAME> dodge(s) the @x1.",tool);
+			}
 			else
-				tackOn = L("<S-NAME> dodge(s) the @x1" + endPart,tool);
+			if(tool == null)
+				tackOn = L("<S-NAME> dodge(s) the laser from <T-NAME>.");
+			else
+				tackOn = L("<S-NAME> dodge(s) the @x1 from <T-NAME>.",tool);
 			break;
 		}
 		if(tackOn!=null)
@@ -2204,7 +2418,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			if(((MOB)riddenM).rangeToTarget() != mob.rangeToTarget())
 			{
 				((MOB)riddenM).setRangeToTarget(mob.rangeToTarget());
-				((MOB)riddenM).recoverPhyStats();
+				riddenM.recoverPhyStats();
 			}
 		}
 		if((mob instanceof Rideable)
@@ -2219,7 +2433,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 					if(((MOB)R).rangeToTarget() != mob.rangeToTarget())
 					{
 						((MOB)R).setRangeToTarget(mob.rangeToTarget());
-						((MOB)R).recoverPhyStats();
+						R.recoverPhyStats();
 					}
 				}
 			}
@@ -2231,10 +2445,10 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	{
 		if ((msg.targetMinor() != CMMsg.TYP_WEAPONATTACK) && (msg.value() <= 0))
 		{
-			int charStatCode = -1;
 			int chanceToFail = 0;
 			if(msg.tool() instanceof Ability)
 			{
+				int charStatCode = -1;
 				switch(((Ability)msg.tool()).classificationCode() & Ability.ALL_ACODES)
 				{
 				case Ability.ACODE_CHANT:
@@ -2250,29 +2464,25 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 					charStatCode=CharStats.STAT_SAVE_SONGS;
 					break;
 				}
-				if((charStatCode > 0)
-				&&(msg.targetMinor()==CMMsg.TYP_CAST_SPELL))
-					chanceToFail = mob.charStats().getSave(CharStats.STAT_SAVE_MAGIC);
+				if(charStatCode > 0)
+					chanceToFail = mob.charStats().getSave(charStatCode);
 			}
-			if(charStatCode<0)
-				charStatCode = CharStats.CODES.RVSCMMSGMAP(msg.targetMinor());
+			final int charStatCode = CharStats.CODES.RVSCMMSGMAP(msg.targetMinor());
 			if(charStatCode >= 0)
-			{
 				chanceToFail += mob.charStats().getSave(charStatCode);
-				if (chanceToFail > (Integer.MIN_VALUE/2))
-				{
-					final int diff = (mob.phyStats().level() - msg.source().phyStats().level());
-					final int diffSign = diff < 0 ? -1 : 1;
-					chanceToFail += (diffSign * (diff * diff));
-					if (chanceToFail < 5)
-						chanceToFail = 5;
-					else
-					if (chanceToFail > 95)
-						chanceToFail = 95;
+			if (chanceToFail > (Integer.MIN_VALUE/2))
+			{
+				final int diff = (mob.phyStats().level() - msg.source().phyStats().level());
+				final int diffSign = diff < 0 ? -1 : 1;
+				chanceToFail += (diffSign * (diff * diff));
+				if (chanceToFail < 5)
+					chanceToFail = 5;
+				else
+				if (chanceToFail > 95)
+					chanceToFail = 95;
 
-					if (CMLib.dice().rollPercentage() < chanceToFail)
-						CMLib.combat().resistanceMsgs(msg.source(), mob, msg); // also applies the +1 to msg.value()
-				}
+				if (CMLib.dice().rollPercentage() < chanceToFail)
+					CMLib.combat().resistanceMsgs(msg.source(), mob, msg); // also applies the +1 to msg.value()
 			}
 		}
 		return true;
@@ -2288,7 +2498,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 				return;
 			if(msg.value() >= SpaceObject.ACCELERATION_INSTANTDEATH)
 			{
-				R.show(mob,null,null,CMMsg.MSG_OK_ACTION, L("<S-NAME> is crushed to jelly by acceleration!"));
+				R.show(mob,null,null,CMMsg.MSG_OK_ACTION, L("<S-NAME> <S-IS-ARE> crushed to jelly by acceleration!"));
 				postDeath(null, mob, msg);
 			}
 			else
@@ -2441,16 +2651,16 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 					for(int i=0;i<channels.size();i++)
 					{
 						if((msg.tool() instanceof MOB))
-							CMLib.commands().postChannel(channels.get(i),deadmob.clans(),L("@x1 was just killed in @x2 by @x3.",deadmob.Name(),CMLib.map().getExtendedRoomID(deadmob.location()),msg.tool().Name()),true);
+							CMLib.commands().postChannel(channels.get(i),deadmob.clans(),L("@x1 was just killed in @x2 by @x3.",deadmob.Name(),CMLib.map().getExtendedRoomID(deadmob.location()),msg.tool().Name()),true,deadmob);
 						else
-							CMLib.commands().postChannel(channels.get(i),deadmob.clans(),L("@x1 has just died at @x2",deadmob.Name(),CMLib.map().getExtendedRoomID(deadmob.location())),true);
+							CMLib.commands().postChannel(channels.get(i),deadmob.clans(),L("@x1 has just died at @x2",deadmob.Name(),CMLib.map().getExtendedRoomID(deadmob.location())),true,deadmob);
 					}
 				}
 				if(!CMLib.flags().isCloaked(deadmob))
 				{
 					for(int i=0;i<channels2.size();i++)
 						if((msg.tool() instanceof MOB))
-							CMLib.commands().postChannel(channels2.get(i),deadmob.clans(),L("@x1 was just killed.",deadmob.Name()),true);
+							CMLib.commands().postChannel(channels2.get(i),deadmob.clans(),L("@x1 was just killed.",deadmob.Name()),true,deadmob);
 				}
 			}
 			if(msg.tool() instanceof MOB)
@@ -2466,10 +2676,10 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 						killerM.playerStats().bumpLevelCombatStat(PlayerCombatStat.DEATHS_DONE, killerM.basePhyStats().level(), 1);
 					killerM=killerM.amFollowing();
 				}
-				justDie(killer,deadmob);
+				justDie(killer,deadmob,msg.targetMessage());
 			}
 			else
-				justDie(null,deadmob);
+				justDie(null,deadmob,msg.targetMessage());
 			deadmob.tell(deadmob,msg.target(),msg.tool(),msg.sourceMessage());
 			if(deadmob.riding()!=null)
 				deadmob.riding().delRider(deadmob);
@@ -2479,20 +2689,30 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	}
 
 	@Override
-	public boolean handleDamageSpam(final MOB observerM, final Physical target, final int amount)
+	public boolean handleDamageSpam(final MOB observerM, final MOB sourceM, final Physical target, final int amount)
 	{
 		if((observerM!=null)
 		&&(observerM.playerStats()!=null)
+		&&(observerM.isAttributeSet(MOB.Attrib.NOBATTLESPAM))
 		&&(target!=null)
 		&&(amount>0))
 		{
 			final Map<String,int[]> spam=observerM.playerStats().getCombatSpams();
+			final String key;
+			if(target==observerM)
+			{
+				if((sourceM==null)||(sourceM==observerM))
+					key = L("from something");
+				else
+					key = L("from @x1", CMLib.flags().canBeSeenBy(sourceM, observerM)?sourceM.Name():L("someone"));
+			}
+			else
+				key = L("to @x1", CMLib.flags().canBeSeenBy(target, observerM)?target.Name():L("someone"));
 			synchronized(spam)
 			{
-				final String targetName = CMLib.flags().canBeSeenBy(target, observerM)?target.Name():L("Someone");
-				if(!spam.containsKey(targetName))
-					spam.put(targetName,new int[]{0});
-				spam.get(targetName)[0]+=amount;
+				if(!spam.containsKey(key))
+					spam.put(key,new int[]{0});
+				spam.get(key)[0]+=amount;
 			}
 			return true;
 		}
@@ -2627,40 +2847,49 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	@Override
 	public void handleDamageSpamSummary(final MOB mob)
 	{
-		if((mob.isAttributeSet(MOB.Attrib.NOBATTLESPAM))
-		&&(mob.playerStats()!=null))
+		if(mob.playerStats()==null)
+			return;
+		final Map<String,int[]> combatSpam = mob.playerStats().getCombatSpams();
+		if(!mob.isAttributeSet(MOB.Attrib.NOBATTLESPAM))
 		{
-			int numEnemies=0;
-			final Room R=mob.location();
+			synchronized(combatSpam)
+			{
+				combatSpam.clear();
+			}
+			return;
+		}
+		int numEnemies=0;
+		final Room R=mob.location();
+		if(R!=null)
+		{
 			for(final Enumeration<MOB> m=R.inhabitants();m.hasMoreElements();)
 			{
 				final MOB M=m.nextElement();
 				if((M!=null)&&(M!=mob)&&(M.getVictim()==mob))
 					numEnemies++;
 			}
-			final Map<String,int[]> combatSpam = mob.playerStats().getCombatSpams();
-			final StringBuilder msg=new StringBuilder("");
-			synchronized(combatSpam)
+		}
+		final StringBuilder msg=new StringBuilder("");
+		synchronized(combatSpam)
+		{
+			if(numEnemies>1)
+				msg.append("^<FIGHT^>"+L("Fighting @x1 enemies.  ",""+numEnemies)+"^</FIGHT^>");
+			if(combatSpam.size()==0)
 			{
-				if(numEnemies>1)
-					msg.append("^<FIGHT^>"+L("Fighting @x1 enemies.  ",""+numEnemies)+"^</FIGHT^>");
-				if(combatSpam.size()==0)
-				{
-					if(mob.isInCombat()||(numEnemies>0))
-						msg.append("^<FIGHT^>"+L("No new combat damage reported.")+"^</FIGHT^>");
-				}
-				else
-				{
-					msg.append("^<FIGHT^>"+L("New combat damage: "));
-					for(final String str : combatSpam.keySet())
-					{
-						msg.append(str).append(" ").append(combatSpam.get(str)[0]).append(" points. ");
-					}
-					msg.append("^</FIGHT^>");
-				}
-				mob.tell(msg.toString());
-				combatSpam.clear();
+				if(mob.isInCombat()||(numEnemies>0))
+					msg.append("^<FIGHT^>"+L("No new combat damage reported.")+"^</FIGHT^>");
 			}
+			else
+			{
+				msg.append("^<FIGHT^>"+L("New combat damage "));
+				for(final String str : combatSpam.keySet())
+				{
+					msg.append(str).append(" ").append(combatSpam.get(str)[0]).append(" points. ");
+				}
+				msg.append("^</FIGHT^>");
+			}
+			mob.tell(msg.toString());
+			combatSpam.clear();
 		}
 	}
 
@@ -2669,15 +2898,57 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	{
 		if(!(msg.target() instanceof MOB))
 			return;
-		final MOB attacker=msg.source();
+		MOB attacker=msg.source();
 		final MOB target=(MOB)msg.target();
 
+		final Room R = target.location();
 		if((!target.isInCombat())
-		&&(target.location()!=null)
-		&&(target.location().isInhabitant(attacker))
+		&&(R!=null)
+		&&(R.isInhabitant(attacker))
 		&&((!CMath.bset(msg.sourceMajor(),CMMsg.MASK_ALWAYS))
 			||(!(msg.tool() instanceof DiseaseAffect))))
 		{
+			if((target.getVictim()==null)
+			&& (R!=null)
+			&&((attacker.amFollowing()!=null)
+				||(attacker.numFollowers()>1)))
+			{
+				MOB frontM = null;
+				for(final List<MOB> formation : getFormation(attacker))
+				{
+					if((formation!=null)
+					&&(formation.size()>0))
+					{
+						if(formation.contains(attacker))
+							break; // this means nothing would have changed.
+						boolean brk=false;
+						for(final MOB M : formation)
+						{
+							if((M.location()==R)
+							&&(!M.isAttributeSet(MOB.Attrib.AUTOASSIST)) // ! means they DO autoassist
+							&&(!CMath.bset(M.phyStats().disposition(), PhyStats.IS_UNHELPFUL)))
+							{
+								frontM=M;
+								brk=true;
+							}
+						}
+						if(brk)
+							break;
+					}
+				}
+				if((frontM!=null)
+				&&(frontM!=attacker))
+				{
+					if(!frontM.isInCombat())
+					{
+						final CMMsg msgf = CMClass.getMsg(target, frontM, null,
+								CMMsg.MASK_MALICIOUS|CMMsg.MSG_OK_VISUAL,null);
+						if(R.okMessage(target, msgf))
+							R.send(target, msgf);
+					}
+					attacker=frontM;
+				}
+			}
 			establishRange(target,attacker,msg.tool());
 			target.setVictim(attacker);
 		}
@@ -2694,8 +2965,15 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			if(msg.targetMinor()==CMMsg.TYP_WEAPONATTACK)
 			{
 				Item weapon=attacker.getNaturalWeapon();
-				if((msg.tool() instanceof Item))
-					weapon=(Item)msg.tool();
+				if(msg.tool() instanceof Item)
+				{
+					if(attacker == msg.source())
+						weapon=(Item)msg.tool();
+					else
+					if((msg.tool() == msg.source().fetchWieldedItem())
+					||(msg.tool() == msg.source().fetchHeldItem()))
+						weapon = (Item)CMParms.getFirstNonNull(attacker.fetchWieldedItem(), attacker.fetchHeldItem(), weapon);
+				}
 				if(weapon!=null)
 				{
 					final boolean isHit=rollToHit(attacker,target);
@@ -2745,16 +3023,16 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 		||(targetFollows==observerM)
 		||((targetFollows!=null)&&(targetFollows==observerFollows)))
 		{
-			observerM.setVictim(attackerM);
 			establishRange(observerM,attackerM,observerM.fetchWieldedItem());
+			observerM.setVictim(attackerM);
 		}
 		else
 		if((observerFollows==attackerM)
 		||(sourceFollows==observerM)
 		||((sourceFollows!=null)&&(sourceFollows==observerFollows)))
 		{
-			observerM.setVictim(defenderM);
 			establishRange(observerM,defenderM,observerM.fetchWieldedItem());
+			observerM.setVictim(defenderM);
 		}
 	}
 
@@ -2800,16 +3078,33 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	@Override
 	public int calculateRangeToTarget(final MOB source, final MOB target, final Environmental tool)
 	{
+		return calculateRangeToTarget(source, target, tool, new HashSet<MOB>());
+	}
+	
+	private int calculateRangeToTarget(final MOB source, final MOB target, final Environmental tool, final Set<MOB> visited)
+	{
+		// establish and enforce range for the target, who is being assaulted
+		if(visited.contains(source))
+			return 0;
+		visited.add(source);
+
+		// if your victim already has a range, you inherit that
+		if((target.getVictim()==source)
+		&&(target.rangeToTarget()>=0))
+			return target.rangeToTarget();
+
+		// if you are riding something, you inherit the range of the horse, or other riders
+		// already in combat.
 		if(source.riding()!=null)
 		{
 			if((target==source.riding())||(source.riding().amRiding(target)))
 				return 0;
 			else
 			if((source.riding() instanceof MOB)
-			   &&(((MOB)source.riding()).isInCombat())
-			   &&(((MOB)source.riding()).getVictim()==target)
-			   &&(((MOB)source.riding()).rangeToTarget()>=0)
-			   &&(((MOB)source.riding()).rangeToTarget()<source.rangeToTarget()))
+			&&(((MOB)source.riding()).isInCombat())
+			&&(((MOB)source.riding()).getVictim()==target)
+			&&(((MOB)source.riding()).rangeToTarget()>=0)
+			&&(((MOB)source.riding()).rangeToTarget()<source.rangeToTarget()))
 				return ((MOB)source.riding()).rangeToTarget();
 			else
 			for(int r=0;r<source.riding().numRiders();r++)
@@ -2819,50 +3114,101 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 					continue;
 				final MOB otherMOB=(MOB)rider;
 				if((otherMOB!=source)
-				   &&(otherMOB.isInCombat())
-				   &&(otherMOB.getVictim()==target)
-				   &&(otherMOB.rangeToTarget()>=0)
-				   &&(otherMOB.rangeToTarget()<source.rangeToTarget()))
+				&&(otherMOB.isInCombat())
+				&&(otherMOB.getVictim()==target)
+				&&(otherMOB.rangeToTarget()>=0)
+				&&((otherMOB.rangeToTarget()<source.rangeToTarget())||(source.rangeToTarget()<0)))
 					return otherMOB.rangeToTarget();
 			}
 		}
 
-		final MOB follow=source.amFollowing();
-		if((target.getVictim()==source)&&(target.rangeToTarget()>=0))
-			return target.rangeToTarget();
-		else
-		if((follow!=null)&&(follow.location()==source.location()))
+		// if the source is a rideable, and you are being ridden,
+		// then you inherit the range of a rider, if any
+		if((source instanceof Rideable)
+		&&(((Rideable)source).numRiders()>0))
 		{
-			int newRange=follow.fetchFollowerOrder(source);
+			for(int r=0;r<((Rideable)source).numRiders();r++)
+			{
+				final Rider rider=((Rideable)source).fetchRider(r);
+				if(!(rider instanceof MOB))
+					continue;
+				final MOB otherMOB=(MOB)rider;
+				if((otherMOB.isInCombat())
+				&&(otherMOB.getVictim()==target)
+				&&(otherMOB.rangeToTarget()>=0)
+				&&((otherMOB.rangeToTarget()<source.rangeToTarget())||(source.rangeToTarget()<0)))
+					return otherMOB.rangeToTarget();
+			}
+		}
+
+		final Room R = source.location();
+		final int maxToolRange = maxRangeWith(source,tool);
+		final MOB leader=(source.amFollowing()!=null)?source.amFollowing():null;
+		if((leader!=null)
+		&&(leader.location()==source.location()))
+		{
+			int newRange=leader.fetchFollowerOrder(source);
+			int leaderRange=0;
+			if(leader.amFollowing()!=null)
+			{
+				if(leader.isInCombat() && (leader.rangeToTarget()>=0))
+					leaderRange=leader.rangeToTarget();
+				else
+					leaderRange=calculateRangeToTarget(leader, target, leader.fetchWieldedItem(), visited);
+			}
 			if(newRange<0)
 			{
-				if(follow.rangeToTarget()>=0)
-				{
-					newRange=follow.rangeToTarget();
-					if(newRange<maxRangeWith(source,tool))
-						newRange=maxRangeWith(source,tool);
-				}
-				else
-					newRange=maxRangeWith(source,tool);
+				// if you aren't in formation, then just follow your leader
+				newRange=maxToolRange;
+				if((leaderRange >= 0) && (leaderRange < newRange))
+					newRange = leaderRange;
 			}
 			else
 			{
-				if(follow.rangeToTarget()>=0)
-					newRange=newRange+follow.rangeToTarget();
+				boolean found=false;
+				MOB firstElligibleM=null;
+				for(final List<MOB> form :  getFormation(leader))
+				{
+					if((form!=null)&&(form.size()>0))
+					{
+						for(final MOB M : form)
+						{
+							if(M.location()==R)
+							{
+								if(firstElligibleM==null)
+									firstElligibleM=M;
+								if((M.getVictim()==target)
+								&&(M.rangeToTarget()>=0))
+								{
+									leaderRange+=M.rangeToTarget();
+									found=true;
+									break;
+								}
+							}
+						}
+					}
+					if(found)
+						break;
+				}
+				if((!found)&&(firstElligibleM!=null)&&(firstElligibleM!=source))
+					leaderRange+=calculateRangeToTarget(firstElligibleM, target, firstElligibleM.fetchWieldedItem(), visited);
+				newRange=newRange+leaderRange;
 			}
-			if((source.location()!=null)&&(source.location().maxRange()<newRange))
-				newRange=source.location().maxRange();
-			return newRange;
+			return (R!=null)?Math.min(newRange,R.maxRange()):newRange;
 		}
-		else
-			return maxRangeWith(source,tool);
+		if(source.numFollowers()>0)
+		{
+			final int position = source.fetchFollowerOrder(source);
+			if(position > 0)
+				return (R!=null)?Math.min(position,R.maxRange()):position;
+		}
+		return (R!=null)?Math.min(maxToolRange,R.maxRange()):maxToolRange;
 	}
 
 	@Override
 	public void establishRange(final MOB source, final MOB target, final Environmental tool)
 	{
-		// establish and enforce range
-		if((source.rangeToTarget()<0))
+		if((source.rangeToTarget()<0)||(source.getVictim()!=target))
 		{
 			final int newRange = calculateRangeToTarget(source, target, tool);
 			if(newRange != source.rangeToTarget())
@@ -3043,15 +3389,20 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 							fighter.amFollowing().fetchFollowerOrder(fighter)+fighter.amFollowing().rangeToTarget():-1;
 		if(CMLib.flags().isAliveAwakeMobile(fighter,true))
 		{
-			if(((combatSystem!=CombatLibrary.CombatSystem.MANUAL)&&(combatSystem!=CombatLibrary.CombatSystem.TURNBASED))
+			if(((combatSystem!=CombatLibrary.CombatSystem.MANUAL)
+				&&(combatSystem!=CombatLibrary.CombatSystem.TURNBASED))
 			||(fighter.isMonster()))
 			{
 				final int saveAction=(combatSystem!=CombatLibrary.CombatSystem.DEFAULT)?0:1;
-				int numAttacks=(int)Math.round(Math.floor(fighter.actions()))-saveAction;
-				if((combatSystem==CombatLibrary.CombatSystem.DEFAULT)
-				&&(numAttacks>(int)Math.round(Math.floor(fighter.phyStats().speed()+0.9))))
-					numAttacks=(int)Math.round(Math.floor(fighter.phyStats().speed()+0.9));
-				for(int s=0;s<numAttacks;s++)
+				double numAttacks=fighter.actions()-saveAction;
+				if(combatSystem==CombatLibrary.CombatSystem.DEFAULT)
+				{
+					final double limit = fighter.phyStats().speed()+0.9;
+					if(numAttacks > limit)
+						numAttacks = limit;
+				}
+				final int safe = (int)Math.round(Math.floor(fighter.actions() - numAttacks));
+				for(int s=safe;s<fighter.actions();s++)
 				{
 					if((!fighter.amDead())
 					&&(fighter.curState().getHitPoints()>0)
@@ -3113,12 +3464,12 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 			if((!CMLib.flags().isSleeping(mob))
 			&&(!CMSecurity.isAllowed(mob,room,CMSecurity.SecFlag.IMMORT)))
 			{
-				int factor=mob.baseWeight()/500;
-				if(factor<1)
-					factor=1;
+				double factor=CMath.div(mob.baseWeight(),500.0);
+				if(factor<0.001)
+					factor=0.001;
 				if((!CMSecurity.isDisabled(CMSecurity.DisFlag.THIRST))
 				&&(mob.maxState().getThirst() < (Integer.MAX_VALUE/2)))
-					curState.adjThirst(-(room.thirstPerRound()*factor),maxState.maxThirst(mob.baseWeight()));
+					curState.adjThirst(-CMath.mul(room.thirstPerRound(),factor),maxState.maxThirst(mob.baseWeight()));
 				if((!CMSecurity.isDisabled(CMSecurity.DisFlag.HUNGER))
 				&&(mob.maxState().getHunger() < (Integer.MAX_VALUE/2)))
 					curState.adjHunger(-factor,maxState.maxHunger(mob.baseWeight()));
@@ -3256,7 +3607,7 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 							{
 								final Session session=mob.session();
 								if(session!=null)
-									session.stopSession(true, true, true);
+									session.stopSession(true, true, true, true);
 								// preserve their corpse, if it is in the game
 								final PlayerStats pStat = mob.playerStats();
 								if(pStat != null)
@@ -3320,8 +3671,9 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 				&&(!deadM.charStats().getCurrentClass().expless()))
 				{
 					lostExperience[0]=-CMLib.leveler().postExperience(deadM,"DEATH:",null,null,-lostExperience[0], false);
-					message=L(message,""+lostExperience[0]);
-					deadM.tell(message);
+					message=L(message,CMLib.leveler().getXPAmountTerm(lostExperience[0]));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						deadM.tell(message);
 				}
 			}
 			else
@@ -3332,8 +3684,9 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 				&&(!deadM.charStats().getCurrentClass().expless()))
 				{
 					lostExperience[0]=-CMLib.leveler().postExperience(deadM,"DEATH:",null,null,-lostExperience[0], false);
-					message=L(message,""+lostExperience[0]);
-					deadM.tell(message);
+					message=L(message,CMLib.leveler().getXPAmountTerm(lostExperience[0]));
+					if(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS))
+						deadM.tell(message);
 				}
 			}
 		}
@@ -3384,6 +3737,37 @@ public class MUDFight extends StdLibrary implements CombatLibrary
 	protected void runSpecialCombat()
 	{
 		tickAllShips();
+	}
+
+	@Override
+	public void handleWeaponNeedsReload(final MOB mob, final AmmunitionWeapon weapon)
+	{
+		if(mob==null)
+			return;
+		String ctxName=mob.getContextName(weapon);
+		if((ctxName==null)||(ctxName.trim().length()==0)||(ctxName.equalsIgnoreCase("nothing")))
+			ctxName=weapon.name();
+		final String name = CMStrings.replaceAll(ctxName, "\"", "\\\"");
+		if(!mob.isMonster())
+			mob.enqueCommand(CMParms.parse("LOAD ALL \""+name+"\""), 0, 0);
+		else
+		{
+			boolean hasAmmo = false;
+			for(int i=0;i<mob.numItems();i++)
+			{
+				final Item I=mob.getItem(i);
+				if((I instanceof Ammunition)
+				&&(((Ammunition)I).ammunitionType().equalsIgnoreCase(weapon.ammunitionType())))
+				{
+					hasAmmo = true;
+					break;
+				}
+			}
+			if(hasAmmo)
+				mob.enqueCommand(CMParms.parse("LOAD ALL \""+name+"\""), 0, 0);
+			else
+				mob.enqueCommand(CMParms.parse("REMOVE \""+name+"\""), 0, 0);
+		}
 	}
 
 	@Override

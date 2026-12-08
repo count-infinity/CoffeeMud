@@ -20,7 +20,7 @@ import java.util.Enumeration;
 import java.util.List;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -137,6 +137,12 @@ public class Disease_PlanarInstability extends Disease
 		if(CMath.isInteger(newText))
 			level=CMath.s_int(newText);
 		super.setMiscText(newText);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([NUMBER(prompt=Instability level/colh=Level)])";
 	}
 
 	protected final static int[] MISC_SAVES=new int[]

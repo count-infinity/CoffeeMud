@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -83,7 +83,7 @@ public class Prayer_Curse extends Prayer
 	@Override
 	protected int canTargetCode()
 	{
-		return Ability.CAN_MOBS|Ability.CAN_ITEMS;
+		return Ability.CAN_MOBS;
 	}
 
 	@Override
@@ -109,7 +109,7 @@ public class Prayer_Curse extends Prayer
 		{
 			if(canBeUninvoked())
 			if((affected instanceof Item)&&(((Item)affected).owner()!=null)&&(((Item)affected).owner() instanceof MOB)&&(super.canBeUninvoked()))
-				((MOB)((Item)affected).owner()).tell(L("The curse on @x1 is lifted.",((Item)affected).name()));
+				((MOB)((Item)affected).owner()).tell(L("The curse on @x1 is lifted.",affected.name()));
 			super.unInvoke();
 			return;
 		}

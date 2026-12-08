@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -57,6 +57,7 @@ public class StdExit implements Exit
 	protected CList<Behavior>		behaviors	= null;
 	protected CList<ScriptingEngine>scripts		= null;
 	protected Exit					me			= this;
+	protected STreeSet<String>		tags		= null;
 
 	protected ApplyAffectPhyStats<Ability>	affectPhyStats = new ApplyAffectPhyStats<Ability>(this);
 
@@ -80,17 +81,23 @@ public class StdExit implements Exit
 	{
 	}
 
+	private final static String localizedName = CMLib.lang().L("a walkway");
+	private final static String localizedDName = CMLib.lang().L("door");
+	private final static String localizedCText = CMLib.lang().L("a closed door");
+	private final static String localizedCWord = CMLib.lang().L("close");
+	private final static String localizedOWord = CMLib.lang().L("open");
+
 	@Override
 	public String Name()
 	{
-		return "a walkway";
+		return localizedName;
 	}
 
 	@Override
 	public String genericName()
 	{
 		if(this.hasADoor())
-			return L(CMLib.english().startWithAorAn(doorName()));
+			return CMLib.english().startWithAorAn(doorName()); // doorname is L(, and english is L(
 		else
 			return L("an exit");
 	}
@@ -140,25 +147,25 @@ public class StdExit implements Exit
 	@Override
 	public String doorName()
 	{
-		return "door";
+		return localizedDName;
 	}
 
 	@Override
 	public String closedText()
 	{
-		return "a closed door";
+		return localizedCText;
 	}
 
 	@Override
 	public String closeWord()
 	{
-		return "close";
+		return localizedCWord;
 	}
 
 	@Override
 	public String openWord()
 	{
-		return "open";
+		return localizedOWord;
 	}
 
 	@Override
@@ -328,6 +335,9 @@ public class StdExit implements Exit
 		affects=null;
 		behaviors=null;
 		scripts=null;
+		tags=null;
+		for (final Enumeration<String> t = X.tags(); t.hasMoreElements();)
+			addTag(t.nextElement());
 		Ability A;
 		for(final Enumeration<Ability> a=X.effects();a.hasMoreElements();)
 		{
@@ -963,6 +973,48 @@ public class StdExit implements Exit
 	}
 
 	@Override
+	public void addTag(final String tag)
+	{
+		if(tags == null)
+			tags = new STreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+		if(!tags.contains(tag))
+		{
+			tags.add(tag);
+			CMLib.map().addObjectTag(tag, this);
+		}
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+		if(tags == null)
+			return;
+		if(tags.contains(tag))
+		{
+			tags.remove(tag);
+			CMLib.map().delObjectTag(tag, this);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		if (tags == null)
+			return EmptyEnumeration.INSTANCE;
+		return new IteratorEnumeration<String>(tags.iterator());
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		if (tags == null)
+			return false;
+		return tags.contains(tag);
+	}
+
+
+	@Override
 	public void addNonUninvokableEffect(final Ability to)
 	{
 		if(to==null)
@@ -1062,7 +1114,7 @@ public class StdExit implements Exit
 		{
 			return affects.get(index);
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -1149,7 +1201,7 @@ public class StdExit implements Exit
 		{
 			return behaviors.get(index);
 		}
-		catch(final java.lang.ArrayIndexOutOfBoundsException x)
+		catch(final IndexOutOfBoundsException x)
 		{
 		}
 		return null;
@@ -1295,7 +1347,7 @@ public class StdExit implements Exit
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override

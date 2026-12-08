@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -35,12 +35,18 @@ import java.util.*;
 */
 public class Thief_FalseFaith extends ThiefSkill
 {
+
 	@Override
 	public String ID()
 	{
 		return "Thief_FalseFaith";
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([CHECK(name=NONE/prompt=False faith/colh=Faith)])/([DEITY(prompt=Deity name/colh=Deity)]))";
+	}
 	private final static String localizedName = CMLib.lang().L("False Faith");
 
 	@Override
@@ -50,7 +56,6 @@ public class Thief_FalseFaith extends ThiefSkill
 	}
 
 	private final static String localizedStaticDisplay1 = CMLib.lang().L("(False Atheism)");
-	private final static String localizedStaticDisplay2 = "(False @x1-ism)";
 
 	@Override
 	public String displayText()
@@ -60,7 +65,7 @@ public class Thief_FalseFaith extends ThiefSkill
 			if(text().equals("NONE"))
 				return localizedStaticDisplay1;
 			else
-				return L(localizedStaticDisplay2,text());
+				return L("(False @x1-ism)",text());
 		}
 		else
 			return "";

@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -86,12 +86,16 @@ public class Spacemovereport2 extends StdTest
 							dir1=Math.PI;
 						if(adir1 > Math.PI)
 							adir1=Math.PI;
-						final double[] angle1 = new double[] {dir0, dir1};
-						final double[] angle2 = new double[] {adir0, adir1};
-						final double[] mid = CMLib.space().getMiddleAngle(angle1, angle2);
-						mob.tell("Middle angle between "+Math.round(Math.toDegrees(angle1[0]))+"mk"+Math.round(Math.toDegrees(angle1[1]))
-						+"   and   "+Math.round(Math.toDegrees(angle2[0]))+"mk"+Math.round(Math.toDegrees(angle2[1]))
-						+"       is: "+Math.round(Math.toDegrees(mid[0]))+"mk"+Math.round(Math.toDegrees(mid[1])));
+						final Dir3D angle1 = new Dir3D(new double[] {dir0, dir1});
+						final Dir3D angle2 = new Dir3D(new double[] {adir0, adir1});
+						final Dir3D mid = CMLib.space().getMiddleAngle(angle1, angle2);
+						mob.tell(L("Middle angle between @x1mk@x2   and   @x3mk@x4       is: @x5mk@x6",
+								""+Math.round(Math.toDegrees(angle1.xyd())),
+								""+Math.round(Math.toDegrees(angle1.zd())),
+								""+Math.round(Math.toDegrees(angle2.xyd())),
+								""+Math.round(Math.toDegrees(angle2.zd())),
+								""+Math.round(Math.toDegrees(mid.xyd())),
+								""+Math.round(Math.toDegrees(mid.zd()))));
 					}
 				}
 			}

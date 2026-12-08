@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -382,6 +382,12 @@ public class BrokenLimbs extends StdAbility implements LimbDamage, HealthConditi
 		for(final String limb : affectedLimbNameSet())
 			if(!setBones.containsKey(limb))
 				setBones.put(limb, new int[]{HEALING_TICKS});
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([BODY_PART(prompt=Broken limb/colh=Limb)..;]..;(;))";
 	}
 
 	@Override

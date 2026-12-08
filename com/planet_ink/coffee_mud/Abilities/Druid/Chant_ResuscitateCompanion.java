@@ -11,7 +11,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -114,7 +114,7 @@ public class Chant_ResuscitateCompanion extends Chant implements MendingSkill
 		return (item instanceof DeadBody)
 				&&(((DeadBody)item).getSavedMOB()!=null)
 				&&(!((DeadBody)item).isPlayerCorpse())
-				&&(CMLib.flags().isAnimalIntelligence(((DeadBody)item).getSavedMOB()));
+				&&(CMLib.flags().isAnAnimal(((DeadBody)item).getSavedMOB()));
 	}
 
 	@Override
@@ -127,7 +127,7 @@ public class Chant_ResuscitateCompanion extends Chant implements MendingSkill
 			final MOB myChar=(MOB)affected;
 			if((msg.sourceMinor()==CMMsg.TYP_DEATH)
 			&&(msg.source().isMonster())
-			&&(CMLib.flags().isAnimalIntelligence(msg.source()))
+			&&(CMLib.flags().isAnAnimal(msg.source()))
 			&&(msg.source().amFollowing()==myChar))
 			{
 				final Chant_ResuscitateCompanion A=(Chant_ResuscitateCompanion)myChar.fetchAbility(ID());

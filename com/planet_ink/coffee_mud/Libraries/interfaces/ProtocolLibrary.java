@@ -8,16 +8,18 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.Session.SessionPing;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.Sense;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.LLMSession;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,6 +51,30 @@ import java.util.*;
  */
 public interface ProtocolLibrary extends CMLibrary
 {
+	/**
+	 * The abstract inline protocol list
+	 */
+	public static enum InProto
+	{
+		MXP, // mud extension protocol
+		GMCP, // generic mud communication protocol
+		MSDP, // mud server data protocol
+		MCP, // mud control protocol?
+		MPCP // mud proxy control protocol?
+	}
+
+	/**
+	 * Standardized category names for categorized LLM settings.
+	 */
+	public static enum LLMCat
+	{
+		ARCHON,
+		MUDCHAT,
+		PERCOLATOR,
+		MOBPROG,
+		LLMIFY
+	}
+
 	/**
 	 * Generates an MSP sound tag
 	 *
@@ -144,13 +170,13 @@ public interface ProtocolLibrary extends CMLibrary
 	 * @param reportables the 'subscriptions' of the given session
 	 * @return null, or bytes to send to the user
 	 */
-	public byte[] processMsdp(final Session session, final char[] data, final int dataSize, final Map<Object,Object> reportables);
+	public byte[] processMsdp(final Session session, final byte[] data, final int dataSize, final Map<Object,Object> reportables);
 
 	/**
 	 * Called every second from each player session to deal with periodic MSDP
 	 * reports.
 	 *
-	 * @see ProtocolLibrary#processMsdp(Session, char[], int, Map)
+	 * @see ProtocolLibrary#processMsdp(Session, byte[], int, Map)
 	 *
 	 * @param session the session of the mob to report to
 	 * @param reportables the 'subscriptions' of the given session
@@ -161,46 +187,117 @@ public interface ProtocolLibrary extends CMLibrary
 	/**
 	 * Main entry point to handle GMCP commands from the user
 	 *
-	 * @see ProtocolLibrary#pingGmcp(Session, Map, Map)
-	 * @see ProtocolLibrary#invokeRoomChangeGmcp(Session, Map, Map)
-	 * @see ProtocolLibrary.GMCPCommand
+	 * @see ProtocolLibrary#pingGmcp(Session, Map, Map, Map)
+	 * @see ProtocolLibrary#invokeRoomChangeGmcp(Session, Map, Map, Map)
 	 *
 	 * @param session the session of the mob to report to
 	 * @param data the command sent by the user
 	 * @param supportables map of supported GMCP features
+	 * @param reportables the msdp 'subscriptions' of the given session
 	 * @return null, or bytes to send to the user
 	 */
-	public byte[] processGmcp(final Session session, final String data, final Map<String,Double> supportables);
+	public byte[] processGmcp(final Session session, final String data, final Map<String,Double> supportables, final Map<Object,Object> reportables);
 
 	/**
 	 * Called every second from each player session to deal with periodic GMCP
 	 * reports.
 	 *
-	 * @see ProtocolLibrary#processGmcp(Session, String, Map)
-	 * @see ProtocolLibrary#invokeRoomChangeGmcp(Session, Map, Map)
-	 * @see ProtocolLibrary.GMCPCommand
+	 * @see ProtocolLibrary#processGmcp(Session, String, Map, Map)
+	 * @see ProtocolLibrary#invokeRoomChangeGmcp(Session, Map, Map, Map)
 	 *
 	 * @param session the session of the mob to report to
 	 * @param reporteds the 'subscriptions' of the given session
 	 * @param supportables map of supported GMCP features
+	 * @param reportables the msdp 'subscriptions' of the given session
 	 * @return null, or bytes to send to the user
 	 */
-	public byte[] pingGmcp(final Session session, final Map<String,Long> reporteds, final Map<String,Double> supportables);
+	public byte[] pingGmcp(final Session session, final Map<String,Long> reporteds, final Map<String,Double> supportables, final Map<Object,Object> reportables);
 
 	/**
 	 * GMCP appears to support getting a report from the protocol when entering
 	 * a new room.  This method is called to handle those reports.
 	 *
-	 * @see ProtocolLibrary#processGmcp(Session, String, Map)
-	 * @see ProtocolLibrary#pingGmcp(Session, Map, Map)
-	 * @see ProtocolLibrary.GMCPCommand
+	 * @see ProtocolLibrary#processGmcp(Session, String, Map, Map)
+	 * @see ProtocolLibrary#pingGmcp(Session, Map, Map, Map)
 	 *
 	 * @param session the session of the mob to report to
 	 * @param reporteds the 'subscriptions' of the given session
 	 * @param supportables map of supported GMCP features
+	 * @param reportables the msdp 'subscriptions' of the given session
 	 * @return null, or bytes to send to the user
 	 */
-	public byte[] invokeRoomChangeGmcp(final Session session, final Map<String,Long> reporteds, final Map<String,Double> supportables);
+	public byte[] invokeRoomChangeGmcp(final Session session, final Map<String,Long> reporteds, final Map<String,Double> supportables, final Map<Object,Object> reportables);
+	
+	/**
+	 * Handles an outgoing MPCP control ping. PLAYERSAVE sends the current
+	 * session info; PLAYERTRANSFER offers the playing mob to the target
+	 * host:port pair; SESSIONSWAP moves only the connection to the target
+	 * host:port pair without exporting the player.
+	 *
+	 * @param session the MPCP-capable session
+	 * @param ping the ping being sent
+	 * @param obj a Pair&lt;String,Integer&gt; target when one is required
+	 */
+	public void doMPCPCommand(final Session session, final SessionPing ping, final Object obj);
+
+	/**
+	 * Sends a chunked MPCP Forward update for a foreign mob to its home mud,
+	 * through the given session.
+	 *
+	 * @param mob the foreign player whose state is being sent home
+	 * @param sess the MPCP-capable session to send through
+	 * @return true if the update was sent
+	 */
+	public boolean sendMPCPPlayerUpdate(MOB mob, Session sess);
+
+	/**
+	 * Forwards an opaque payload to another mud, using any session which has a
+	 * proxy server on the other end of it.  Nothing in the payload is understood
+	 * here; the far mud does the unpacking.
+	 *
+	 * @param host the host of the mud being sent to
+	 * @param port the port of the mud being sent to
+	 * @param payload the opaque payload to send
+	 * @return true if there was a proxy session to send it on
+	 */
+	public boolean sendMPCPTransfer(final MOB mob, final String host, final int port, final String payload);
+
+	/**
+	 * Sends a player, mob or item which has reached a room belonging to another mud,
+	 * together with whatever is following or riding it, to that mud.<br>
+	 * The player's own session is moved, and the packet built for the far mud names
+	 * everything that travels with it.
+	 *
+	 * @param E the player, mob or item which is leaving
+	 * @param foreignRoom the room belonging to the other mud which E has reached
+	 * @param home the room E came from, or null
+	 * @param host the host of the mud E is going to
+	 * @param port the port of the mud E is going to
+	 * @return true if the sending has begun, false if it could not be sent
+	 */
+	public boolean sendMPCPForeignTransfer(final Environmental E, final Room foreignRoom, final Room home, final String host, final int port);
+
+	/**
+	 * Handles any incoming MPCP packet: ClientInfo connection info,
+	 * SessionInfo reconnects and transfers, Forward payloads, session
+	 * swaps, and admin proxy commands.
+	 *
+	 * @param S the receiving session
+	 * @param command the MPCP command name
+	 * @param obj the parsed JSON packet body
+	 * @return the foreign mob the session must log in, or null
+	 */
+	public MOB processMPCPTransfer(Session S, String command, MiniJSON.JSONObject obj);
+
+	/**
+	 * Reports the result of a session swap from the target mud back to the
+	 * source mud through the proxy, using an ordinary Forward packet.
+	 *
+	 * @param S the target mud's session that processed the swap
+	 * @param ok true if the player was accepted and logged in
+	 * @param reason optional failure reason, empty on success
+	 */
+	public void sendMPCPSwapResult(Session S, boolean ok, String reason);
 
 	/**
 	 * Returns all the MSSP variables for crawlers.
@@ -210,52 +307,94 @@ public interface ProtocolLibrary extends CMLibrary
 	public Map<String,Object> getMSSPPackage();
 
 	/**
-	 * Enumeration of all support GMCP commands
-	 *
-	 * @author Bo Zimmerman
-	 *
+	 * Strips telnet codes from the given buffer.
+	 * @param buf the buffer to strip
+	 * @return the original buffer, or a stripped one
 	 */
-	public enum GMCPCommand
+	public byte[] stripTelnet(final byte[] buf);
+
+	/**
+	 * Strips linefeeds from the given buffer.
+	 * @param buf the buffer to strip
+	 * @return the original buffer, or a stripped one
+	 */
+	public byte[] stripLF(final byte[] buf);
+
+	/**
+	 * Strips ansi codes from the given buffer.
+	 * @param buf the buffer to strip
+	 * @return the original buffer, or a stripped one
+	 */
+	public byte[] stripANSI(final byte[] buf);
+
+	/**
+	 * Strips non-ascii codes from the given buffer.
+	 * @param buf the buffer to strip
+	 * @return the original buffer, or a stripped one
+	 */
+	public byte[] stripNonASCII(final byte[] buf);
+
+	/**
+	 * Sends a message to twitter.  See the integration guide for
+	 * information on how this works.
+	 * @param str the message to post to twitter
+	 */
+	public void tweet(final String str);
+
+	/**
+	 * Creates a new LLM session with a new memory
+	 * and so forth.
+	 *
+	 * @see ProtocolLibrary#isLLMInstalled()
+	 *
+	 * @param llmCategories null or the categories to try first, comma delimited
+	 * @param personality null, or a personality to persist
+	 * @param maxMsgs null, or max msgs to override the default.
+	 * @return the new LLM session.
+	 */
+	public LLMSession createLLMSession(final String[] llmCategories, final String personality, Integer maxMsgs);
+
+	/**
+	 * Returns whether the LLM libraries were found and loaded.
+	 * If true, it means there's a good chance you can create
+	 * an LLM session, but no guarantee.
+	 *
+	 * @see ProtocolLibrary#createLLMSession(String, Integer)
+	 * @see ProtocolLibrary.LLMCat#name()
+	 * 
+	 * @param cat The LLM category, or "" for baseline
+	 *
+	 * @return true for LLM possibility
+	 */
+	public boolean isLLMInstalled(final String cat);
+
+	/**
+	 * Interface for interacting in an LLM session
+	 * @author Bo Zimmerman
+	 */
+	public interface LLMSession
 	{
-		core_hello,
-		core_supports_set,
-		core_supports_add,
-		core_supports_remove,
-		core_keepalive,
-		core_ping,
-		core_goodbye,
-		char_login,
-		char_vitals,
-		char_statusvars,
-		char_status,
-		char_base,
-		char_maxstats,
-		char_worth,
-		char_items_inv, // means they want updates, dude
-		char_items_contents,
-		char_skills_get,
-		char_effects_get,
-		group,
-		room_info, // means they want room.wrongdir and room.enter
-		room_items_inv,
-		room_items_contents,
-		room_mobiles,
-		room_players,
-		comm_channel,
-		comm_channel_players,
-		ire_composer_setbuffer,
-		request_room,
-		request_area,
-		request_char,
-		request_sectors,
-		request_group,
-		request_quest,
-		rawcolor,
-		request,
-		maplevel,
-		client,
-		client_version,
-		external_discord_hello
+		/**
+		 * Interact with the LLM.  This is *blocking*, and
+		 * may take considerable time.
+		 * @param msg the message to send to the LLM
+		 * @return the response received from the LLM
+		 */
+		public String chat(final String msg);
+		
+		/**
+		 * Returns whether this session is currently being
+		 * chatted with.
+		 * @return true if its busy
+		 */
+		public boolean isChatting();
+		
+		/**
+		 * Returns the amount of time in seconds until
+		 * this chat will timeout.
+		 * @return the time in seconds.
+		 */
+		public int getTimeoutSeconds();
 	}
 
 	/**

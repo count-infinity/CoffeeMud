@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -127,9 +127,10 @@ public interface Triggerer extends CMCommon
 	 * of the given trigger key
 	 *
 	 * @param key the arbitrary but unique key object
+	 * @param thePlayer a third person description of the triggerer
 	 * @return a readable description
 	 */
-	public String getTriggerDesc(final Object key);
+	public String getTriggerDesc(final Object key, final String thePlayer);
 
 	/**
 	 * Generates a message for the next step in the

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -75,6 +75,12 @@ public class Prop_ItemTransporter extends Property
 		if(item.container()==item)
 			item.setContainer(null);
 		return ultimateParent(item.container());
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRINGORNULL(prompt=Transport Code/colh=Code)].. )";
 	}
 
 	private synchronized boolean setDestination()

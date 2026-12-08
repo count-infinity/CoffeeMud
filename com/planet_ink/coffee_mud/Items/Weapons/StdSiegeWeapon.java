@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -863,7 +863,19 @@ public class StdSiegeWeapon extends StdRideable implements AmmunitionWeapon, Sie
 						else
 						if(aiming!=null)
 						{
-							final boolean wasHit = Arrays.equals(aiming, coordsToHit);
+							boolean wasHit = Arrays.equals(aiming, coordsToHit);
+							final int armor = siegeTarget.phyStats().armor() - phyStats().attackAdjustment();
+							if(armor>0)
+							{
+								if (CMLib.dice().rollPercentage() < armor)
+									wasHit = false;
+							}
+							else
+							if(armor<0)
+							{
+								if (-CMLib.dice().rollPercentage() > armor)
+									wasHit = true;
+							}
 							CMLib.combat().postSiegeAttack(mob, this, siegeTarget, w, wasHit);
 							if(CMSecurity.isDebugging(DbgFlag.SIEGECOMBAT))
 							{
@@ -1286,7 +1298,7 @@ public class StdSiegeWeapon extends StdRideable implements AmmunitionWeapon, Sie
 	@Override
 	public int ammunitionCapacity()
 	{
-		if(CMath.bset(phyStats().armor(),Weapon.MASK_MOAMMOFLAG))
+		if((phyStats().armor()&(Weapon.MASK_MOAMMOFLAG|Weapon.MASK_NOMASK))==Weapon.MASK_MOAMMOFLAG)
 			return (phyStats().armor()&Weapon.MASK_MOAMMOBITS) >> Weapon.MASK_MOAMMOSHFT;
 		return ammoCapacity;
 	}
@@ -1327,7 +1339,7 @@ public class StdSiegeWeapon extends StdRideable implements AmmunitionWeapon, Sie
 		{
 			((MOB)myOwner).recoverCharStats();
 			((MOB)myOwner).recoverMaxState();
-			((MOB)myOwner).recoverPhyStats();
+			myOwner.recoverPhyStats();
 		}
 		else
 		if(myOwner!=null)

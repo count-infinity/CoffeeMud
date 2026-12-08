@@ -15,8 +15,10 @@ import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AchievementLibrary.Achievement;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AreaGenerationLibrary.UpdateSet;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AutoAwardsLibrary.AutoProperties;
 import com.planet_ink.coffee_mud.Libraries.interfaces.HelpLibrary.HelpSection;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.MsgMkrCallback;
 import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.MsgMkrResolution;
@@ -30,7 +32,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -88,7 +90,9 @@ public class Modify extends StdCommand
 				final MOB M=srchRoom.fetchInhabitant(rest);
 				if(M==null)
 				{
-					final Item I = srchRoom.findItem(null, rest);
+					Item I = srchRoom.findItem(null, rest);
+					if(I == null)
+						I=mob.fetchItem(null, Wearable.FILTER_ANY, rest);
 					if(I instanceof Container)
 						srchContainer=I;
 					else
@@ -312,11 +316,71 @@ public class Modify extends StdCommand
 		}
 	}
 
+	public void autoawards(final MOB mob, final List<String> commands)
+	{
+		if(commands.size()<3)
+		{
+			mob.tell(L("You have failed to specify the proper fields.\n\rFormat: MODIFY AWARD [NUMBER].\n\r"));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return;
+		}
+		final String numStr=CMParms.combine(commands,2);
+		final int numTarget=CMath.s_int(numStr);
+		if(numTarget<=0)
+		{
+			mob.tell(L("@x1 is not a number.",numStr));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return;
+		}
+		int i=1;
+		AutoProperties autoProp = null;
+		for(final Enumeration<AutoProperties> e=CMLib.awards().getAutoProperties();e.hasMoreElements();)
+		{
+			final AutoProperties a = e.nextElement();
+			if(i==numTarget)
+			{
+				autoProp = a;
+				break;
+			}
+			i++;
+		}
+		if(autoProp==null)
+		{
+			mob.tell(L("@x1 is not a value number. Try LIST AWARD.",numStr));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return;
+		}
+		try
+		{
+			autoProp = CMLib.awards().modifyAutoProperty(mob, autoProp, -1);
+			if(autoProp == null)
+			{
+				mob.location().show(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+				return;
+			}
+			final StringBuilder line = new StringBuilder("");
+			line.append(autoProp.getPlayerMask()).append(" :: ");
+			line.append(autoProp.getDateMask()).append(" :: ");
+			for(final Pair<String,String> p : autoProp.getProps())
+			{
+				line.append(p.first.trim())
+				.append("(")
+				.append(CMStrings.replaceAll(p.second,")","\\)"))
+				.append(") ");
+			}
+			CMLib.awards().modifyAutoProperty(numTarget, line.toString());
+			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("The power of time just went sideways!"));
+		}
+		catch(final IOException ioe)
+		{
+		}
+	}
+
 	public void expertises(final MOB mob, final List<String> commands)
 	{
 		if((commands.size()<3)||(CMParms.combine(commands,1).indexOf('=')<0))
 		{
-			mob.tell(L("You have failed to specify the proper fields.\n\rFormat: CREATE EXPERTISE [EXPERTISE ID]=[PARAMETERS] as follows: \n\r"));
+			mob.tell(L("You have failed to specify the proper fields.\n\rFormat: MODIFY EXPERTISE [EXPERTISE ID]=[PARAMETERS] as follows: \n\r"));
 			final String inst=CMLib.expertises().getExpertiseInstructions();
 			if(mob.session()!=null)
 				mob.session().wraplessPrintln(inst.toString());
@@ -357,7 +421,7 @@ public class Modify extends StdCommand
 	public void rooms(final MOB mob, final List<String> commands)
 		throws IOException
 	{
-		if(mob.location().roomID().equals(""))
+		if(mob.location().getGridParent() != null)
 		{
 			mob.tell(L("This command is invalid from within a GridLocaleChild room."));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a powerful spell."));
@@ -482,6 +546,57 @@ public class Modify extends StdCommand
 			}
 		}
 		else
+		if(command.equalsIgnoreCase("ID"))
+		{
+			if (commands.size() < 4)
+			{
+				flunkRoomCmd(mob);
+				return;
+			}
+			Room R=mob.location();
+			final Area A = R.getArea();
+			final String oldID=R.roomID();
+			String newID=restStr.trim();
+			if(CMath.isInteger(newID))
+				newID=A.Name()+"#"+newID;
+			else
+			if(newID.startsWith("#") && CMath.isInteger(newID.substring(1)))
+				newID=A.Name()+newID;
+			else
+			if(newID.toLowerCase().startsWith(A.Name().toLowerCase()+"#")
+			&&(CMath.isInteger(newID.substring(A.Name().length()+1))))
+				newID=A.Name()+"#"+newID.substring(A.Name().length()+1);
+			else
+			{
+				mob.tell(L("'@x1' must start with its area name.",newID));
+				mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a powerful spell."));
+				return;
+			}
+			if(CMLib.map().getRoom(newID)==R)
+			{
+				mob.tell(L("Uh, well done?"));
+				return;
+			}
+			if(CMLib.map().getRoom(newID)!=null)
+			{
+				mob.tell(L("'@x1' is already being used by another room.",newID));
+				mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a powerful spell."));
+				return;
+			}
+			synchronized(CMClass.getSync("SYNC"+R.roomID()))
+			{
+				R=CMLib.map().getRoom(R);
+				if(CMLib.map().getRoom(newID)==R)
+				{
+					mob.tell(L("Uh, well done?"));
+					return;
+				}
+				mob.location().setRoomID(newID);
+				CMLib.database().DBReCreate(R,oldID);
+			}
+			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("There is something different about this place...\n\r"));
+		}
+		else
 		if(command.equalsIgnoreCase("NAME"))
 		{
 			if (commands.size() < 4)
@@ -567,7 +682,30 @@ public class Modify extends StdCommand
 		else
 		if(CMLib.coffeeMaker().isAnyGenStat(mob.location(), command))
 		{
+			final String roomID = mob.location().roomID();
+			final boolean roomIDChange=command.equalsIgnoreCase("roomID");
+			if(roomIDChange)
+			{
+				if(restStr.length()==0)
+				{
+					mob.tell(L("'@x1' is not a valid room id.",restStr));
+					return;
+				}
+				else
+				if((CMLib.map().getRoom(restStr) != null) && (CMLib.map().getRoom(restStr) != mob.location()))
+				{
+					mob.tell(L("'@x1' is not a valid room id: Already Exists.",restStr));
+					return;
+				}
+			}
 			CMLib.coffeeMaker().setAnyGenStat(mob.location(),command, restStr);
+			if(roomIDChange && (!roomID.equals(mob.location().roomID())))
+			{
+				if(mob.location().roomID().length()==0)
+					mob.location().setRoomID(roomID);
+				else
+					CMLib.database().DBReCreate(mob.location(),roomID);
+			}
 			mob.location().recoverPhyStats();
 			CMLib.database().DBUpdateRoom(mob.location());
 			mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("The very nature of reality changes.\n\r"));
@@ -791,6 +929,8 @@ public class Modify extends StdCommand
 		Resources.removeResource("HELP_"+myArea.Name().toUpperCase());
 		final Set<Area> alsoUpdateAreas=new HashSet<Area>();
 		final Area copyA = (Area)myArea.copyOf();
+		final TimeClock copyClock = (TimeClock)myArea.getTimeObj().copyOf();
+		final TimeClock oldClock = myArea.getTimeObj();
 		if(commands.size()==2)
 			CMLib.genEd().modifyArea(mob,myArea,alsoUpdateAreas, -1);
 		else
@@ -835,6 +975,7 @@ public class Modify extends StdCommand
 					return;
 				}
 				myArea.setName(restStr);
+				CMLib.map().renamedArea(myArea);
 			}
 			else
 			if(command.equalsIgnoreCase("PASSIVE"))
@@ -1005,10 +1146,16 @@ public class Modify extends StdCommand
 				}
 			}
 			else
+			{
 				myArea.setName(oldName);
+				CMLib.map().renamedArea(myArea);
+			}
 		}
 		else
+		{
 			myArea.setName(oldName);
+			CMLib.map().renamedArea(myArea);
+		}
 		myArea.recoverPhyStats();
 		mob.location().recoverRoomStats();
 		if(!copyA.sameAs(myArea))
@@ -1026,8 +1173,19 @@ public class Modify extends StdCommand
 			&&(!A.Name().equals(myArea.Name())))
 				CMLib.database().DBUpdateArea(A.Name(),A);
 		}
+		copyClock.setHourOfDay(myArea.getTimeObj().getHourOfDay());
 		if(!copyA.sameAs(myArea))
 			Log.sysOut("Rooms",mob.Name()+" modified area "+myArea.Name()+".");
+		else
+		if((oldClock != myArea.getTimeObj())
+		||(oldClock.getDaysInMonth() != copyClock.getDaysInMonth())
+		||(oldClock.getMonthsInYear() != copyClock.getMonthsInYear())
+		||(oldClock.getHoursInDay() != copyClock.getHoursInDay())
+		||(!Arrays.equals(oldClock.getDawnToDusk(), copyClock.getDawnToDusk()))
+		||(!Arrays.equals(oldClock.getMonthNames(), copyClock.getMonthNames()))
+		||(!Arrays.equals(oldClock.getYearNames(), copyClock.getYearNames()))
+		||(!Arrays.equals(oldClock.getWeekNames(), copyClock.getWeekNames())))
+			Log.sysOut("Rooms",mob.Name()+" modified calendar on area "+myArea.Name()+".");
 		copyA.destroy();
 	}
 
@@ -1090,15 +1248,23 @@ public class Modify extends StdCommand
 		else
 		if(field.equals("INTERVAL"))
 		{
-			long tm = CMLib.time().parseTickExpression(value);
-			if((tm <= 0)||(value.trim().length()==0))
+			long tm;
+			try
 			{
-				mob.tell(L("@x1 is not a valid interval.\n\r",value));
+				if(value.trim().length()==0)
+					throw new CMException("Bad value: "+value);
+				tm = CMLib.time().parseTickExpression(CMLib.time().homeClock(mob), value);
+				if(tm < 0)
+					throw new CMException("Bad value: "+tm);
+			}
+			catch(final CMException e)
+			{
+				mob.tell(L("@x1 is not a valid interval.  Try like 10 minutes (@x2)!",value,e.getMessage()));
 				mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 				return;
 			}
 			tm = tm * CMProps.getTickMillis();
-			modJob.data("INTERVAL="+tm);
+			modJob.data("INTERVAL=\""+value+"\"");
 			modJob.update(System.currentTimeMillis()+tm);
 			CMLib.database().DBUpdateJournal("SYSTEM_CRON", modJob);
 			Log.sysOut(mob.Name()+" modified cron job "+modJob.subj()+".");
@@ -1168,9 +1334,9 @@ public class Modify extends StdCommand
 					int showNumber=0;
 					int doCmd=cmdDex;
 					String newScript=null;
-					if((doCmd<0)&&(CMLib.genEd().promptToggle(mob,++showNumber,showFlag,"Started: "+Q.running())))
+					if((doCmd<0)&&(CMLib.genEd().promptToggle(mob,++showNumber,showFlag,L("Started: @x1",""+Q.running()))))
 						doCmd=Q.running()?1:0;
-					if((doCmd<0)&&(CMLib.genEd().promptToggle(mob,++showNumber,showFlag,"Enabled: "+(!Q.suspended()))))
+					if((doCmd<0)&&(CMLib.genEd().promptToggle(mob,++showNumber,showFlag,L("Enabled: @x1",""+(!Q.suspended())))))
 						doCmd=Q.suspended()?2:3;
 					if(doCmd<0)
 					{
@@ -1331,7 +1497,7 @@ public class Modify extends StdCommand
 	public void exits(final MOB mob, final List<String> commands)
 		throws IOException
 	{
-		if(mob.location().roomID().equals(""))
+		if(mob.location().getGridParent() != null)
 		{
 			mob.tell(L("This command is invalid from within a GridLocaleChild room."));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a powerful spell."));
@@ -1437,6 +1603,39 @@ public class Modify extends StdCommand
 		return true;
 	}
 
+	public boolean commands(final MOB mob, final List<String> commands)
+			throws IOException
+	{
+		if(commands.size()<3)
+		{
+			mob.tell(L("You have failed to specify the proper fields.\n\rThe format is MODIFY COMMAND [COMMAND ID]\n\r"));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+
+		final String cmdID=CMParms.combine(commands,2);
+		final Command C=CMClass.getCommand(cmdID);
+		if(C==null)
+		{
+			mob.tell(L("'@x1' is an invalid command id.",cmdID));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(!(C.isGeneric()))
+		{
+			mob.tell(L("'@x1' is not generic, and may not be modified as it is.  Use CREATE COMMAND @x2 to convert it to a generic command.",C.ID(),C.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> wave(s) <S-HIS-HER> hands around all @x1s.",C.name()));
+		CMLib.genEd().modifyGenCommand(mob,(Modifiable)C,-1);
+		final DatabaseEngine.AckRecord rec = CMLib.database().DBDeleteCommand(C.ID());
+		if(C instanceof Modifiable)
+			CMLib.database().DBCreateCommand(C.ID(),rec.typeClass(),((Modifiable)C).getStat("ALLXML"));
+		mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("@x1's everywhere shake under the transforming power!",C.name()));
+		return true;
+	}
+
 	public void allQualify(final MOB mob, final List<String> commands)
 	throws IOException
 	{
@@ -1509,6 +1708,53 @@ public class Modify extends StdCommand
 		return true;
 	}
 
+	protected boolean wrongGenAbilityMessage(final MOB mob, final Ability A)
+	{
+		if(A.getStat("JAVACLASS").toLowerCase().indexOf("tweak")>=0)
+		{
+			mob.tell(L("'@x1' is a tweakable.  Try MODIFY TWEAK.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if(A instanceof Language)
+		{
+			mob.tell(L("'@x1' is a language.  Try MODIFY LANGUAGE.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if(A instanceof ItemCraftor)
+		{
+			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if(((ItemCraftor)A).getCraftorType()==ItemCraftor.CraftorType.LargeConstructions)
+		{
+			mob.tell(L("'@x1' is a building/wrighting skill.  Try MODIFY WRIGHTSKILL.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(A instanceof ItemCollection)
+		{
+			mob.tell(L("'@x1' is a gathering skill.  Try MODIFY GATHERSKILL.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(A instanceof Trap)
+		{
+			mob.tell(L("'@x1' is a trap.  Try MODIFY TRAP.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if((A.classificationCode()&Ability.ALL_ACODES)==Ability.ACODE_POISON)
+		{
+			mob.tell(L("'@x1' is a poison.  Try MODIFY POISON.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		return false;
+	}
+
 	public boolean abilities(final MOB mob, final List<String> commands)
 	throws IOException
 	{
@@ -1531,26 +1777,10 @@ public class Modify extends StdCommand
 		{
 			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
+			return true;
 		}
-		if(A instanceof Language)
-		{
-			mob.tell(L("'@x1' is a language.  Try MODIFY LANGUAGE.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+		if(wrongGenAbilityMessage(mob,A))
 			return false;
-		}
-		if(A instanceof Trap)
-		{
-			mob.tell(L("'@x1' is a trap.  Try MODIFY TRAP.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof ItemCraftor)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
 		mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> wave(s) <S-HIS-HER> hands around all @x1s.",A.name()));
 		CMLib.genEd().modifyGenAbility(mob,A,-1);
 		CMLib.database().DBDeleteAbility(A.ID());
@@ -1581,22 +1811,12 @@ public class Modify extends StdCommand
 		{
 			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof Language)
-		{
-			mob.tell(L("'@x1' is a language.  Try MODIFY LANGUAGE.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof ItemCraftor)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
+			return true;
 		}
 		if(!(A instanceof Trap))
 		{
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
 			mob.tell(L("'@x1' is not a trap.  Try MODIFY ABILITY.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
@@ -1605,6 +1825,92 @@ public class Modify extends StdCommand
 		CMLib.genEd().modifyGenTrap(mob,(Trap)A,-1);
 		CMLib.database().DBDeleteAbility(A.ID());
 		CMLib.database().DBCreateAbility(A.ID(),"GenTrap",A.getStat("ALLXML"));
+		mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("@x1's everywhere shake under the transforming power!",A.name()));
+		return true;
+	}
+
+	public boolean poisons(final MOB mob, final List<String> commands)
+	throws IOException
+	{
+		if(commands.size()<3)
+		{
+			mob.tell(L("You have failed to specify the proper fields.\n\rThe format is MODIFY POISON [ABILITY ID]\n\r"));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+
+		final String classID=CMParms.combine(commands,2);
+		final Ability A=CMClass.getAbility(classID);
+		if(A==null)
+		{
+			mob.tell(L("'@x1' is an invalid ability id.",classID));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(!(A.isGeneric()))
+		{
+			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if((A.classificationCode()&Ability.ALL_ACODES)!=Ability.ACODE_POISON)
+		{
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
+			mob.tell(L("'@x1' is not a poison.  Try MODIFY ABILITY.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(A.ID().equals("UniPoison"))
+		{
+			mob.tell(L("'@x1' is not a type that can be edited here.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> wave(s) <S-HIS-HER> hands around all @x1s.",A.name()));
+		CMLib.genEd().modifyGenPoison(mob,A,-1);
+		CMLib.database().DBDeleteAbility(A.ID());
+		CMLib.database().DBCreateAbility(A.ID(),"GenPoison",A.getStat("ALLXML"));
+		mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("@x1's everywhere shake under the transforming power!",A.name()));
+		return true;
+	}
+
+	public boolean tweaks(final MOB mob, final List<String> commands)
+	throws IOException
+	{
+		if(commands.size()<3)
+		{
+			mob.tell(L("You have failed to specify the proper fields.\n\rThe format is MODIFY TWEAK [ABILITY ID]\n\r"));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+
+		final String classID=CMParms.combine(commands,2);
+		final Ability A=CMClass.getAbility(classID);
+		if(A==null)
+		{
+			mob.tell(L("'@x1' is an invalid ability id.",classID));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		if(!(A.isGeneric()))
+		{
+			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return true;
+		}
+		if(A.getStat("JAVACLASS").toLowerCase().indexOf("tweak")<0)
+		{
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
+			mob.tell(L("'@x1' is not a tweak.  Try MODIFY ABILITY.",A.ID()));
+			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
+			return false;
+		}
+		mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> wave(s) <S-HIS-HER> hands around all @x1s.",A.name()));
+		CMLib.genEd().modifyGenTweakAbility(mob,A,-1);
+		CMLib.database().DBDeleteAbility(A.ID());
+		CMLib.database().DBCreateAbility(A.ID(),"GenTweakAbility",A.getStat("ALLXML"));
 		mob.location().showHappens(CMMsg.MSG_OK_ACTION,L("@x1's everywhere shake under the transforming power!",A.name()));
 		return true;
 	}
@@ -1631,22 +1937,12 @@ public class Modify extends StdCommand
 		{
 			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof ItemCraftor)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof ItemCollection)
-		{
-			mob.tell(L("'@x1' is a gathering skill.  Try MODIFY GATHERSKILL.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
+			return true;
 		}
 		if(!(A instanceof Language))
 		{
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
 			mob.tell(L("'@x1' is not a language.  Try MODIFY ABILITY.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
@@ -1683,24 +1979,11 @@ public class Modify extends StdCommand
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
-		if(A instanceof Language)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY LANGUAGE.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
 		if(!(A instanceof ItemCraftor))
 		{
-			if(A instanceof ItemCollection)
-				mob.tell(L("'@x1' is a gathering skill.  Try MODIFY GATHERSKILL.",A.ID()));
-			else
-				mob.tell(L("'@x1' is not a crafting skill.  Try MODIFY ABILITY.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(((ItemCraftor)A).getCraftorType()==ItemCraftor.CraftorType.LargeConstructions)
-		{
-			mob.tell(L("'@x1' is a building/wrighting skill.  Try MODIFY WRIGHTSKILL.",A.ID()));
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
+			mob.tell(L("'@x1' is not a crafting skill.  Try MODIFY ABILITY.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
@@ -1736,20 +2019,10 @@ public class Modify extends StdCommand
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
-		if(A instanceof Language)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY LANGUAGE.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof ItemCraftor)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
 		if(!(A instanceof ItemCollection))
 		{
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
 			mob.tell(L("'@x1' is not a gathering skill.  Try MODIFY ABILITY.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
@@ -1780,30 +2053,12 @@ public class Modify extends StdCommand
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
-		if(!(A.isGeneric()))
+		if((!(A instanceof ItemCraftor))
+		||(((ItemCraftor)A).getCraftorType()!=ItemCraftor.CraftorType.LargeConstructions))
 		{
-			mob.tell(L("'@x1' is not generic, and may not be modified.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(A instanceof Language)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY LANGUAGE.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(!(A instanceof ItemCraftor))
-		{
-			if(A instanceof ItemCollection)
-				mob.tell(L("'@x1' is a gathering skill.  Try MODIFY GATHERSKILL.",A.ID()));
-			else
-				mob.tell(L("'@x1' is not a crafting skill.  Try MODIFY ABILITY.",A.ID()));
-			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
-			return false;
-		}
-		if(((ItemCraftor)A).getCraftorType()!=ItemCraftor.CraftorType.LargeConstructions)
-		{
-			mob.tell(L("'@x1' is a crafting skill.  Try MODIFY CRAFTSKILL.",A.ID()));
+			if(wrongGenAbilityMessage(mob,A))
+				return false;
+			mob.tell(L("'@x1' is not a crafting skill.  Try MODIFY ABILITY.",A.ID()));
 			mob.location().showOthers(mob,null,CMMsg.MSG_OK_ACTION,L("<S-NAME> flub(s) a spell.."));
 			return false;
 		}
@@ -2033,7 +2288,7 @@ public class Modify extends StdCommand
 		}
 
 		final String mobID=commands.get(2);
-		final MOB M=CMLib.players().getLoadPlayer(mobID);
+		final MOB M=CMLib.players().getLoadPlayerAllHosts(mobID);
 		if(M!=null)
 		{
 			if(M.playerStats()!=null)
@@ -2359,11 +2614,11 @@ public class Modify extends StdCommand
 
 	protected String listOfThings()
 	{
-		return "ITEM, RACE, CLASS, ABILITY, LANGUAGE, CRAFTSKILL, GATHERSKILL, WRIGHTSKILL, "
-			+ "ALLQUALIFY, AREA, EXIT, COMPONENT, RECIPE, EXPERTISE, QUEST, "
+		return L("ITEM, RACE, CLASS, ABILITY, LANGUAGE, CRAFTSKILL, GATHERSKILL, WRIGHTSKILL, "
+			+ "ALLQUALIFY, AREA, EXIT, COMPONENT, RECIPE, EXPERTISE, QUEST, COMMAND, "
 			+ "MOB, USER, HOLIDAY, ACHIEVEMENT, MANUFACTURER, HELP/AHELP, TRAP, CRON, "
 			+ "GOVERNMENT, JSCRIPT, FACTION, SOCIAL, CLAN, POLL, NEWS, DAY, MONTH, YEAR, "
-			+ "TIME, HOUR, UPDATE:, or ROOM";
+			+ "TIME, HOUR, POISON, TWEAK, UPDATE:, or ROOM");
 	}
 
 	@Override
@@ -2375,7 +2630,7 @@ public class Modify extends StdCommand
 			commandType=commands.get(1).toUpperCase();
 		if(commands.size()==1)
 		{
-			mob.tell(L("\n\rModify what? Try an "+listOfThings()+"."));
+			mob.tell(L("\n\rModify what? Try an @x1.",listOfThings()));
 		}
 		if(commandType.equals("ITEM"))
 		{
@@ -2472,6 +2727,27 @@ public class Modify extends StdCommand
 			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDABILITIES))
 				return errorOut(mob);
 			traps(mob,commands);
+		}
+		else
+		if(commandType.equals("POISON"))
+		{
+			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDABILITIES))
+				return errorOut(mob);
+			poisons(mob,commands);
+		}
+		else
+		if(commandType.equals("TWEAK"))
+		{
+			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDABILITIES))
+				return errorOut(mob);
+			tweaks(mob,commands);
+		}
+		else
+		if(commandType.equals("COMMAND"))
+		{
+			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.CMDCOMMANDS))
+				return errorOut(mob);
+			commands(mob,commands);
 		}
 		else
 		if(commandType.equals("LANGUAGE"))
@@ -2576,7 +2852,7 @@ public class Modify extends StdCommand
 		{
 			if(!CMSecurity.isAllowed(mob,mob.location(),CMSecurity.SecFlag.AUTOAWARDS))
 				return errorOut(mob);
-			mob.tell(L("You can't modify auto-awards, you can only LIST, CREATE, and DESTROY them."));
+			autoawards(mob, commands);
 			return false;
 		}
 		else
@@ -2769,7 +3045,7 @@ public class Modify extends StdCommand
 			I.setName(L("SYSTEM_NEWS"));
 			I.setDescription(L("Enter `LIST NEWS [NUMBER]` to read an entry.%0D%0AEnter CREATE NEWS to add new entries. "));
 			final CMMsg newMsg=CMClass.getMsg(mob,I,null,
-											CMMsg.MSG_WRITE|CMMsg.MASK_ALWAYS,null,
+											CMMsg.MSG_WRITE|CMMsg.MASK_ALWAYS,L("<S-NAME> modif(ys) the news."),
 											CMMsg.MSG_WRITE|CMMsg.MASK_ALWAYS,CMParms.combine(commands,2),
 											CMMsg.MSG_WRITE|CMMsg.MASK_ALWAYS,null);
 			if(mob.location().okMessage(mob,newMsg)&&I.okMessage(mob, newMsg))
@@ -2952,7 +3228,9 @@ public class Modify extends StdCommand
 						final MOB M=srchRoom.fetchInhabitant(rest);
 						if(M==null)
 						{
-							final Item I = srchRoom.findItem(null, rest);
+							Item I = srchRoom.findItem(null, rest);
+							if(I == null)
+								I=mob.fetchItem(null, Wearable.FILTER_ANY, rest);
 							if(I instanceof Container)
 								srchContainer=I;
 							else
@@ -3112,7 +3390,7 @@ public class Modify extends StdCommand
 				execute(mob,commands,metaFlags);
 			}
 			else
-				mob.tell(L("\n\rYou cannot modify a '@x1'. However, you might try an "+listOfThings()+".",allWord));
+				mob.tell(L("\n\rYou cannot modify a '@x1'. However, you might try an @x2.",allWord,listOfThings()));
 		}
 		return false;
 	}

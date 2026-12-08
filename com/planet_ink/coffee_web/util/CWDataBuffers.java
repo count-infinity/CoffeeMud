@@ -12,7 +12,7 @@ import java.util.List;
 
 import com.planet_ink.coffee_web.interfaces.DataBuffers;
 /*
-   Copyright 2012-2024 Bo Zimmerman
+   Copyright 2012-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -382,7 +382,7 @@ public class CWDataBuffers implements DataBuffers
 			final ByteBuffer buf=next();
 			if(buf.hasRemaining())
 			{
-				bout.write(buf.array(),buf.position(),buf.limit());
+				bout.write(buf.array(),buf.position(),buf.remaining());
 				buf.position(buf.limit());
 			}
 		}

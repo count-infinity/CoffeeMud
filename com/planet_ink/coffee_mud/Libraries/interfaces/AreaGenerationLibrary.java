@@ -12,7 +12,7 @@ import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Libraries.layouts.AbstractLayout;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,6 +90,7 @@ public interface AreaGenerationLibrary extends CMLibrary
 	 * Given a specific ROOM generation tag, this method will return the room selected
 	 * by that tag piece, with the entrace to it being in the given direction
 	 * @see AreaGenerationLibrary#buildDefinedIDSet(List, Map, Set)
+	 * @param A the area the room is being built for
 	 * @param piece the identified tag that can return a room
 	 * @param defined the defined id set from the entire xml document
 	 * @param exits pre-defined exits from this room, if any
@@ -97,7 +98,7 @@ public interface AreaGenerationLibrary extends CMLibrary
 	 * @return the room generated from the tag.
 	 * @throws CMException any parsing or generation errors
 	 */
-	public Room buildRoom(XMLTag piece, Map<String,Object> defined, Exit[] exits, int direction) throws CMException;
+	public Room buildRoom(final Area A, XMLTag piece, Map<String,Object> defined, Exit[] exits, int direction) throws CMException;
 
 	/**
 	 * Builds a quest script based around the given variables using the given xml tag root.
@@ -458,7 +459,18 @@ public interface AreaGenerationLibrary extends CMLibrary
 		 * @param line which line, 0, 1, or 2
 		 * @return the 3 character string for this line.
 		 */
-		public String getColorRepresentation(char roomChar, int line);
+		public String getFullDirRepresentation(char roomChar, int line);
+
+		/**
+		 * Returns one line of a 2x2 character representation. Each call
+		 * returns 2 characters, with the second being the roomchar, and
+		 * the rest depending on the links.  Call this twice with
+		 * 0, and 2, to get both lines.
+		 * @param roomChar the char to use for this room
+		 * @param line which line, 0, or 2
+		 * @return the 2 character string for this line.
+		 */
+		public String getLinkRepresentation(char roomChar, int line);
 
 		/**
 		 * Returns the room object assigned to this node.

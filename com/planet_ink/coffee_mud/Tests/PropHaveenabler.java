@@ -27,7 +27,7 @@ import java.text.*;
 import java.util.*;
 
 /*
-Copyright 2024-2024 Bo Zimmerman
+Copyright 2024-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -61,30 +61,30 @@ public class PropHaveenabler extends PropTest
 		resetTest();
 		final Ability HaveEnabler = CMClass.getAbility("Prop_HaveEnabler");
 		HaveEnabler.setMiscText(semiSpellList());
-		//mob.tell(L("Test:"+what+"-1: @x1", HaveEnabler.accountForYourself()));
+		//mob.tell(("Test:@x2-1: @x1", HaveEnabler.accountForYourself(),what));
 		IS = giveTo(CMClass.getWeapon("Sword"), HaveEnabler, mobs[0], null, 0);
 		if (!spellCheck(spells, mobs[0]))
 		{
-			return (L("Error#1"));
+			return (("Error#1"));
 		}
 		IS[0].unWear();
 		R1.moveItemTo(IS[0], ItemPossessor.Expire.Never, ItemPossessor.Move.Followers);
 		R1.recoverRoomStats();
 		if (spellCheck(spells, mobs[0]))
 		{
-			return (L("Error#2"));
+			return (("Error#2"));
 		}
 		resetTest();
 		HaveEnabler.setMiscText(semiSpellList() + "MASK=-RACE +Dwarf");
-		//mob.tell(L("Test:"+what+"-2: @x1", HaveEnabler.accountForYourself()));
+		//mob.tell(("Test:@x2-2: @x1", HaveEnabler.accountForYourself(),what));
 		IS = giveTo(CMClass.getWeapon("Sword"), HaveEnabler, mobs[0], mobs[1], 0);
 		if (!spellCheck(spells, mobs[0]))
 		{
-			return (L("Error#3"));
+			return (("Error#3"));
 		}
 		if (spellCheck(spells, mobs[1]))
 		{
-			return (L("Error#4"));
+			return (("Error#4"));
 		}
 		IS[0].unWear();
 		IS[1].unWear();
@@ -93,11 +93,11 @@ public class PropHaveenabler extends PropTest
 		R1.recoverRoomStats();
 		if (spellCheck(spells, mobs[0]))
 		{
-			return (L("Error#5"));
+			return (("Error#5"));
 		}
 		if (spellCheck(spells, mobs[1]))
 		{
-			return (L("Error#6"));
+			return (("Error#6"));
 		}
 		return null;
 	}

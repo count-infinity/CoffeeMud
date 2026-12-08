@@ -1,7 +1,7 @@
 package com.planet_ink.coffee_mud.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -214,7 +214,7 @@ public class DefaultManufacturer implements Manufacturer
 	}
 
 	@Override
-	public String getXml()
+	public String getXML()
 	{
 		final StringBuilder xml=new StringBuilder("");
 		xml.append("<NAME>"+CMLib.xml().parseOutAngleBrackets(name)+"</NAME>");
@@ -228,7 +228,7 @@ public class DefaultManufacturer implements Manufacturer
 	}
 
 	@Override
-	public void setXml(final String xml)
+	public void setXML(final String xml)
 	{
 		final List<XMLTag> xpc = CMLib.xml().parseAllXML(xml);
 		setName(CMLib.xml().restoreAngleBrackets(CMLib.xml().getValFromPieces(xpc,"NAME")));

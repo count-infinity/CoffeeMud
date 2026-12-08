@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2010-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -183,9 +183,15 @@ public class AreaScriptNext extends StdWebMacro
 			ArrayList<String> prefix = new ArrayList<String>();
 			for(final Enumeration<WorldMap.LocatedPair> ae=CMLib.map().scriptHosts(A);ae.hasMoreElements();)
 			{
-				LP=ae.nextElement(); if(LP==null) continue;
-				AE=LP.obj(); if(AE==null) continue;
-				R=LP.room(); if(R==null) R=CMLib.map().getStartRoom(AE);
+				LP=ae.nextElement();
+				if(LP==null)
+					continue;
+				AE=LP.obj();
+				if(AE==null)
+					continue;
+				R=LP.room();
+				if(R==null)
+					R=CMLib.map().getStartRoom(AE);
 
 				prefix = new ArrayList<String>();
 				prefix.add(A.name());

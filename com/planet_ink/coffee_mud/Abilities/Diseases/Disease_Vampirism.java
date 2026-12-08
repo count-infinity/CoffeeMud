@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -131,6 +131,17 @@ public class Disease_Vampirism extends Disease
 	protected boolean		lightSensitive	= true;
 	protected boolean		noSwim			= true;
 	protected boolean		drinkMobs		= true;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((CHABONUS=[NUMBER(prompt=Charisma bonus/colh=CHA bonus)])/"
+				+ "(BLOODHEAL=[CONFIRM(prompt=Blood heals wounds/colh=Blood heal)])/"
+				+ "(BLOODTHIRST=[CONFIRM(prompt=Blood thirsty/colh=Blood thirst)])/"
+				+ "(LOWLIGHT=[CONFIRM(prompt=Light sensitive/colh=Low light)])/"
+				+ "(NOSWIM=[CONFIRM(prompt=Unable to swim/colh=No swim)])/"
+				+ "(DRINKMOBS=[CONFIRM(prompt=Drinks mobs/colh=Drink mobs)]))...";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -345,7 +356,7 @@ public class Disease_Vampirism extends Disease
 					}
 					if(bloodHeal)
 					{
-						final CMMsg msg2 = CMClass.getMsg(msg.source(),mob,msg.tool(),CMMsg.MASK_ALWAYS|CMMsg.TYP_CAST_SPELL,CMMsg.MSG_HEALING,CMMsg.MASK_ALWAYS|CMMsg.TYP_CAST_SPELL,null);
+						final CMMsg msg2 = CMClass.getMsg(msg.source(),mob,this,CMMsg.MASK_ALWAYS|CMMsg.TYP_CAST_SPELL,CMMsg.MSG_HEALING,CMMsg.MASK_ALWAYS|CMMsg.TYP_CAST_SPELL,null);
 						msg2.setValue(prevEat);
 						final Room R=CMLib.map().roomLocation(mob);
 						if((R!=null)

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -351,7 +351,7 @@ public class OutFit extends StdCommand
 			for(final Item o : outfit)
 				o.destroy();
 		}
-		mob.tell(L("\n\r"));
+		mob.tell(("\n\r"));
 		final Command C2=CMClass.getCommand("Equipment");
 		if(C2!=null)
 			C2.executeInternal(targetM, metaFlags);

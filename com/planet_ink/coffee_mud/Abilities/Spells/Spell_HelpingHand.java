@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,6 +87,17 @@ public class Spell_HelpingHand extends Spell
 	protected List<Room> trail = null;
 
 	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Spell_HelpingHand)
+		{
+			Spell_HelpingHand A=(Spell_HelpingHand)parentA;
+			trail = (A.trail == null) ? null : new XVector<Room>(A.trail);
+		}
+	}
+
+	@Override
 	public void setMiscText(final String text)
 	{
 		super.setMiscText(text);
@@ -100,6 +111,12 @@ public class Spell_HelpingHand extends Spell
 			if((M!=null)&&(CMLib.flags().isInTheGame(M, true)))
 				targetM=M;
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Target Name/colh=Target).. ])";
 	}
 
 	@Override

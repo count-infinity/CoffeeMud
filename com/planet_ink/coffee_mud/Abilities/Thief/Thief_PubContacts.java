@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Abilities.Thief;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
@@ -19,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -115,22 +116,23 @@ public class Thief_PubContacts extends ThiefSkill
 					final ShopKeeper SK=CMLib.coffeeShops().getShopKeeper(M);
 					if(SK!=null)
 					{
-						for(final Iterator<Environmental> i=SK.getShop().getStoreInventory();i.hasNext();)
+						final CoffeeShop shop = SK.getShop();
+						for(final Iterator<Environmental> i=shop.getStoreInventory();i.hasNext();)
 						{
 							final Environmental E=i.next();
 							if((E instanceof Item)&&(CMLib.flags().isAlcoholic((Item)E)))
 							{
 								double moneyPrice=0;
-								final ShopKeeper.ShopPrice price=CMLib.coffeeShops().sellingPrice(M,mob,E,SK,SK.getShop(), true);
-								if(price.experiencePrice>0)
-									moneyPrice=(100 * price.experiencePrice);
+								final Cost C=CMLib.coffeeShops().sellingPrice(M,mob,E,SK,shop, true);
+								if(C == null)
+									continue;
+								if(C.type()==CostType.XP)
+									moneyPrice=(100 * C.priceI());
 								else
-								if(price.questPointPrice>0)
-									moneyPrice=(100 * price.questPointPrice);
+								if(C.type()==CostType.QP)
+									moneyPrice=(100 * C.priceI());
 								else
-								{
-									moneyPrice=price.absoluteGoldPrice;
-								}
+									moneyPrice=C.priceD();
 								if(moneyPrice < lowestPrice)
 								{
 									lowestPrice=moneyPrice;
@@ -146,6 +148,12 @@ public class Thief_PubContacts extends ThiefSkill
 		if(lowestItem == null)
 			return null;
 		return new Triad<Item,Double,String>(lowestItem,Double.valueOf(lowestPrice),currency);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(([ROOM_ID(prompt=Contact room/colh=Room)..;]..;))";
 	}
 
 	@Override

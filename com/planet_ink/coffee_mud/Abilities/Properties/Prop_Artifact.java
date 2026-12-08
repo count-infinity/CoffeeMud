@@ -12,8 +12,8 @@ import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine;
 import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.MOB.Attrib;
@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2007-2024 Bo Zimmerman
+   Copyright 2007-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -104,6 +104,18 @@ public class Prop_Artifact extends Property
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "(((AUTODROP=[CONFIRM(prompt=Autodrop/colh=Autodrop)])/"
+			+ "(NOCAST=[CONFIRM(prompt=No Cast/colh=NoCast)])/"
+			+ "(NOLOCATE=[CONFIRM(prompt=No Locate/colh=NoLocate)])/"
+			+ "(NOMOBS=[CONFIRM(prompt=No Mobs/colh=NoMobs)])/"
+			+ "(AUTORESET=[CONFIRM(prompt=Autoreset/colh=Autoreset)])/"
+			+ "(NODB=[CONFIRM(prompt=No DB/colh=NoDB)]))...)"
+			+ "(;[STRING(prompt=Item ID@hash/colh=ItemID)])";
+	}
+
+	@Override
 	public void setMiscText(String text)
 	{
 		super.setMiscText(text);
@@ -155,7 +167,7 @@ public class Prop_Artifact extends Property
 				new Exception().printStackTrace(new java.io.PrintStream(o));
 				o.close();
 				if(o.toString().indexOf("Commands.Destroy.execute")>=0)
-					CMLib.database().DBDeletePlayerData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
+					CMLib.database().DBDeleteAreaData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
 			}
 			catch (final Exception e)
 			{
@@ -228,7 +240,7 @@ public class Prop_Artifact extends Property
 					&&(I.Name().equals(name)))
 					{
 						Prop_Artifact.registeredArtifacts.remove(key);
-						msg.source().tell("Removed: "+key);
+						msg.source().tell(L("Removed: @x1",key));
 					}
 				}
 			}
@@ -330,7 +342,7 @@ public class Prop_Artifact extends Property
 				{
 					if((I.owner() instanceof MOB)
 					&&((!((MOB)I.owner()).isMonster())
-						||(CMLib.players().getPlayerAllHosts(((MOB)I.owner()).Name())!=null)))
+						||(CMLib.players().getPlayerAllHosts(I.owner().Name())!=null)))
 						R.moveItemTo(I);
 				}
 			}
@@ -345,7 +357,7 @@ public class Prop_Artifact extends Property
 			{
 				if(autoreset)
 				{
-					final List<PlayerData> itemSet=CMLib.database().DBReadPlayerData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
+					final List<PAData> itemSet=CMLib.database().DBReadAreaData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
 					if((itemSet!=null)&&(itemSet.size()>0))
 						return;
 				}
@@ -361,7 +373,7 @@ public class Prop_Artifact extends Property
 					if(M.getStartRoom()!=null)
 					{
 						data.append(lib.convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(M.getStartRoom())));
-						data.append(lib.convertXMLtoTag("MOB",((MOB)I.owner()).Name()));
+						data.append(lib.convertXMLtoTag("MOB",I.owner().Name()));
 					}
 					else
 						data.append(lib.convertXMLtoTag("ROOMID",CMLib.map().getExtendedRoomID(R)));
@@ -378,7 +390,7 @@ public class Prop_Artifact extends Property
 				destroyArtifact(I);
 				synchronized(CMClass.getSync("SYSTEM_ARTIFACT_SAVER"))
 				{
-					CMLib.database().DBReCreatePlayerData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID(),data.toString());
+					CMLib.database().DBReCreateAreaData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID(),data.toString());
 				}
 			}
 		}
@@ -388,18 +400,18 @@ public class Prop_Artifact extends Property
 		&&(CMSecurity.isAllowed(msg.source(), msg.source().location(), CMSecurity.SecFlag.CMDITEMS)))
 		{
 			final StringBuilder extraInfo = new StringBuilder("\n\r^N");
-			final List<PlayerData> itemSet=CMLib.database().DBReadPlayerData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
+			final List<PAData> itemSet=CMLib.database().DBReadAreaData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
 			if((itemSet!=null)&&(itemSet.size()>0))
 			{
 				final XMLLibrary lib = CMLib.xml();
 				final String data=itemSet.get(0).xml();
-				final List<XMLLibrary.XMLTag> xml=lib.parseAllXML(data);
+				final List<XMLTag> xml=lib.parseAllXML(data);
 				for(int c=0;c<xml.size();c++)
 				{
 					final XMLTag iblk=xml.get(c);
 					if((iblk.tag().equalsIgnoreCase("ARTITEM"))&&(iblk.contents()!=null))
 					{
-						final List<XMLLibrary.XMLTag> roomData=iblk.contents();
+						final List<XMLTag> roomData=iblk.contents();
 						final String roomID=lib.getValFromPieces(roomData,"ROOMID");
 						final String MOBname=lib.getValFromPieces(roomData,"MOB");
 						extraInfo.append(CMStrings.padRight(L("Artifact ID"), 15)).append(": ").append(getItemID()).append("\n\r");
@@ -439,7 +451,7 @@ public class Prop_Artifact extends Property
 		&&(!nodb))
 		{
 			if((System.currentTimeMillis()>waitToReload)
-			&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				waitToReload=0;
 				if((affected instanceof Item)
@@ -449,14 +461,14 @@ public class Prop_Artifact extends Property
 				&&(CMLib.flags().isInTheGame((Item)affected,true)))
 					return false;
 				final String iRoomID = CMLib.map().getDescriptiveExtendedRoomID(CMLib.map().roomLocation(affected));
-				final List<PlayerData> itemSet=CMLib.database().DBReadPlayerData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
+				final List<PAData> itemSet=CMLib.database().DBReadAreaData(getItemID(),"ARTIFACTS","ARTIFACTS/"+getItemID());
 				if((itemSet!=null)&&(itemSet.size()>0))
 				{
 					if(registeredArtifacts.containsKey(getItemID()))
 						registeredArtifacts.remove(getItemID());
 					final String data=itemSet.get(0).xml();
 					final XMLLibrary lib = CMLib.xml();
-					final List<XMLLibrary.XMLTag> xml=lib.parseAllXML(data);
+					final List<XMLTag> xml=lib.parseAllXML(data);
 					if(xml!=null)
 					{
 						for(int c=0;c<xml.size();c++)
@@ -464,7 +476,7 @@ public class Prop_Artifact extends Property
 							final XMLTag iblk=xml.get(c);
 							if((iblk.tag().equalsIgnoreCase("ARTITEM"))&&(iblk.contents()!=null))
 							{
-								final List<XMLLibrary.XMLTag> roomData=iblk.contents();
+								final List<XMLTag> roomData=iblk.contents();
 								final String roomID=lib.getValFromPieces(roomData,"ROOMID");
 								final String MOBname=lib.getValFromPieces(roomData,"MOB");
 								final Room R=CMLib.map().getRoomAllHosts(roomID);
@@ -610,7 +622,7 @@ public class Prop_Artifact extends Property
 				affectableStats.setSensesMask(affectableStats.sensesMask()|PhyStats.SENSE_UNDESTROYABLE);
 			if(((Item)affected).subjectToWearAndTear())
 				((Item)affected).setUsesRemaining(100);
-			((Item)affected).setExpirationDate(0);
+			affected.setExpirationDate(0);
 		}
 	}
 }

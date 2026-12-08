@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -61,6 +61,22 @@ public class Prop_Smell extends Property
 	public String accountForYourself()
 	{
 		return "";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(("
+			+"((TICKS=[NUMBER(prompt=Ticks/colh=Tk)])"
+			+"(CHANCE=[NUMBER(prompt=Chance %/colh=Ch%)])"
+			+"([CHECK(name=EMOTE/prompt=Emote/colh=Em)])"
+			+"([CHECK(name=BROADCAST/prompt=Broadcast/colh=Bc)])"
+			+"[STRING(prompt=Smell Text/colh=Smell)..;])/"
+			+"(TICKS=[NUMBER(prompt=Ticks/colh=Tk)])/"
+			+"(CHANCE=[NUMBER(prompt=Chance %/colh=Ch%)])/"
+			+"[CHECK(name=EMOTE/prompt=Emote/colh=Em)]/"
+			+"[CHECK(name=BROADCAST/prompt=Broadcast/colh=Bc)]"
+			+")..;)";
 	}
 
 	@Override

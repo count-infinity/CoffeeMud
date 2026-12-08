@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -145,6 +145,7 @@ public class Charlatan extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Fighter_Rescue",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Skill_StrikeTheSet",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"Skill_LightPlacebo",true);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),5,"SnakeOilSelling",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),6,"Skill_Songcraft",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),6,"Spell_ReadMagic",false);

@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -53,6 +53,13 @@ public class Prop_RoomUnmappable extends Property
 	}
 
 	private int bitStream=PhyStats.SENSE_ROOMUNMAPPABLE;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((([CHECK(name=MAPOK/prompt=Map OK/colh=Map OK)])"
+			+"/([CHECK(name=NOEXPLORE/prompt=No explore/colh=No explore)]))...)";
+	}
 
 	@Override
 	public void setMiscText(final String newText)

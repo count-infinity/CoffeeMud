@@ -22,7 +22,7 @@ import java.util.Map.Entry;
 import java.util.concurrent.TimeUnit;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -470,7 +470,7 @@ public class PlayerData extends StdWebMacro
 	@Override
 	public String runMacro(final HTTPRequest httpReq, final String parm, final HTTPResponse httpResp)
 	{
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return CMProps.getVar(CMProps.Str.MUDSTATUS);
 
 		final java.util.Map<String,String> parms=parseParms(parm);
@@ -482,7 +482,7 @@ public class PlayerData extends StdWebMacro
 			MOB M=CMLib.players().getLoadPlayer(last);
 			if(M==null)
 			{
-				final MOB authM=Authenticate.getAuthenticatedMob(httpReq);
+				final MOB authM=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 				if((authM!=null)&&(authM.Name().equalsIgnoreCase(last)))
 					M=authM;
 				else

@@ -22,7 +22,7 @@ import java.net.URLEncoder;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -270,13 +270,13 @@ public class AccountCreate extends StdWebMacro
 		if(parms.containsKey("LOGIN"))
 		{
 			httpReq.addFakeUrlParameter("PLAYER",name);
-			if(Authenticate.authenticated(httpReq,name,password))
+			if(Authenticate.authenticated(httpReq,httpResp,name,password))
 			{
 				try
 				{
 					final String loginUrlStr= URLEncoder.encode(CMLib.encoder().filterEncrypt(Authenticate.getLogin(httpReq)),"UTF-8");
 					final String passwordUrlStr=URLEncoder.encode(CMLib.encoder().filterEncrypt(Authenticate.getPassword(httpReq)),"UTF-8");
-					httpReq.addFakeUrlParameter("AUTH", loginUrlStr+"-"+passwordUrlStr);
+					httpReq.addFakeUrlParameter("CMAUTH", loginUrlStr+"-"+passwordUrlStr);
 				}
 				catch(final Exception u)
 				{

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -93,12 +93,22 @@ public class Dusty extends StdAbility
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((TIME=[NUMBER(prompt=Dust start time in millis/colh=Time)])"
+			+ "/(LEVEL=[NUMBER(prompt=Dust accumulation level/colh=Level)])"
+			+ "/(INTERVAL=[NUMBER(prompt=Hours between dust increases/colh=Interval)]))...";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		dustLevel = CMParms.getParmInt(newMiscText, "LEVEL", 0);
 		dustTime = CMParms.getParmLong(newMiscText, "TIME", System.currentTimeMillis());
 		lastInterval = CMParms.getParmLong(newMiscText, "INTERVAL",  6 * 20);
 		lastInterval *= CMProps.getMillisPerMudHour();
+		if(lastInterval < CMProps.getMillisPerMudHour())
+			lastInterval = CMProps.getMillisPerMudHour();
 		nextChange = dustTime + lastInterval;
 	}
 
@@ -118,6 +128,8 @@ public class Dusty extends StdAbility
 			{
 				dustTime = System.currentTimeMillis();
 				lastInterval *= 2;
+				if((lastInterval < CMProps.getMillisPerMudHour())||(lastInterval >= (Long.MAX_VALUE/2)))
+					lastInterval = CMProps.getMillisPerMudHour();
 				dustLevel += 1;
 				nextChange = dustTime + lastInterval;
 			}
@@ -137,17 +149,17 @@ public class Dusty extends StdAbility
 				}
 				case 2:
 				{
-					affectableStats.setName(L("a dusty " + CMLib.english().removeArticleLead(affected.name())));
+					affectableStats.setName(L("a dusty @x1",CMLib.english().removeArticleLead(affected.name())));
 					break;
 				}
 				case 3:
 				{
-					affectableStats.setName(affected.name()+L(", covered in dust"));
+					affectableStats.setName(L("@x1, covered in dust",affected.name()));
 					break;
 				}
 				case 4:
 				{
-					affectableStats.setName(affected.name()+L(", covered in a thick layer of dust"));
+					affectableStats.setName(L("@x1, covered in a thick layer of dust",affected.name()));
 					break;
 				}
 				case 5:

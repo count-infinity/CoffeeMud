@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -155,6 +155,12 @@ public interface Law extends CMCommon
 	public boolean lawIsActivated();
 
 	/**
+	 * Returns last time the law was reset, for observers to update.
+	 * @return time in milliseconds that this law object was last reset.
+	 */
+	public long lastResetTime();
+
+	/**
 	 * Returns a warrant if the given mob or player mob object
 	 * represents someone accused of killing an officer.
 	 *
@@ -271,6 +277,29 @@ public interface Law extends CMCommon
 	public java.util.Map<String,String[]> abilityCrimes();
 
 	/**
+	 * Returns whether the given Ability is a crime, when actively
+	 * used by someone.
+	 *
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.Law#BIT_CRIMENAME
+	 *
+	 * @param A the Ability
+	 * @return null, or the crime information
+	 */
+	public String[] findAbilityCrime(final Ability A);
+
+	/**
+	 * Returns whether the given Ability is a crime, when found
+	 * as an effect on someone.
+	 *
+	 * @see com.planet_ink.coffee_mud.Common.interfaces.Law#BIT_CRIMENAME
+	 *
+	 * @param A the Ability
+	 * @return null, or the crime information
+	 */
+	public String[] findAffectCrime(final Ability A);
+
+
+	/**
 	 * Method for accessing the crimes, flags, and consequences
 	 * defined as the most basic law.  The returned map is
 	 * indexed by the basic crimes ID, and includes NUDITY, ARMED,
@@ -343,6 +372,15 @@ public interface Law extends CMCommon
 	 * @return a list of strings denoting jail rooms
 	 */
 	public List<String> jailRooms();
+
+	/**
+	 * A list of strings denoting which rooms are considered
+	 * locations to be charged with trespassing.  An empty
+	 * list means the entire area is.
+	 *
+	 * @return a list of strings denoting trespass rooms
+	 */
+	public List<String> trespassRooms();
 
 	/**
 	 * A list of strings denoting which rooms are considered release
@@ -733,6 +771,7 @@ public interface Law extends CMCommon
 		"JUDGE=@\n"+
 		"JAIL=@\n"+
 		"RELEASEROOM=@\n"+
+		"TRESPASSROOM=@\n"+
 		"WARNINGMSG="+CMLib.lang().L("Your behavior is unacceptable.  Do not repeat this offense.  You may go.")+"\n"+
 		"THREATMSG="+CMLib.lang().L("That behavior is NOT tolerated here.  Keep your nose clean, or next time I may not be so lenient.  You may go.")+"\n"+
 		"JAIL1MSG="+CMLib.lang().L("You are hereby sentenced to minimum jail time.  Take away the prisoner!")+"\n"+
@@ -795,5 +834,9 @@ public interface Law extends CMCommon
 		"INEBRIATION=!home !pub !tavern !inn !bar;!recently;"+CMLib.lang().L("public intoxication")+";parole1 punishcap=jail4;"+CMLib.lang().L("Drunkenness is a demeaning and intolerable state.")+"\n"+
 		"POISON_ALCOHOL=!home !pub !tavern !inn !bar;!recently;"+CMLib.lang().L("public intoxication")+";parole1 punishcap=jail4;"+CMLib.lang().L("Drunkenness is a demeaning and intolerable state.")+"\n"+
 		"POISON_FIREBREATHER=!home !pub !tavern !inn !bar;!recently;"+CMLib.lang().L("public intoxication")+";parole1 punishcap=jail4;"+CMLib.lang().L("Drunkenness is a demeaning and intolerable state.")+"\n"+
-		"POISON_LIQUOR=!home !pub !tavern !inn !bar;!recently;"+CMLib.lang().L("public intoxication")+";parole1 punishcap=jail4;"+CMLib.lang().L("Drunkenness is a demeaning and intolerable state.")+"\n";
+		"POISON_LIQUOR=!home !pub !tavern !inn !bar;!recently;"+CMLib.lang().L("public intoxication")+";parole1 punishcap=jail4;"+CMLib.lang().L("Drunkenness is a demeaning and intolerable state.")+"\n"+
+		"PRAYER_MALIGNEDPORTAL=;;"+CMLib.lang().L("invoking dangerous magic")+";jail4;"+CMLib.lang().L("People could be hurt by such behavior!")+
+		"PRAYER_BENIGNEDPORTAL=;;"+CMLib.lang().L("invoking dangerous magic")+";jail4;"+CMLib.lang().L("People could be hurt by such behavior!")+
+		"PRAYER_ELEMENTALPORTAL=;;"+CMLib.lang().L("invoking dangerous magic")+";jail4;"+CMLib.lang().L("People could be hurt by such behavior!")+
+		"THIEF_KIDNAPPING=;;"+CMLib.lang().L("kidnapping <T-NAME>")+";jail3;"+CMLib.lang().L("Kidnapping is an inhuman crime against an innocent child.");
 }

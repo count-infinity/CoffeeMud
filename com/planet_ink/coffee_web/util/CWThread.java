@@ -1,7 +1,7 @@
 package com.planet_ink.coffee_web.util;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -25,6 +25,12 @@ package com.planet_ink.coffee_web.util;
 public class CWThread extends Thread
 {
 	private final CWConfig config;
+
+	public CWThread(final ThreadGroup group, final CWConfig config, final Runnable r, final String name)
+	{
+		super(group, r, name);
+		this.config=config;
+	}
 
 	public CWThread(final CWConfig config, final Runnable r, final String name)
 	{

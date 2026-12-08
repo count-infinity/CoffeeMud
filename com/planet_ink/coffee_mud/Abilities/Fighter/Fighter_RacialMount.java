@@ -21,7 +21,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -69,7 +69,7 @@ public class Fighter_RacialMount extends StdAbility
 		if(desc == null)
 			return L("(Affinity for a mount)");
 		else
-			return L("(Affinity for "+desc+" mounts)");
+			return L("(Affinity for @x1 mounts)",desc);
 	}
 
 	@Override

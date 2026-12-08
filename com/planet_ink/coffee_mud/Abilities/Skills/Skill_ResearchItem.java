@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -50,12 +50,12 @@ public class Skill_ResearchItem extends StdSkill
 		return localizedName;
 	}
 
-	protected String	displayText	= L("(Researching)");
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Researching)");
 
 	@Override
 	public String displayText()
 	{
-		return displayText;
+		return DEFAULT_DISPLAY_TEXT;
 	}
 
 	@Override
@@ -141,6 +141,12 @@ public class Skill_ResearchItem extends StdSkill
 			numBooksInLibrary((MOB)affected); // sets the appropriate variables
 	}
 
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Research Topic/colh=Topic).. ])";
+	}
+	
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
 	{

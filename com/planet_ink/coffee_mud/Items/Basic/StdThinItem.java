@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2020-2024 Bo Zimmerman
+   Copyright 2020-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -41,8 +41,10 @@ public class StdThinItem implements Item
 		return "StdThinItem";
 	}
 
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("a nondescript item sits here doing nothing.");
+
 	protected String					name		= "an ordinary item";
-	protected String					displayText	= L("a nondescript item sits here doing nothing.");
+	protected String					displayText	= DEFAULT_DISPLAY_TEXT;
 	protected volatile Container		myContainer	= null;
 	protected volatile ItemPossessor	owner		= null;
 	protected Rideable					riding		= null;
@@ -101,7 +103,10 @@ public class StdThinItem implements Item
 
 	public void setDisplayText(final String newDisplayText)
 	{
-		displayText=newDisplayText;
+		if(newDisplayText == null)
+			displayText="";
+		else
+			displayText=newDisplayText;
 	}
 
 	@Override
@@ -275,6 +280,29 @@ public class StdThinItem implements Item
 	public void destroy()
 	{
 		amDestroyed=true;
+	}
+
+	@Override
+	public void addTag(final String tag)
+	{
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		return EmptyEnumeration.INSTANCE;
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		return false;
 	}
 
 	@Override

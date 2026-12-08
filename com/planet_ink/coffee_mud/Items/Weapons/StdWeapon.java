@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -316,16 +316,15 @@ public class StdWeapon extends StdItem implements Weapon, AmmunitionWeapon
 						((Room)owner()).showHappens(CMMsg.MSG_OK_VISUAL, L("@x1 is out of @x2.",name(),ammunitionType()));
 					else
 						msg.source().tell(L("@x1 is out of @x2.",name(),ammunitionType()));
+					final Room R = msg.source().location();
 					if((msg.source().isMine(this))
-					&&(msg.source().location()!=null)
+					&&(R!=null)
 					&&(CMLib.flags().isAliveAwakeMobile(msg.source(),true)))
 					{
 						lastReloadTime=msg.source().lastTickedDateTime();
-						final String name = CMStrings.replaceAll(name(), "\"", "\\\"");
-						if((!msg.source().isMonster())||inventoryAmmoCheck(msg.source()))
-							msg.source().enqueCommand(CMParms.parse("LOAD ALL \"$"+name+"$\""), 0, 0);
-						else
-							msg.source().enqueCommand(CMParms.parse("REMOVE \"$"+name+"$\""), 0, 0);
+						final CMMsg msg2 = CMClass.getMsg(msg.source(), this, null, CMMsg.MSG_NEEDRELOAD, null, CMMsg.MSG_NEEDRELOAD, null, CMMsg.NO_EFFECT, null);
+						if(R.okMessage(msg.source(), msg2))
+							R.send(msg.source(),msg2);
 					}
 				}
 				return false;
@@ -334,20 +333,6 @@ public class StdWeapon extends StdItem implements Weapon, AmmunitionWeapon
 				setUsesRemaining(usesRemaining()-1);
 		}
 		return true;
-	}
-
-	protected boolean inventoryAmmoCheck(final MOB M)
-	{
-		if(M==null)
-			return false;
-		for(int i=0;i<M.numItems();i++)
-		{
-			final Item I=M.getItem(i);
-			if((I instanceof Ammunition)
-			&&(((Ammunition)I).ammunitionType().equalsIgnoreCase(ammunitionType())))
-				return true;
-		}
-		return false;
 	}
 
 	@Override
@@ -402,7 +387,7 @@ public class StdWeapon extends StdItem implements Weapon, AmmunitionWeapon
 	@Override
 	public int minRange()
 	{
-		if(CMath.bset(phyStats().armor(),Weapon.MASK_MINRANGEFLAG))
+		if((phyStats().armor()&(Weapon.MASK_MINRANGEFLAG|Weapon.MASK_NOMASK))==Weapon.MASK_MINRANGEFLAG)
 			return (phyStats().armor()&Weapon.MASK_MINRANGEBITS)>>Weapon.MASK_MINRANGESHFT;
 		return ranges[0];
 	}
@@ -410,7 +395,7 @@ public class StdWeapon extends StdItem implements Weapon, AmmunitionWeapon
 	@Override
 	public int maxRange()
 	{
-		if(CMath.bset(phyStats().armor(),Weapon.MASK_MAXRANGEFLAG))
+		if((phyStats().armor()&(Weapon.MASK_MAXRANGEFLAG|Weapon.MASK_NOMASK))==Weapon.MASK_MAXRANGEFLAG)
 			return (phyStats().armor()&Weapon.MASK_MAXRANGEBITS)>>Weapon.MASK_MAXRANGESHFT;
 		return ranges[1];
 	}
@@ -491,7 +476,7 @@ public class StdWeapon extends StdItem implements Weapon, AmmunitionWeapon
 	@Override
 	public int ammunitionCapacity()
 	{
-		if(CMath.bset(phyStats().armor(),Weapon.MASK_MOAMMOFLAG))
+		if((phyStats().armor()&(Weapon.MASK_MOAMMOFLAG|Weapon.MASK_NOMASK))==Weapon.MASK_MOAMMOFLAG)
 			return (phyStats().armor()&Weapon.MASK_MOAMMOBITS) >> Weapon.MASK_MOAMMOSHFT;
 		return ammoCapacity;
 	}

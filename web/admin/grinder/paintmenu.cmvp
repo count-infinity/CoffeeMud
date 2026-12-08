@@ -10,7 +10,7 @@
 	<meta name="ROBOTS" content="NOINDEX, NOFOLLOW">
  	<link rel="grinder icon" href="/images/grinder.ico" >
 	<link rel="STYLESHEET" TYPE="TEXT/CSS" HREF="/grinder/grinder.css">
-	<title>CoffeeMud MUDGrinder</title>
+	<title>@MudName@ MUDGrinder</title>
 	<script language=JavaScript>
 	<!--
 		var paintmenu=true;
@@ -44,7 +44,7 @@
 </head>
 <BODY>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=AREAEDIT TARGET=_top METHOD=POST ACTION="/grinder/quickfind.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 <INPUT TYPE=HIDDEN NAME=AREA VALUE="@AreaID@">
 <INPUT TYPE=HIDDEN NAME=PAINTAT VALUE="">
 <INPUT TYPE=HIDDEN NAME=ROOMSIZE VALUE="@RequestParameter?ROOMSIZE@">

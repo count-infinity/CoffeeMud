@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -143,6 +143,18 @@ public class Prop_Socials extends Property
 			}
 		}
 		CMLib.socials().putSocialsInHash(socials, lines);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "("
+			+"("
+			+"(MASK=[ZAPPERMASK(prompt=Mask/colh=Mask)..;])"
+			+"/"
+			+"([CHOICES(choices=NAME,SRCCODE,SOURCECODE,TARGET,TGTCODE,OTHCODE,OTHERCODE,TARGETCODE,YOUSEE,OTHSEE,OTHERSEE,OTHERSSEE,TARGSEE,TARGETSEE,TGTSEE,NOTARGSEE,NOTARGETSEE,NOTGTSEE,MSPFILE,ZAPMASK,FLAGSTR,WORNONLY,LOAD/prompt=Parameter/colh=Parm)]=[STRING(prompt=Value/colh=Val)..;])"
+			+")..;"
+			+")";
 	}
 
 	@Override

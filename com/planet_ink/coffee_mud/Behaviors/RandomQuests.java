@@ -13,7 +13,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.XMLTag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -25,7 +25,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,6 +49,22 @@ public class RandomQuests extends ActiveTicker
 	}
 
 	@Override
+	public String parmsFormat()
+	{
+		return "(" + super.activeParmsFormat() + "/"
+				+ "(PATH=(\")[STRING(prompt=Quest XML path/colh=Path)...](\"))/"
+				+ "(MINQUESTS=[NUMBER(prompt=Min quests/colh=MinQuests)])/"
+				+ "(MAXQUESTS=[NUMBER(prompt=Max quests/colh=MaxQuests)])/"
+				+ "(MAXATTEMPTS=[NUMBER(prompt=Max attempts/colh=MaxAttempts)])/"
+				+ "(EXPIRE=(\")[STRING(prompt=Expire time/colh=Expire)...](\"))/"
+				+ "(TAGID=(\")[STRING(prompt=Quest tag id/colh=TagId)...](\"))/"
+				+ "(INLINE=[CONFIRM(prompt=Inline/colh=Inline)])/"
+				+ "([ONEWORD(prompt=Quest variable/colh=Var)]=(\")[STRING(prompt=Variable value/colh=Value)...](\"))"
+				+ ")...";
+	}
+
+
+	@Override
 	protected int canImproveCode()
 	{
 		return Behavior.CAN_MOBS|Behavior.CAN_AREAS;
@@ -65,7 +81,7 @@ public class RandomQuests extends ActiveTicker
 	protected int					numQuests	= -1;
 	protected int					maxAttempts	= 3;
 	protected boolean				inline		= false;
-	protected String				expireTime	= "3 hours";
+	protected String				expireTime	= "6 hours";
 	protected String				tagId		= "all_quests";
 	protected String				filePath	= "randareas/example.xml";
 	protected Map<String, String>	varMap		= new Hashtable<String, String>(1);
@@ -111,7 +127,6 @@ public class RandomQuests extends ActiveTicker
 		if(CMSecurity.isDisabled(CMSecurity.DisFlag.RANDOMQUESTS))
 			disable.set(true);
 	}
-
 
 	@Override
 	public void endBehavior(final PhysicalAgent forMe)
@@ -174,7 +189,7 @@ public class RandomQuests extends ActiveTicker
 				{
 					try
 					{
-						if(CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN))
+						if(CMProps.isState(CMProps.HostState.SHUTTINGDOWN))
 							return;
 						final StringBuffer xml = Resources.getFileResource(getGeneratorXmlPath(), true);
 						if((xml==null)||(xml.length()==0))
@@ -183,7 +198,7 @@ public class RandomQuests extends ActiveTicker
 							disable.set(true);
 							return;
 						}
-						final List<XMLLibrary.XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
+						final List<XMLTag> xmlRoot = CMLib.xml().parseAllXML(xml);
 						final Hashtable<String,Object> definedIDs = new Hashtable<String,Object>();
 						definedIDs.putAll(getAutoGenVariables());
 						CMLib.percolator().buildDefinedIDSet(xmlRoot,definedIDs, getAutoGenVariables().keySet());
@@ -224,7 +239,7 @@ public class RandomQuests extends ActiveTicker
 						final Quest badQ=CMLib.quests().fetchQuest(name);
 						if(badQ!=null)
 							throw new CMException("Unable to create your quest.  One of that name already exists!");
-						//mob.tell("Generated quest '"+Q.name()+"'");
+						//mob.tell(L("Generated quest '@x1'",Q.name()));
 						//Log.sysOut("Generate",mob.Name()+" created quest '"+Q.name()+"'");
 						CMLib.quests().addQuest(Q);
 						if(!Q.running())
@@ -232,27 +247,29 @@ public class RandomQuests extends ActiveTicker
 							if(!Q.startQuest())
 							{
 								CMLib.quests().delQuest(Q);
-								throw new CMException("Unable to start quest '"+Q.name()+"'  Perhaps the problem was logged?");
+								throw new CMException("Unable to start quest '"+Q.name()+" for "+ticking.name()+"'");
 							}
 						}
 						Q.setCopy(true);
 						myQuests.add(new WeakReference<Quest>(Q));
-						Log.debugOut("RandomQuests generated "+Q.name()+" for "+ticking.name());
+						if(CMSecurity.isDebugging(DbgFlag.RANDOMQUESTS))
+							Log.debugOut("RandomQuests generated "+Q.name()+" for "+ticking.name());
 						break;
 					}
 					catch(final CMException cme)
 					{
 						if(i==maxAttempts-1)
 						{
-							if(Log.debugChannelOn() && CMSecurity.isDebugging(DbgFlag.MUDPERCOLATOR))
+							if(Log.debugChannelOn() && CMSecurity.isDebugging(DbgFlag.RANDOMQUESTS))
 								Log.debugOut("RandomQuests",cme);
 							else
 								Log.errOut("RandomQuests",cme.getMessage());
-							Log.errOut(L("Failed to finish creating a quest for @x1",ticking.name()));
+							Log.errOut(L("Failed to finish creating a quest for @x1. Disabling.",ticking.name()));
 							disable.set(true);
 							return;
 						}
 						else
+						if(CMSecurity.isDebugging(DbgFlag.RANDOMQUESTS))
 							Log.debugOut("RandomQuests",ticking.name()+": "+cme.getMessage());
 					}
 				}

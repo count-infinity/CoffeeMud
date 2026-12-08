@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -470,6 +470,7 @@ public class RaceData extends StdWebMacro
 			str.append("<OPTION VALUE=\"\">Delete!");
 			str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 			str.append("</SELECT>");
+			str.append(AbilityParmsCheck.helpLink("RABLES"+(i+1)));
 			str.append("</TD>");
 			str.append("<TD WIDTH=25%>");
 			str.append(font+"Lvl:</B></FONT> <INPUT TYPE=TEXT NAME=RABLVL"+(i+1)+" VALUE=\""+theclasses.get(i,4)+"\" SIZE=3 MAXLENGTH=3>");
@@ -482,7 +483,8 @@ public class RaceData extends StdWebMacro
 			str.append("</TD>");
 			str.append("</TR>");
 			str.append("<TR><TD WIDTH=35%>&nbsp;</TD><TD COLSPAN=3>");
-			str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=RABPRM"+(i+1)+" VALUE=\""+theclasses.get(i,5)+"\" SIZE=40 MAXLENGTH=100>");
+			str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=RABPRM"+(i+1)+" VALUE=\""+theclasses.get(i,5)+"\" SIZE=40 MAXLENGTH=100"
+					+AbilityParmsCheck.parmsEditorAttrs("RABLES"+(i+1))+" ONKEYUP=\"EditRABdata(this);\" ONCHANGE=\"EditRABdata(this);\">");
 			str.append("</TD></TR>");
 			if(supportsRoles)
 			{
@@ -516,7 +518,8 @@ public class RaceData extends StdWebMacro
 		str.append("</TD>");
 		str.append("</TR>");
 		str.append("<TR><TD WIDTH=35%>&nbsp;</TD><TD COLSPAN=3>");
-		str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=RABPRM"+(theclasses.size()+1)+" VALUE=\"\" SIZE=40 MAXLENGTH=100>");
+		str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=RABPRM"+(theclasses.size()+1)+" VALUE=\"\" SIZE=40 MAXLENGTH=100"
+				+AbilityParmsCheck.parmsEditorAttrs("RABLES"+(theclasses.size()+1))+" ONKEYUP=\"EditRABdata(this);\" ONCHANGE=\"EditRABdata(this);\">");
 		str.append("</TD></TR>");
 		if(supportsRoles)
 		{
@@ -750,6 +753,7 @@ public class RaceData extends StdWebMacro
 			str.append("<OPTION VALUE=\"\">Delete!");
 			str.append("<OPTION VALUE=\""+theclass+"\" SELECTED>"+theclass);
 			str.append("</SELECT>");
+			str.append(AbilityParmsCheck.helpLink("CABLES"+(i+1)));
 			str.append("</TD>");
 			str.append("<TD WIDTH=20%>");
 			str.append(font+"Pct:</B></I></FONT> <INPUT TYPE=TEXT NAME=CABPOF"+(i+1)+" VALUE=\""+theclasses.elementAt(i).second+"\" SIZE=3 MAXLENGTH=3>"+font+"%</B></I></FONT>");
@@ -762,7 +766,8 @@ public class RaceData extends StdWebMacro
 			str.append("</TD>");
 			str.append("</TR>");
 			str.append("<TR><TD WIDTH=35%>&nbsp;</TD><TD COLSPAN=3>");
-			str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=CABPRM"+(i+1)+" VALUE=\""+(theclasses.elementAt(i).fifth)+"\" SIZE=40 MAXLENGTH=100>");
+			str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=CABPRM"+(i+1)+" VALUE=\""+(theclasses.elementAt(i).fifth)+"\" SIZE=40 MAXLENGTH=100"
+					+AbilityParmsCheck.parmsEditorAttrs("CABLES"+(i+1))+" ONKEYUP=\"EditCABdata(this);\" ONCHANGE=\"EditCABdata(this);\">");
 			str.append("</TD></TR>");
 		}
 		str.append("<TR><TD WIDTH=35%>");
@@ -788,7 +793,8 @@ public class RaceData extends StdWebMacro
 		str.append("</TD>");
 		str.append("</TR>");
 		str.append("<TR><TD WIDTH=35%>&nbsp;</TD><TD COLSPAN=3>");
-		str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=CABPRM"+i+" VALUE=\"\" SIZE=40 MAXLENGTH=100>");
+		str.append(font+"Parms:</B></FONT> <INPUT TYPE=TEXT NAME=CABPRM"+i+" VALUE=\"\" SIZE=40 MAXLENGTH=100"
+				+AbilityParmsCheck.parmsEditorAttrs("CABLES"+i)+" ONKEYUP=\"EditCABdata(this);\" ONCHANGE=\"EditCABdata(this);\">");
 		str.append("</TD></TR>");
 		str.append("</TABLE>");
 		return str;
@@ -1060,7 +1066,7 @@ public class RaceData extends StdWebMacro
 				}
 				if(parms.containsKey("RABLE"))
 				{
-					final MOB mob=Authenticate.getAuthenticatedMob(httpReq);
+					final MOB mob=Authenticate.getAuthenticatedMob(httpReq, httpResp);
 					str.append(dynAbilities(mob,R.racialAbilities(null),R.ID(),R,httpReq,parms,0,parms.get("FONT"))+", ");
 				}
 				if(parms.containsKey("REFFS"))
@@ -1265,7 +1271,8 @@ public class RaceData extends StdWebMacro
 				}
 				if(parms.containsKey("ABILITIES"))
 				{
-					if(R.getAbilitiesDesc().length()>0)
+					final String ableDesc=R.getAbilitiesDesc();
+					if((ableDesc!=null)&&(ableDesc.length()>0))
 						str.append(R.getAbilitiesDesc()+", ");
 				}
 				if(parms.containsKey("EFFECTS"))
@@ -1278,18 +1285,20 @@ public class RaceData extends StdWebMacro
 				}
 				if(parms.containsKey("LANGS"))
 				{
-					if(R.getLanguagesDesc().length()>0)
+					final String langDesc=R.getLanguagesDesc();
+					if((langDesc!=null)&&(langDesc.length()>0))
 						str.append(R.getLanguagesDesc()+", ");
 				}
 
 				if(parms.containsKey("STARTINGEQ"))
 				{
-					if(R.outfit(null)!=null)
+					final List<Item> eq=R.outfit(null);
+					if(eq!=null)
 					{
-						for(final Item I : R.outfit(null))
+						for(final Item I : new XArrayList<Item>(eq))
 						{
 							if(I!=null)
-								str.append(I.Name()+", ");
+								str.append(super.helpHelp(I.Name())+", ");
 						}
 					}
 				}

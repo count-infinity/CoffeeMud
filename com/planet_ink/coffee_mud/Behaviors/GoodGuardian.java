@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -111,7 +111,7 @@ public class GoodGuardian extends StdBehavior
 					if((inhabV!=null)
 					&&(inhabV.isInCombat()))
 					{
-						final String msg=CMLib.lang().L("<S-NAME> stop(s) <T-NAME> from fighting with @x1",inhab.getVictim().name());
+						final String msg=CMLib.lang().L("<S-NAME> stop(s) <T-NAME> from fighting with @x1.",inhab.getVictim().name());
 						final CMMsg msgs=CMClass.getMsg(observer,inhab,CMMsg.MSG_NOISYMOVEMENT,msg);
 						if(observer.location().okMessage(observer,msgs))
 						{

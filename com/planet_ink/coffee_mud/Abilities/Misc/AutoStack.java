@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2015-2024 Bo Zimmerman
+   Copyright 2015-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -82,6 +82,14 @@ public class AutoStack extends StdAbility
 	protected int				intervalTicks			= INTERVAL;
 	protected long				nextTriggeringTime		= System.currentTimeMillis() + (INTERVAL * 4000);
 	protected int				numberInGroupToTrigger	= 10;
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "((TRIGGERCOUNT=[NUMBER(prompt=Items in room to trigger stacking/colh=Trigger Count)])"
+			+"/(GROUPCOUNT=[NUMBER(prompt=Same-named items in one stack/colh=Group Count)])"
+			+"/(CHECKTICKS=[NUMBER(prompt=Ticks between stacking checks/colh=Check Ticks)]))...";
+	}
 
 	@Override
 	public void setMiscText(final String newMiscText)
@@ -239,8 +247,8 @@ public class AutoStack extends StdAbility
 				final Room R=(Room)affected;
 				if((R!=null)&&(!R.amDestroyed()))
 				{
-					if(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)
-					&&(!CMProps.getBoolVar(CMProps.Bool.MUDSHUTTINGDOWN)))
+					if(CMProps.isState(CMProps.HostState.RUNNING)
+					&&(!CMProps.isState(CMProps.HostState.SHUTTINGDOWN)))
 					{
 						tickDown = intervalTicks;
 						nextTriggeringTime = System.currentTimeMillis() + (CMProps.getTickMillis() * tickDown);

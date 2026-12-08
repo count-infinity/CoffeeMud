@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -39,6 +39,19 @@ public class RandomTeleporter extends ActiveTicker
 	public String ID()
 	{
 		return "RandomTeleporter";
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "(" + super.activeParmsFormat() + "/"
+				+ "([CHECK(name=NOWANDER/prompt=No wander/colh=NoWander)])/"
+				+ "([CHOICES(choices=+ALL,-ALL/prompt=All locales/colh=All)])/"
+				+ "(+[LOCALE_DOMAIN_PREFIX(prompt=Allow locale/colh=Locale)])/"
+				+ "(-[LOCALE_DOMAIN_PREFIX(prompt=Restrict locale/colh=Locale)])/"
+				+ "(POOFIN=(\")[STRINGORNULL(prompt=Poof in message/colh=PoofIn)...](\"))/"
+				+ "(POOFOUT=(\")[STRINGORNULL(prompt=Poof out message/colh=PoofOut)...](\"))"
+				+ ")...";
 	}
 
 	@Override

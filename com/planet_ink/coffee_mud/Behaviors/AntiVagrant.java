@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -72,6 +72,15 @@ public class AntiVagrant extends ActiveTicker
 		super.setParms(parms);
 	}
 
+	@Override
+	public String parmsFormat()
+	{
+		return "((" 
+				+ activeParmsFormat()+"/"
+				+"([CHOICES(choices=KICK,KICKOUT,ANYWHERE/prompt=Flags/colh=Flag)])"
+				+")...)";
+	}
+	
 	public void wakeVagrants(final MOB observer)
 	{
 		if(!canFreelyBehaveNormal(observer))

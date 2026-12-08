@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2018-2024 Bo Zimmerman
+   Copyright 2018-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -158,6 +158,12 @@ public class Skill_PrisonAssignment extends StdSkill
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([ROOM_ID(prompt=Jail Room/colh=Jail).. ])";
+	}
+	
+	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
 		final Room R=mob.location();
@@ -281,7 +287,7 @@ public class Skill_PrisonAssignment extends StdSkill
 						oldA.unInvoke();
 						target.delEffect(oldA);
 					}
-					final int duration = (int)(CMProps.getTicksPerMudHour() * CMLib.time().globalClock().getHoursInDay() * (1+super.getXLEVELLevel(mob)));
+					final int duration = (int)(CMProps.getTicksPerMudHour() * CMLib.time().localClock(mob).getHoursInDay() * (1+super.getXLEVELLevel(mob)));
 					final Ability A=beneficialAffect(mob, target, asLevel, duration);
 					if(A!=null)
 					{

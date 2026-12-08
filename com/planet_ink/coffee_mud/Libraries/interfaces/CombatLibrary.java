@@ -17,7 +17,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -418,16 +418,6 @@ public interface CombatLibrary extends CMLibrary
 	public void postItemDamage(MOB mob, Item I, Environmental tool, int damageAmount, int messageType, String message);
 
 	/**
-	 * Returns the front of the follower line for
-	 * this mob.  If this mob is following someone, it returns
-	 * the MOB being ultimately followed, otherwise it
-	 * just returns the mob
-	 * @param mob the mob who might be following someone
-	 * @return the leader mob
-	 */
-	public MOB getFollowedLeader(MOB mob);
-
-	/**
 	 * Returns this mobs combat formation an an array
 	 * of string lists, where each entry is a "row" in the
 	 * formation, and the lists contain the mobs at that
@@ -674,11 +664,12 @@ public interface CombatLibrary extends CMLibrary
 	 * When a player has nobattlespam, this method is called when
 	 * damage is observed to add to the totals.
 	 * @param observerM the observer of the combat
+	 * @param sourceM the one dealing the damage, or null/observer for environmental damage
 	 * @param target the damaged thing.
 	 * @param amount the amount of damage.
 	 * @return true if it was counted
 	 */
-	public boolean handleDamageSpam(MOB observerM, final Physical target, int amount);
+	public boolean handleDamageSpam(MOB observerM, MOB sourceM, final Physical target, int amount);
 
 	/**
 	 * When a player has nobattlespam, this method is called when
@@ -740,6 +731,17 @@ public interface CombatLibrary extends CMLibrary
 	public boolean handleCombatLossConsequences(MOB deadM, MOB killerM, String[] consequences, int[] lostExperience, String message);
 
 	/**
+	 * When a player is in combat and their ammunition-requiring weapon is out
+	 * of ammo, this method will force players to attempt a reload.  Non-players
+	 * will check if they have any spare ammo, and if so, attempt a reload, and
+	 * if not, just remove the weapon.
+	 *
+	 * @param mob the mob who needs to reload
+	 * @param weapon the weapon that needs reloading
+	 */
+	public void handleWeaponNeedsReload(final MOB mob, final AmmunitionWeapon weapon);
+
+	/**
 	 * This is the heart of the main combat engine.  Every tick that a mob
 	 * is in combat, and is permitted to use auto attacks, this method is called.
 	 * It figures out how many weapon attacks to dish out, and dishes them.
@@ -762,9 +764,10 @@ public interface CombatLibrary extends CMLibrary
 	 * in combat, it will help the mob recover some of their hit points,
 	 * mana, movement, etc.
 	 * @param mob the mob who is recovering
+	 * @param chgState the state to change, usually the mobs
 	 * @return true if something changed
 	 */
-	public boolean recoverTick(MOB mob);
+	public boolean recoverTick(MOB mob, CharState chgState);
 
 	/**
 	 * The heart of the alternative turn-based combat engine, this method is

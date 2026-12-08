@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -63,8 +63,9 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToAnyRoom(Room, RFilter, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
+	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 *
 	 * @param location the starting room for the trail
 	 * @param destRoom the target room for the trail
@@ -77,8 +78,43 @@ public interface TrackingLibrary extends CMLibrary
 	/**
 	 * Returns a trail of rooms to move through in order to go from the given location
 	 * to the given destination room.  The trail will have the destination room first,
-	 * and the location last.  Providing radiant rooms is optional, but they should
-	 * have the location first and destination last.
+	 * and the location last.  This system does not use radiant rooms between the source
+	 * and target, so theoretically has no limits, but it sucks at its job.
+	 *
+	 * @see TrackingLibrary#trackNextDirectionFromHere(List, Room, boolean)
+	 * @see TrackingLibrary#findAllTrails(Room, List, List)
+	 * @see TrackingLibrary#findAllTrails(Room, Room, List)
+	 * @see TrackingLibrary#findTrailToAnyRoom(Room, List, TrackingFlags, int)
+	 * @see TrackingLibrary#findTrailToAnyRoom(Room, RFilter, TrackingFlags, int)
+	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
+	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
+	 * @see TrackingLibrary#getShortestTrail(List)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
+	 *
+	 * @param location the starting room for the trail
+	 * @param destRoom the target room for the trail
+	 * @param flags any Radiant flags -- not used in the trail calculation
+	 * @param doubleCheck for debugging purposes, a list of rooms that should be checked
+	 * @return the trail, or null if a failure
+	 */
+	public List<Room> findTrailToRoomByAreas(Room location, Room destRoom, TrackingFlags flags, List<Room> doubleCheck);
+
+	/**
+	 * Returns a room trail using the old algorithm.  Deprecated.
+	 * @param location the starting room for the trail
+	 * @param destRoom the target room for the trail
+	 * @param flags any Radiant flags -- not used in the trail calculation
+	 * @param maxRadius maximum radius for the Radiant rooms
+	 * @param radiant optional radiant rooms list
+	 * @return the trail, or null if a failure
+	 */
+	public List<Room> findTrailToRoomOld(final Room location, final Room destRoom, final TrackingFlags flags, final int maxRadius, List<Room> radiant);
+
+	/**
+	 * Returns a trail of rooms to move through in order to go from the given location
+	 * to the given destination room.  The trail will have the destination room first,
+	 * and the location last.
 	 *
 	 * @see TrackingLibrary#trackNextDirectionFromHere(List, Room, boolean)
 	 * @see TrackingLibrary#findAllTrails(Room, List, List)
@@ -87,8 +123,9 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToAnyRoom(Room, RFilter, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
+	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 *
 	 * @param location the starting room for the trail
 	 * @param destRoom the target room for the trail
@@ -112,8 +149,8 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param location the starting room for the trail
 	 * @param destRooms a list of rooms, any of which may be the destination
@@ -136,8 +173,8 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param location the starting room for the trail
 	 * @param destFilter a filter to identify the destination, by filtering OUT
@@ -160,8 +197,8 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param from the starting room
 	 * @param to the target room
@@ -183,8 +220,8 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param from the starting room
 	 * @param tos the target rooms
@@ -203,8 +240,8 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToAnyRoom(Room, RFilter, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param finalSets the shorted list &gt; 0
 	 * @return the shortest list.
@@ -225,19 +262,22 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int)
+	 * @see TrackingLibrary#canValidTrail(Room, List, String, int, Set, int, TrackingFlags)
 	 *
 	 * @param startR the starting room
 	 * @param radiantV the complete radiant rooms
 	 * @param where the target to search for
 	 * @param trailFlags the flags for rooms to travel through
+	 * @param trackingFlags null, or flags to check exits with
 	 * @param radius the maximum radius to travel
 	 * @param ignoreRooms optional set of rooms to ignore in the trail
+	 * @param delimeter null, or a string delimiter between directions
 	 * @param maxSecs maximum seconds to keep looking for trail
 	 * @return the description of the way to get there
 	 */
-	public String getTrailToDescription(Room startR, List<Room> radiantV, String where, Set<TrailFlag> trailFlags, int radius, Set<Room> ignoreRooms, int maxSecs);
-
+	public String getTrailToDescription(Room startR, List<Room> radiantV, String where,
+										Set<TrailFlag> trailFlags, TrackingFlags trackingFlags, int radius,
+										Set<Room> ignoreRooms, final String delimeter, int maxSecs);
 
 	/**
 	 * Searches for a room fitting to the given search string, within the given
@@ -253,7 +293,7 @@ public interface TrackingLibrary extends CMLibrary
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int)
 	 * @see TrackingLibrary#findTrailToRoom(Room, Room, TrackingFlags, int, List)
 	 * @see TrackingLibrary#getShortestTrail(List)
-	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, int, Set, int)
+	 * @see TrackingLibrary#getTrailToDescription(Room, List, String, Set, TrackingFlags, int, Set, String, int)
 	 *
 	 * @param startR the starting room
 	 * @param radiantV the complete radiant rooms
@@ -261,9 +301,10 @@ public interface TrackingLibrary extends CMLibrary
 	 * @param radius the maximum radius to travel
 	 * @param ignoreRooms optional set of rooms to ignore in the trail
 	 * @param maxSecs maximum seconds to keep looking for trail
+	 * @param trackingFlags null, or flags to check exits with
 	 * @return true if you can get from here to there
 	 */
-	public boolean canValidTrail(Room startR, List<Room> radiantV, String where, int radius, Set<Room> ignoreRooms, int maxSecs);
+	public boolean canValidTrail(Room startR, List<Room> radiantV, String where, int radius, Set<Room> ignoreRooms, int maxSecs, TrackingFlags trackingFlags);
 
 	/**
 	 * Given a room trail, with the destination room first, and the location last, this
@@ -305,13 +346,14 @@ public interface TrackingLibrary extends CMLibrary
 	/**
 	 * Causes the given mob or item to 'fall' from one room to another,
 	 * usually down, if it can.
-	 *
+	 * @param mob who caused the one to fall, if any
 	 * @param P the thing to fall
 	 * @param room the things location
 	 * @param reverseFall true to fall UP instead of down
+	 *
 	 * @return true if falling was started, false otherwise
 	 */
-	public boolean makeFall(Physical P, Room room, boolean reverseFall);
+	public boolean makeFall(MOB mob, Physical P, Room room, boolean reverseFall);
 
 	/**
 	 * If the given mob is riding anything, this will schedule a check
@@ -1091,7 +1133,9 @@ public interface TrackingLibrary extends CMLibrary
 		NOCLIMB,
 		NOCRAWL,
 		OUTDOORONLY,
-		INDOORONLY
+		INDOORONLY,
+		DRIVEABLEONLY,
+		WILDERNESSONLY
 		;
 		public RFilter myFilter=null;
 

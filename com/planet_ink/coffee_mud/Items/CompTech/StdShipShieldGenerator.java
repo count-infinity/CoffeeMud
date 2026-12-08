@@ -24,7 +24,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -202,7 +202,7 @@ public class StdShipShieldGenerator extends StdElecCompItem implements ShipWarCo
 					else
 					if(weaponO.knownSource() != null)
 					{
-						final double[] directionToMe = CMLib.space().getDirection(weaponO.knownSource(), ship);
+						final Dir3D directionToMe = CMLib.space().getDirection(weaponO.knownSource(), ship);
 						final ShipDir dir = CMLib.space().getDirectionFromDir(ship.facing(), ship.roll(), directionToMe);
 						absorbs = CMParms.contains(getCurrentCoveredDirections(), dir);
 					}

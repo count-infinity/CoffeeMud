@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -144,7 +144,7 @@ public class Prop_RoomsForSale extends Prop_RoomForSale
 			lastItemNums=data[0];
 			daysWithNoChange=data[1];
 			if((lastDayDone!=((Room)affected).getArea().getTimeObj().getDayOfMonth())
-			&&(CMProps.getBoolVar(CMProps.Bool.MUDSTARTED)))
+			&&(CMProps.isState(CMProps.HostState.RUNNING)))
 			{
 				final Room R=(Room)affected;
 				lastDayDone=R.getArea().getTimeObj().getDayOfMonth();

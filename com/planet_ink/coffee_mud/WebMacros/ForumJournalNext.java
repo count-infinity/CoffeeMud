@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2010-2024 Bo Zimmerman
+   Copyright 2010-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -60,7 +60,7 @@ public class ForumJournalNext extends StdWebMacro
 			httpReq.getRequestObjects().remove("JOURNALLIST");
 			return "";
 		}
-		MOB M = Authenticate.getAuthenticatedMob(httpReq);
+		MOB M = Authenticate.getAuthenticatedMob(httpReq, httpResp);
 		if(M==null)
 		{
 			if(guestM==null)
@@ -107,7 +107,7 @@ public class ForumJournalNext extends StdWebMacro
 				httpReq.getRequestObjects().put("JOURNALLIST",journals);
 			}
 		}
-		
+
 		String lastID="";
 		final Set<String> H=CMLib.journals().getArchonJournalNames();
 		boolean allForumJournals=false;
@@ -121,7 +121,9 @@ public class ForumJournalNext extends StdWebMacro
 			final String B=journals.get(j);
 			if((!allForumJournals)&&(H.contains(B.toUpperCase().trim()))&&((M==null)||(!CMSecurity.isASysOp(M))))
 				continue;
-			if((last==null)||((last.length()>0)&&(last.equals(lastID))&&(!B.equals(lastID))))
+			if(((last==null)||((last.length()>0))
+			&&(last.equals(lastID))
+			&&(!B.equals(lastID))))
 			{
 				httpReq.addFakeUrlParameter("JOURNAL",B);
 				return "";

@@ -18,7 +18,7 @@ import java.util.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -101,8 +101,13 @@ public class GenJournal extends StdJournal
 	@Override
 	public String getStat(final String code)
 	{
+		if(code == null)
+			return "";
 		if(CMLib.coffeeMaker().getGenItemCodeNum(code)>=0)
 			return CMLib.coffeeMaker().getGenItemStat(this,code);
+		final String ucode=code.toUpperCase().trim();
+		if(CMParms.indexOf(JOURNAL_PARMS_LIST, ucode)>0)
+			return getParm(ucode);
 		return CMProps.getStatCodeExtensionValue(getStatCodes(), xtraValues, code);
 	}
 

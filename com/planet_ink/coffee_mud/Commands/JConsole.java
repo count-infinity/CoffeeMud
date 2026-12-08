@@ -16,19 +16,21 @@ import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.util.*;
 
+import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Function;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2013-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -81,6 +83,25 @@ public class JConsole extends StdCommand
 					cx.initStandardObjects(scope);
 					final String[] names = { "mob" ,"getVar", "setVar", "toJavaString", "getCMType"};
 					scope.defineFunctionProperties(names, JScriptEvent.class, ScriptableObject.DONTENUM);
+					cx.setClassShutter(new ClassShutter()
+					{
+						@Override
+						public boolean visibleToScripts(final String fullClassName)
+						{
+							if(fullClassName.startsWith("java.io.")
+							||fullClassName.startsWith("java.nio.")
+							||fullClassName.startsWith("java.lang.Runtime")
+							||fullClassName.startsWith("java.lang.ProcessBuilder")
+							||fullClassName.startsWith("java.lang.reflect")
+							||fullClassName.startsWith("java.security")
+							||fullClassName.startsWith("sun.")
+							||fullClassName.startsWith("com.sun.")
+							||fullClassName.startsWith("org.mozilla.javascript")
+							||fullClassName.startsWith("java.rmi."))
+								return false;
+							return true;
+						}
+					});
 					Resources.submitResource("JCONSOLE_"+mob.Name(), scope);
 				}
 				catch(final Exception e)
@@ -128,6 +149,14 @@ public class JConsole extends StdCommand
 					if(this.input.equals("<") && !addMode[0])
 					{
 						addMode[0]=true;
+						if(session.isInlineAllowed(InProto.GMCP, "Siplet.Input", 0))
+						{
+							final String oldVal = inpBuilder.toString();
+							session.sendInlineCommand(InProto.GMCP,
+									"Siplet.Input", "{\"title\":\"JConsole JavaScript\","
+													+ "\"text\":\""+MiniJSON.toJSONString(oldVal.toString())+"\"}");
+							inpBuilder.setLength(0);
+						}
 						session.prompt(IC[0].reset());
 						return;
 					}
@@ -136,6 +165,14 @@ public class JConsole extends StdCommand
 						addMode[0]=false;
 						this.input=inpBuilder.toString();
 						inpBuilder.setLength(0);
+					}
+					if (addMode[0] && session.isInlineAllowed(InProto.GMCP, "Siplet.Input", 0))
+					{
+						this.input = CMStrings.replaceAll(this.input, "%0D", "\n");
+						this.input += "\n";
+						inpBuilder.setLength(0);
+						inpBuilder.append(this.input);
+						addMode[0]=false;
 					}
 					if(addMode[0])
 						inpBuilder.append(this.input).append("\n");
@@ -262,11 +299,22 @@ public class JConsole extends StdCommand
 									return CMParms.getCleanBits(getTriggerLine());
 								}
 
+								@Override
+								public void setFlag(final ScriptFlag flag)
+								{
+								}
+
+								@Override
+								public boolean isFlagSet(final ScriptFlag flag)
+								{
+									return false;
+								}
+
 							};
 							DV.add(new ScriptLn("JS_PROG",null,null));
 							DV.add(new ScriptLn(strb.toString(),null,null));
 							final MPContext ctx = new MPContext(mob,mob,mob,null,null,null,"", objs);
-							return c.execute(ctx,DV);
+							return c.execute(ctx.push(DV));
 						}
 						if(name.endsWith("$"))
 						{

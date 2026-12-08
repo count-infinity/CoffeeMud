@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,6 +87,12 @@ public class Spell_GroupStatus extends Spell
 	protected HashSet<String> affects=new HashSet<String>();
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Status/colh=Status).. ])";
+	}
+
+	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
 		if(!super.tick(ticking, tickID))
@@ -99,7 +105,7 @@ public class Spell_GroupStatus extends Spell
 				if(groupMembers==null)
 				{
 					groupMembers=new SLinkedList<Pair<MOB,Ability>>();
-					final Set<MOB> grp=mob.getGroupMembers(new TreeSet<MOB>());
+					final Set<MOB> grp=mob.getGroupMembers(new XTreeSet<MOB>());
 					for(final MOB M : grp)
 					{
 						final Pair<MOB,Ability> P=new Pair<MOB,Ability>(M,null);
@@ -206,7 +212,7 @@ public class Spell_GroupStatus extends Spell
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> group."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> group."), commands);
 			return false;
 		}
 

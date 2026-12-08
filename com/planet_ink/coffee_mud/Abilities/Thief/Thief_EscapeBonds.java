@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -172,17 +172,17 @@ public class Thief_EscapeBonds extends ThiefSkill
 			target=(MOB)givenTarget;
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to slip free of <S-HIS-HER> bonds."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already trying to slip free of <S-HIS-HER> bonds."), commands);
 			return false;
 		}
 		if(!CMLib.flags().isAliveAwakeMobile(mob,true))
 		{
-			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not bound!"));
+			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not bound!"), commands);
 			return false;
 		}
 		if(CMLib.flags().flaggedAffects(mob,Ability.FLAG_BINDING).size()==0)
 		{
-			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not bound by anything which can be slipped free of."));
+			failureTell(mob,target,auto,L("<T-NAME> <T-IS-ARE> not bound by anything which can be slipped free of."), commands);
 			return false;
 		}
 

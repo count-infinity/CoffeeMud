@@ -26,7 +26,7 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 
 /*
-   Copyright 2016-2024 Bo Zimmerman
+   Copyright 2016-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -65,7 +65,7 @@ public class StdShipWeapon extends StdElecCompItem implements ShipWarComponent
 	private int				numPermitDirs		= 1;
 	private int[]			damageMsgTypes		= new int[] { CMMsg.TYP_ELECTRIC };
 	private volatile long	powerSetting		= Integer.MAX_VALUE;
-	private final double[]	targetDirection		= new double[]{0.0,0.0};
+	private final Dir3D	targetDirection			= new Dir3D();
 
 	private volatile ShipDir[]  		  currCoverage = null;
 	private volatile Reference<SpaceShip> myShip 	   = null;
@@ -237,20 +237,20 @@ public class StdShipWeapon extends StdElecCompItem implements ShipWarComponent
 							{
 								if(ship instanceof SpaceShip)
 								{
-									final double[] proposedDirection=new double[] {((Double)parms[0]).doubleValue(),((Double)parms[1]).doubleValue()};
+									final Dir3D proposedDirection=new Dir3D(new double[] {((Double)parms[0]).doubleValue(),((Double)parms[1]).doubleValue()});
 									final ShipDir dir = CMLib.space().getDirectionFromDir(((SpaceShip)ship).facing(), ((SpaceShip)ship).roll(), proposedDirection);
 									if(!CMParms.contains(getCurrentBattleCoveredDirections(), dir))
 										reportError(this, controlI, mob, null, lang.L("Failure: @x1: weapon is not facing correctly for that target direction.",me.name(mob)));
 									else
 									{
-										targetDirection[0] = ((Double)parms[0]).doubleValue();
-										targetDirection[1] = ((Double)parms[1]).doubleValue();
+										targetDirection.xy(((Double)parms[0]).doubleValue());
+										targetDirection.z(((Double)parms[1]).doubleValue());
 									}
 								}
 								else
 								{
-									targetDirection[0] = ((Double)parms[0]).doubleValue();
-									targetDirection[1] = ((Double)parms[1]).doubleValue();
+									targetDirection.xy(((Double)parms[0]).doubleValue());
+									targetDirection.z(((Double)parms[1]).doubleValue());
 								}
 							}
 						}
@@ -337,9 +337,9 @@ public class StdShipWeapon extends StdElecCompItem implements ShipWarComponent
 								}
 								weaponO.setKnownSource(ship);
 								final int weaponRadius = 10;
-								final int accellerationOfShipInSameDirectionAsWeapon = 4;
-								final long[] firstCoords = CMLib.space().moveSpaceObject(ship.coordinates(), targetDirection,
-										(int)Math.round(ship.radius()+weaponRadius+ship.speed()+accellerationOfShipInSameDirectionAsWeapon));
+								final int accelerationOfShipInSameDirectionAsWeapon = 4;
+								final Coord3D firstCoords = CMLib.space().moveSpaceObject(ship.coordinates(), targetDirection,
+										(int)Math.round(ship.radius()+weaponRadius+ship.speed()+accelerationOfShipInSameDirectionAsWeapon));
 								//TODO: adjust targeting based on tech, efficiency, installed, etc, etc.
 								weaponO.setCoords(firstCoords);
 								weaponO.setRadius(weaponRadius);

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -76,6 +76,12 @@ public class Poison extends StdAbility implements HealthCondition
 	}
 
 	@Override
+	public int abilityCode()
+	{
+		return (int)Math.round(rank);
+	}
+
+	@Override
 	public boolean putInCommandlist()
 	{
 		return false;
@@ -112,12 +118,12 @@ public class Poison extends StdAbility implements HealthCondition
 
 	protected String POISON_DONE()
 	{
-		return "The poison runs its course.";
+		return L("The poison runs its course.");
 	}
 
 	protected String POISON_START()
 	{
-		return "^G<S-NAME> turn(s) green.^?";
+		return L("^G<S-NAME> turn(s) green.^?");
 	}
 
 	protected String POISON_START_TARGETONLY()
@@ -137,22 +143,22 @@ public class Poison extends StdAbility implements HealthCondition
 
 	protected String POISON_AFFECT()
 	{
-		return "<S-NAME> cringe(s) as the poison courses through <S-HIS-HER> blood.";
+		return L("<S-NAME> cringe(s) as the poison courses through <S-HIS-HER> blood.");
 	}
 
 	protected String POISON_CAST()
 	{
-		return "^F^<FIGHT^><S-NAME> attempt(s) to poison <T-NAMESELF>!^</FIGHT^>^?";
+		return L("^F^<FIGHT^><S-NAME> attempt(s) to poison <T-NAMESELF>!^</FIGHT^>^?");
 	}
 
 	protected String POISON_FAIL()
 	{
-		return "<S-NAME> attempt(s) to poison <T-NAMESELF>, but fail(s).";
+		return L("<S-NAME> attempt(s) to poison <T-NAMESELF>, but fail(s).");
 	}
 
 	protected int POISON_DAMAGE()
 	{
-		return (invoker != null) ? CMLib.dice().roll(1, invoker().phyStats().level(), 1) : 0;
+		return (invoker != null) ? CMLib.dice().roll(1, invoker().phyStats().level(), (int)Math.round(rank)) : 0;
 	}
 
 	protected boolean POISON_MAKE_PEACE()
@@ -160,17 +166,50 @@ public class Poison extends StdAbility implements HealthCondition
 		return false;
 	}
 
-	protected boolean	processing	= false;
+	protected boolean	processing		= false;
+	protected double	rank			= 1.0;
+	protected String	itemAmbiance	= null;
+	protected String	mobAmbiance		= null;
+	protected int		poisonTick		= 3;
 
-	protected int		poisonTick	= 3;
+	@Override
+	public void setMiscText(final String newMiscText)
+	{
+		super.setMiscText(newMiscText);
+		if(newMiscText.length()>0)
+		{
+			rank = CMParms.getParmDouble(newMiscText, "RANK", 1.0);
+			itemAmbiance = CMParms.getParmStr(newMiscText, "ITEMAMBIANCE", null);
+			mobAmbiance = CMParms.getParmStr(newMiscText, "MOBAMBIANCE", null);
+		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "(((RANK=[DECIMAL(prompt=Rank/colh=Rank)])"
+			+ "/((ITEMAMBIANCE=(\")[STRING(prompt=Item ambiance/colh=ItemAmbiance)...](\")))"
+			+ "/((MOBAMBIANCE=(\")[STRING(prompt=Mob ambiance/colh=MobAmbiance)...](\"))))...)";
+	}
 
 	@Override
 	public String getHealthConditionDesc()
 	{
 		if(name().toUpperCase().endsWith("S"))
-			return "Suffering from "+name();
+			return L("Suffering from @x1.", name());
 		else
-			return "Suffering from "+name()+" poisoning.";
+			return L("Suffering from @x1 poisoning.", name());
+	}
+
+	protected void getAddicted(final MOB mob, final MOB targetMOB)
+	{
+		Ability A=targetMOB.fetchEffect("Addictions");
+		if(A==null)
+		{
+			A=CMClass.getAbility("Addictions");
+			if(A!=null)
+				A.invoke(mob, new XVector<String>("effect:"+ID()), null, true, 0);
+		}
 	}
 
 	protected boolean catchIt(final MOB mob, final Physical target)
@@ -218,15 +257,7 @@ public class Poison extends StdAbility implements HealthCondition
 						if((affected instanceof Drink)
 						||(affected instanceof Food)
 						||(affected instanceof MagicDust))
-						{
-							Ability A=targetMOB.fetchEffect("Addictions");
-							if(A==null)
-							{
-								A=CMClass.getAbility("Addictions");
-								if(A!=null)
-									A.invoke(mob, new XVector<String>("effect:"+ID()), null, true, 0);
-							}
-						}
+							getAddicted(mob, targetMOB);
 					}
 					return true;
 				}
@@ -234,6 +265,23 @@ public class Poison extends StdAbility implements HealthCondition
 			}
 		}
 		return false;
+	}
+
+	@Override
+	public void affectPhyStats(final Physical affected, final PhyStats affectableStats)
+	{
+		super.affectPhyStats(affected, affectableStats);
+		if(affected instanceof MOB)
+		{
+			if (mobAmbiance != null)
+				affectableStats.addAmbiance(mobAmbiance);
+		}
+		else
+		if(affected != null)
+		{
+			if (itemAmbiance != null)
+				affectableStats.addAmbiance(itemAmbiance);
+		}
 	}
 
 	@Override
@@ -273,6 +321,7 @@ public class Poison extends StdAbility implements HealthCondition
 	@Override
 	public void affectCharStats(final MOB affected, final CharStats affectableStats)
 	{
+		super.affectCharStats(affected, affectableStats);
 		if((affected==null)||(!ID().equals("Poison")))
 			return;
 		affectableStats.setStat(CharStats.STAT_CONSTITUTION,affectableStats.getStat(CharStats.STAT_CONSTITUTION)-5);
@@ -407,13 +456,33 @@ public class Poison extends StdAbility implements HealthCondition
 						else
 							R.show((MOB)target,null,CMMsg.MSG_OK_VISUAL,POISON_START());
 						if(POISON_AFFECTTARGET())
-							success=maliciousAffect(mob,(MOB)target,asLevel,POISON_TICKS(),-1)!=null;
+						{
+							final Poison newP = (Poison)maliciousAffect(mob,(MOB)target,asLevel,POISON_TICKS(),-1);
+							if((auto)&&(givenTarget!=null)&&(commands.size()>0))
+							{
+								final String args = CMParms.combineQuoted(commands,0);
+								final String ambiance = CMParms.getParmStr(args, "ITEMAMBIANCE", null);
+								if(ambiance != null)
+									newP.setMiscText(newP.text()+" ITEMAMBIANCE=\""+ambiance+"\"");
+							}
+							success=(newP!=null);
+						}
 						else
 							success=true;
 					}
 					else
 					if(target instanceof Physical)
-						success=maliciousAffect(mob,(Physical)target,asLevel,100,-1)!=null;
+					{
+						final Poison newP = (Poison)maliciousAffect(mob,(Physical)target,asLevel,100,-1);
+						if((auto)&&(givenTarget!=null)&&(commands.size()>0))
+						{
+							final String args = CMParms.combineQuoted(commands,0);
+							final String ambiance = CMParms.getParmStr(args, "ITEMAMBIANCE", null);
+							if(ambiance != null)
+								newP.setMiscText(newP.text()+" ITEMAMBIANCE=\""+ambiance+"\"");
+						}
+						success = (newP != null);
+					}
 				}
 				else
 					success=false;

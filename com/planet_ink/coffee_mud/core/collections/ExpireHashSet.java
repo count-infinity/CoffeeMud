@@ -3,7 +3,7 @@ package com.planet_ink.coffee_mud.core.collections;
 import java.util.*;
 
 /*
-   Copyright 2023-2024 Bo Zimmerman
+   Copyright 2023-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -17,25 +17,50 @@ import java.util.*;
    See the License for the specific language governing permissions and
    limitations under the License.
  */
-/*
+/**
  * A Set that does not return items after an ellapsed period of time after being added.
+ *
+ * @param <K> the type of object in the set
  */
 public class ExpireHashSet<K> implements Set<K>
 {
 	private final Map<K,Long> internalMap;
-	private final long expirationTime = 2 * 60000; // two minutes
+	private long expirationTime = 2 * 60000; // two minutes
 
+	/**
+	 * Gets the default expiration time for newly added items.
+	 *
+	 * @return the time in milliseconds
+	 */
 	protected Long defTime()
 	{
 		return Long.valueOf(System.currentTimeMillis() + expirationTime);
 	}
 
-
+	/**
+	 * Constructs a new empty ExpireHashSet using the default timeout
+	 */
 	public ExpireHashSet()
 	{
 		internalMap = new SHashtable<K,Long>();
 	}
 
+	/**
+	 * Constructs a new empty ExpireHashSet using the given timeout
+	 *
+	 * @param expirationMs the time in milliseconds before an item expires
+	 */
+	public ExpireHashSet(final long expirationMs)
+	{
+		this();
+		this.expirationTime = expirationMs;
+	}
+
+	/**
+	 * Constructs a new ExpireHashSet containing the elements of the given set
+	 *
+	 * @param s the set of items to add
+	 */
 	public ExpireHashSet(final Set<K> s)
 	{
 		internalMap = new SHashtable<K,Long>();
@@ -90,6 +115,9 @@ public class ExpireHashSet<K> implements Set<K>
 		return internalMap.isEmpty();
 	}
 
+	/**
+	 * A filterer that removes expired items from the set
+	 */
 	protected Filterer<K> fconv = new Filterer<K>()
 	{
 		@Override

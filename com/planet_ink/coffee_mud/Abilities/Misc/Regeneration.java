@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -182,7 +182,7 @@ public class Regeneration extends StdAbility implements HealthCondition
 					for(int i2=0;i2<typ.second.intValue();i2++)
 					{
 						if(M.curState().getHitPoints()<M.maxState().getHitPoints())
-							changed = CMLib.combat().recoverTick(M) || changed;
+							changed = CMLib.combat().recoverTick(M, M.curState()) || changed;
 					}
 					break;
 				case HITS:
@@ -192,7 +192,7 @@ public class Regeneration extends StdAbility implements HealthCondition
 						final int oldMana=M.curState().getMana();
 						final int oldMove=M.curState().getMovement();
 						for(int i2=0;i2<RecType.HITS.ordinal();i2++)
-							changed = CMLib.combat().recoverTick(M);
+							changed = CMLib.combat().recoverTick(M, M.curState());
 						M.curState().setMana(oldMana);
 						M.curState().setMovement(oldMove);
 					}
@@ -205,7 +205,7 @@ public class Regeneration extends StdAbility implements HealthCondition
 						final int oldHP=M.curState().getHitPoints();
 						final int oldMove=M.curState().getMovement();
 						for(int i2=0;i2<RecType.MANA.ordinal();i2++)
-							CMLib.combat().recoverTick(M);
+							CMLib.combat().recoverTick(M, M.curState());
 						M.curState().setHitPoints(oldHP);
 						M.curState().setMovement(oldMove);
 					}
@@ -218,7 +218,7 @@ public class Regeneration extends StdAbility implements HealthCondition
 						final int oldMana=M.curState().getMana();
 						final int oldHP=M.curState().getHitPoints();
 						for(int i2=0;i2<RecType.MOVE.ordinal();i2++)
-							CMLib.combat().recoverTick(M);
+							CMLib.combat().recoverTick(M, M.curState());
 						M.curState().setMana(oldMana);
 						M.curState().setHitPoints(oldHP);
 					}
@@ -262,6 +262,22 @@ public class Regeneration extends StdAbility implements HealthCondition
 		if(doneAnything)
 			mob.location().show(mob,null,CMMsg.MSG_OK_VISUAL,L("<S-NAME> regenerate(s)."));
 		return true;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final StringBuilder keys=new StringBuilder("");
+		for(final RecType r : RecType.values())
+			keys.append(',').append(r.toString());
+		return "((([CHOICES(choices="+keys.substring(1)
+			+"/prompt=Recovery type/colh=Type)]=(([NUMBER(prompt=Recovery amount/colh=Amount)]"
+			+"(\\/[NUMBER(prompt=Recovery ticks/colh=Ticks)]))/(\\+[NUMBER(prompt=Recovery amount/colh=Amount)]"
+			+"(\\/[NUMBER(prompt=Recovery ticks/colh=Ticks)]))))"
+			+"/(+LEVEL[NUMBER(prompt=Minimum weapon level/colh=MinLevel)])"
+			+"/(+[WEAPON_TYPE(prompt=Weapon exception/colh=Exception)])"
+			+"/(+[CHECK(name=MAGIC/prompt=Magic exception/colh=Exception)])"
+			+"/(+[RESOURCE_OR_MATERIAL(prompt=Material exception/colh=Material)]))...)";
 	}
 
 	@Override

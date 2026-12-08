@@ -22,11 +22,12 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.regex.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -212,6 +213,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	@Override
 	public String makeNumberWords(final double num, int precision)
 	{
+		//localization will mean moving the static words stuff to Lists?
 		if(num < 0)
 			return "negative " + makeNumberWords(-num, precision);
 		final double point=Math.round(Math.floor(num));
@@ -317,6 +319,18 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	}
 
 	@Override
+	public String makePossessive(final String str)
+	{
+		if((str==null)||(str.length()==0))
+			return str;
+		if(str.endsWith("'s"))
+			return str;
+		if(str.endsWith("s"))
+			return str+"'";
+		return str+"'s";
+	}
+
+	@Override
 	public String makePlural(final String str)
 	{
 		if((str==null)||(str.length()==0))
@@ -350,10 +364,12 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		final int x=CMParms.indexOf(feewords1, lowerStr);
 		if(x >= 0)
 			return uppercase ? feewords2[x].toUpperCase() : feewords2[x];
-		if(lowerStr.endsWith("is"))
+		if(lowerStr.endsWith("is") && lowerStr.length() > 3)
 			return str.substring(0,str.length()-2)+(uppercase?"ES":"es");
 		if(lowerStr.endsWith("s")
 		&&(lowerStr.indexOf(" pair of ")>0))
+			return str;
+		if(lowerStr.endsWith("s")&&(!lowerStr.endsWith("ss"))&&(!lowerStr.endsWith("us"))&&(!lowerStr.endsWith("as")))
 			return str;
 		if(lowerStr.endsWith("ts"))
 			return str;
@@ -363,8 +379,12 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 			return str+(uppercase?"S":"s");
 		if(lowerStr.endsWith("y"))
 			return str.substring(0,str.length()-1)+(uppercase?"IES":"ies");
-		if(CMStrings.contains(fwords, lowerStr))
+		if(lowerStr.endsWith("fe"))
+			return str.substring(0,str.length()-2)+(uppercase?"VES":"ves");
+		if(CMStrings.contains(fwords, lowerStr) && lowerStr.endsWith("f"))
 			return str.substring(0,str.length()-1)+(uppercase?"VES":"ves");
+		if(lowerStr.endsWith("o") && lowerStr.length() > 2)
+			return str+(uppercase?"ES":"es");
 		return str+(uppercase?"S":"s");
 	}
 
@@ -419,10 +439,21 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					switch(str.charAt(i))
 					{
 					case ColorLibrary.COLORCODE_FANSI256:
-						i += 3;
+						if((i<str.length()-8)&&(str.charAt(i+1)==str.charAt(i)))
+						{
+							if(!CMath.isHexNumber(str.substring(i+2,i+8)))
+								i+=3;
+							else
+								i += 7;
+						}
+						else
+							i += 3;
 						break;
 					case ColorLibrary.COLORCODE_BANSI256:
-						i += 3;
+						if((i<str.length()-1)&&(str.charAt(i+1)==str.charAt(i)))
+							i += 7;
+						else
+							i += 3;
 						break;
 					case ColorLibrary.COLORCODE_BACKGROUND:
 						i++;
@@ -510,7 +541,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 			}
 		}
 		if(min==null)
-			return (sign*d)+"dm";
+			return (sign*d)+"dam";
 		return min;
 	}
 
@@ -551,7 +582,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	}
 
 	@Override
-	public Long parseSpaceDistance(String dist)
+	public BigDecimal parseSpaceDistance(String dist)
 	{
 		if(dist==null)
 			return null;
@@ -563,7 +594,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 			digits++;
 		if(digits<0)
 			return null;
-		final Long value=Long.valueOf(dist.substring(0,digits+1));
+		final BigDecimal value=new BigDecimal(Long.valueOf(CMath.s_long(dist.substring(0,digits+1))).longValue());
 		final String unit=dist.substring(digits+1).trim();
 		if(unit.length()==0)
 			return value;
@@ -594,7 +625,34 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		}
 		if(distUnit==null)
 			return null;
-		return Long.valueOf(value.longValue() * distUnit.dm);
+		return value.multiply(new BigDecimal(distUnit.dm));
+	}
+
+	@Override
+	public BigDecimal parseSpaceSpeed(String speed)
+	{
+		if(speed==null)
+			return null;
+		speed=speed.trim();
+		BigDecimal divider = BigDecimal.ONE;
+		int x = speed.indexOf('/');
+		if(x<0 )
+			x = speed.indexOf('\\');
+		if(x>0)
+		{
+			final String mult = speed.substring(x+1).toUpperCase().trim();
+			TimeManager.TimePeriod per = (TimeManager.TimePeriod)CMath.s_valueOf(TimeManager.TimePeriod.class, mult);
+			if(per == null)
+				per = (TimeManager.TimePeriod)CMath.s_valueOfStartsWith(TimeManager.TimePeriod.class, mult);
+			if(per == null)
+				return null;
+			speed=speed.substring(0,x);
+			divider = BigDecimal.valueOf(per.getMillis()/1000);
+		}
+		final BigDecimal distance = parseSpaceDistance(speed);
+		if((distance == null)||(distance.intValue()<=0))
+			return null;
+		return distance.divide(divider,BigCMath.SCALE,BigCMath.ROUND);
 	}
 
 	@Override
@@ -614,10 +672,21 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					switch(str.charAt(i))
 					{
 					case ColorLibrary.COLORCODE_FANSI256:
-						i += 3;
+						if((i<str.length()-8)&&(str.charAt(i+1)==str.charAt(i)))
+						{
+							if(!CMath.isHexNumber(str.substring(i+2,i+8)))
+								i += 3;
+							else
+								i += 7;
+						}
+						else
+							i += 3;
 						break;
 					case ColorLibrary.COLORCODE_BANSI256:
-						i += 3;
+						if((i<str.length()-1)&&(str.charAt(i+1)==str.charAt(i)))
+							i += 7;
+						else
+							i += 3;
 						break;
 					case ColorLibrary.COLORCODE_BACKGROUND:
 						i++;
@@ -1576,6 +1645,14 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							break;
 						case ColorLibrary.COLORCODE_FANSI256:
 						case ColorLibrary.COLORCODE_BANSI256:
+							if((tos < toSrchC.length-8) && (toSrchC[tos+1]==toSrchC[tos]))
+							{
+								tos += 2;
+								for(int i=2;i<8;i++)
+									if(CMath.isHexDigit(toSrchC[tos]))
+										tos++;
+							}
+							else
 							if(tos < toSrchC.length-4)
 								tos+=4;
 							break;
@@ -1607,6 +1684,14 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							break;
 						case ColorLibrary.COLORCODE_FANSI256:
 						case ColorLibrary.COLORCODE_BANSI256:
+							if((x < srchC.length-8)&&(srchC[x+1]==srchC[x]))
+							{
+								x+=2;
+								for(int i=2;i<8;i++)
+									if(CMath.isHexDigit(toSrchC[x]))
+										x++;
+							}
+							else
 							if(x < srchC.length-4)
 								x+=4;
 							break;
@@ -1663,7 +1748,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		final FetchFlags flags=fetchFlags(srchStr);
 		if(flags==null)
 			return srchStr;
-		if(flags.allFlag)
+		if(flags.allFlag||flags.lastFlag)
 			return srchStr;
 		return (flags.occurrance+thisMuch)+"."+flags.srchStr;
 	}
@@ -1842,7 +1927,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	{
 		if(matchWords.isEmpty())
 		{
-			if(error.length()>0)
+			if((error!=null)&&(error.length()>0))
 				mob.tell(error);
 			return null;
 		}
@@ -1851,7 +1936,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		final List<Environmental> V=CMLib.coffeeShops().getAllShopkeepers(mob.location(),mob);
 		if(V.isEmpty())
 		{
-			if(error.length()>0)
+			if((error!=null)&&(error.length()>0))
 				mob.tell(error);
 			return null;
 		}
@@ -1861,7 +1946,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		{
 			if(matchWords.size()<2)
 			{
-				if(error.length()>0)
+				if((error!=null)&&(error.length()>0))
 					mob.tell(error);
 				return null;
 			}
@@ -2480,35 +2565,32 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	{
 		if (generalItemFilterer.size() == 0)
 		{
+			final String[] armorWords = I(new String[] {"armor", "armors"});
 			generalItemFilterer.put("ARMOR", new Filterer<Environmental>() {
 				@Override
 				public boolean passesFilter(final Environmental obj)
 				{
-					return obj.name().equalsIgnoreCase("armor")
-							|| obj.name().equalsIgnoreCase("armors")
+					return CMStrings.containsAnyWordIgnoreCase(obj.name(),armorWords)
 							|| (obj instanceof Armor);
 				}
 			});
 			generalItemFilterer.put("ARMORS", generalItemFilterer.get("ARMOR"));
+			final String[] weaponWords = I(new String[] {"weapon", "weapons"});
 			generalItemFilterer.put("WEAPON", new Filterer<Environmental>() {
 				@Override
 				public boolean passesFilter(final Environmental obj)
 				{
-					return obj.name().equalsIgnoreCase("weapon")
-							|| obj.name().equalsIgnoreCase("weapons")
+					return CMStrings.containsAnyWordIgnoreCase(obj.name(),weaponWords)
 							|| (obj instanceof Weapon);
 				}
 			});
 			generalItemFilterer.put("WEAPONS", generalItemFilterer.get("WEAPON"));
+			final String[] coinWords = I(new String[] {"coin", "coins","currency", "currencies","money"});
 			generalItemFilterer.put("COIN", new Filterer<Environmental>() {
 				@Override
 				public boolean passesFilter(final Environmental obj)
 				{
-					return obj.name().equalsIgnoreCase("coin")
-							|| obj.name().equalsIgnoreCase("coins")
-							|| obj.name().equalsIgnoreCase("currency")
-							|| obj.name().equalsIgnoreCase("currencies")
-							|| obj.name().equalsIgnoreCase("money")
+					return CMStrings.containsAnyWordIgnoreCase(obj.name(),coinWords)
 							|| (obj instanceof Coins);
 				}
 			});
@@ -2516,12 +2598,12 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 			generalItemFilterer.put("CURRENCY", generalItemFilterer.get("COIN"));
 			generalItemFilterer.put("CURRENCIES", generalItemFilterer.get("COIN"));
 			generalItemFilterer.put("MONEY", generalItemFilterer.get("COIN"));
+			final String[] itemWords = I(new String[] {"item", "items"});
 			generalItemFilterer.put("ITEM", new Filterer<Environmental>() {
 				@Override
 				public boolean passesFilter(final Environmental obj)
 				{
-					return obj.name().equalsIgnoreCase("item")
-							|| obj.name().equalsIgnoreCase("items")
+					return CMStrings.containsAnyWordIgnoreCase(obj.name(),itemWords)
 							|| (obj instanceof Item);
 				}
 			});
@@ -2701,6 +2783,41 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 	}
 
 	@Override
+	public Triad<String, Double, Long> parseMoneyStringSDL(String currency, String moneyStr)
+	{
+		double b=0;
+		double denomination=1.0;
+		if(moneyStr == null)
+			return null;
+		moneyStr=moneyStr.trim();
+		if(moneyStr.length()==0)
+			return null;
+		int x=0;
+		while((x<moneyStr.length())&&(Character.isDigit(moneyStr.charAt(x))))
+			x++;
+		if(x>0)
+		{
+			b=CMath.s_int(moneyStr.substring(0,x));
+			moneyStr=moneyStr.substring(x).trim();
+		}
+		if(moneyStr.length()==0)
+			return new Triad<String,Double,Long>(currency,Double.valueOf(denomination),Long.valueOf(Math.round(b/denomination)));
+		if(b==0)
+			b=1.0;
+		denomination = matchAnyDenomination(currency,moneyStr);
+		if(denomination != 0.0)
+			return new Triad<String,Double,Long>(currency,Double.valueOf(denomination),Long.valueOf(Math.round(b/denomination)));
+		// its some other kind of money other than the given currency
+		currency=matchAnyCurrencySet(moneyStr);
+		if(currency == null)
+			return null;
+		denomination = matchAnyDenomination(currency,moneyStr);
+		if(denomination != 0.0)
+			return new Triad<String,Double,Long>(currency,Double.valueOf(denomination),Long.valueOf(Math.round(b/denomination)));
+		return null;
+	}
+
+	@Override
 	public Triad<String, Double, Long> parseMoneyStringSDL(final MOB mob, final String moneyStr, String correctCurrency)
 	{
 		double b=0;
@@ -2749,7 +2866,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					if(checkWhat instanceof MOB)
 						fromWhat=mob.findItem(null,packCheckName);
 					else
-					if(checkWhat instanceof Room)
+					if(checkWhat instanceof Room) //TODO: this seems to favor the mob, which might be wrong.
 						fromWhat=((Room)checkWhat).fetchFromMOBRoomFavorsItems(mob,null,packCheckName,Wearable.FILTER_UNWORNONLY);
 					if(fromWhat instanceof Item)
 					{
@@ -2761,6 +2878,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							CMLib.commands().postCommandFail(mob,new XVector<String>(commands),L("You can only handle @x1 at a time.",""+max));
 							return -1;
 						}
+						boolean unpackage = false;
 						final Environmental toWhat;
 						if(fromWhat instanceof RawMaterial)
 						{
@@ -2768,13 +2886,20 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								toWhat=CMLib.materials().splitBundle((Item)fromWhat,maxToGive,null);
 								if(toWhat != null)
+								{
 									maxToGive = 1;
+									unpackage=true;
+								}
 							}
 							else
 								toWhat=fromWhat;
 						}
 						else
+						{
 							toWhat=CMLib.materials().unbundle((Item)fromWhat,maxToGive,null);
+							if(toWhat != null)
+								unpackage=true;
+						}
 						if(toWhat==null)
 						{
 							if(throwError)
@@ -2784,9 +2909,14 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							}
 						}
 						else
-						if(getOnly&&mob.isMine(fromWhat)&&mob.isMine(toWhat))
+						if(getOnly
+						&& mob.isMine(fromWhat)
+						&& mob.isMine(toWhat))
 						{
-							mob.tell(L("Ok"));
+							if(unpackage)
+								CMLib.commands().postCommandFail(mob,new XVector<String>(commands),L("You get @x1 from @x2.",toWhat.name(),fromWhat.name()));
+							else
+								CMLib.commands().postCommandFail(mob,new XVector<String>(commands),L("You already have that."));
 							return -1;
 						}
 						else
@@ -2926,13 +3056,15 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		public String	srchStr;
 		public int		occurrance;
 		public boolean	allFlag;
+		public boolean	lastFlag;
 		public Filterer<Environmental> filter = null;
 
-		public FetchFlags(final String ss, final int oc, final boolean af)
+		public FetchFlags(final String ss, final int oc, final boolean af, final boolean lf)
 		{
 			srchStr = ss;
 			occurrance = oc;
 			allFlag = af;
+			lastFlag = lf;
 		}
 	}
 
@@ -2969,6 +3101,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 			return null;
 
 		boolean allFlag=false;
+		boolean lastFlag=false;
 		if(srchStr.startsWith("ALL"))
 		{
 			if(srchStr.length()>3)
@@ -2988,21 +3121,39 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		if(dot>=0)
 		{
 			String sub=srchStr.substring(dot+1);
-			occurrance=CMath.s_int(sub);
-			if(occurrance>0)
+			if(sub.equals("LAST"))
+			{
 				srchStr=srchStr.substring(0,dot);
+				lastFlag=true;
+				occurrance=Short.MAX_VALUE;
+			}
 			else
 			{
-				dot=srchStr.indexOf('.');
-				sub=srchStr.substring(0,dot);
 				occurrance=CMath.s_int(sub);
 				if(occurrance>0)
-					srchStr=srchStr.substring(dot+1);
+					srchStr=srchStr.substring(0,dot);
 				else
-					occurrance=0;
+				{
+					dot=srchStr.indexOf('.');
+					sub=srchStr.substring(0,dot);
+					if(sub.equals("LAST"))
+					{
+						srchStr=srchStr.substring(dot+1);
+						lastFlag=true;
+						occurrance=Short.MAX_VALUE;
+					}
+					else
+					{
+						occurrance=CMath.s_int(sub);
+						if(occurrance>0)
+							srchStr=srchStr.substring(dot+1);
+						else
+							occurrance=0;
+					}
+				}
 			}
 		}
-		return new FetchFlags(srchStr,occurrance,allFlag);
+		return new FetchFlags(srchStr,occurrance,allFlag,lastFlag);
 	}
 
 	protected String cleanExtraneousDollarMarkers(final String srchStr)
@@ -3030,6 +3181,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Environmental lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3047,6 +3199,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
@@ -3062,6 +3215,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return E;
+						lastO = E;
 					}
 				}
 				if(myOccurrance == flags.occurrance)
@@ -3075,14 +3229,17 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return E;
+							lastO = E;
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3095,6 +3252,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
+		T lastO = null;
 		final boolean allFlag=flags.allFlag;
 		try
 		{
@@ -3120,6 +3278,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
@@ -3137,18 +3296,21 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return E;
+							lastO = E;
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
 		catch (final Exception e)
 		{
 			Log.errOut(e);
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3162,6 +3324,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Exit lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3181,6 +3344,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return (Exit)E;
+								lastO = (Exit)E;
 							}
 						}
 					}
@@ -3199,6 +3363,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return (Exit)E;
+						lastO = (Exit)E;
 					}
 				}
 				if(myOccurrance == flags.occurrance)
@@ -3210,14 +3375,17 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return (Exit)E;
+							lastO = (Exit)E;
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3231,6 +3399,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Environmental lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3251,6 +3420,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
@@ -3272,13 +3442,16 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return E;
+						lastO = E;
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3292,6 +3465,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Environmental lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3310,6 +3484,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
@@ -3331,13 +3506,16 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return E;
+						lastO = E;
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3354,6 +3532,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Environmental lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3371,6 +3550,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									matches.addElement(E);
+								lastO = E;
 							}
 						}
 					}
@@ -3386,6 +3566,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							matches.addElement(E);
+						lastO = E;
 					}
 				}
 				if(matches.isEmpty() && (myOccurrance == flags.occurrance))
@@ -3399,14 +3580,17 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								matches.addElement(E);
+							lastO = E;
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null)&&(matches.size()==0))
+			matches.add(lastO);
 		return matches;
 	}
 
@@ -3422,7 +3606,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
-
+		Environmental lastO = null;
 		if(list.get(srchStr)!=null)
 			return list.get(srchStr);
 		Environmental E=null;
@@ -3442,6 +3626,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return E;
+							lastO = E;
 						}
 					}
 				}
@@ -3458,6 +3643,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 				{
 					if((--myOccurrance)<=0)
 						return E;
+					lastO = E;
 				}
 			}
 			if(myOccurrance == flags.occurrance)
@@ -3472,11 +3658,14 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return E;
+							lastO = E;
 						}
 					}
 				}
 			}
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3492,6 +3681,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Item lastO = null;
 		if(exactOnly)
 		{
 			try
@@ -3513,11 +3703,12 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return I;
+							lastO = I;
 						}
 					}
 				}
 			}
-			catch (final java.lang.ArrayIndexOutOfBoundsException x)
+			catch (final IndexOutOfBoundsException x)
 			{
 			}
 		}
@@ -3537,10 +3728,11 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return I;
+						lastO = I;
 					}
 				}
 			}
-			catch (final java.lang.ArrayIndexOutOfBoundsException x)
+			catch (final IndexOutOfBoundsException x)
 			{
 			}
 			if(myOccurrance == flags.occurrance)
@@ -3557,14 +3749,17 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return I;
+							lastO = I;
 						}
 					}
 				}
-				catch (final java.lang.ArrayIndexOutOfBoundsException x)
+				catch (final IndexOutOfBoundsException x)
 				{
 				}
 			}
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 
@@ -3581,6 +3776,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
+		Item lastO = null;
 		try
 		{
 			if(exactOnly)
@@ -3601,6 +3797,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								matches.addElement(I);
+							lastO = I;
 						}
 					}
 				}
@@ -3619,6 +3816,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							matches.addElement(I);
+						lastO = I;
 					}
 				}
 				if(matches.isEmpty() && (myOccurrance == flags.occurrance))
@@ -3634,14 +3832,17 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								matches.addElement(I);
+							lastO = I;
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null)&&(matches.size()==0))
+			matches.add(lastO);
 		return matches;
 	}
 
@@ -3657,7 +3858,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance - counterSlap[0];
 		final boolean allFlag=flags.allFlag;
-
+		Environmental lastO = null;
 		Item I=null;
 		try
 		{
@@ -3680,6 +3881,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return I;
+								lastO = I;
 							}
 						}
 					}
@@ -3694,6 +3896,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = I;
 							}
 						}
 					}
@@ -3714,6 +3917,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return I;
+							lastO = I;
 						}
 					}
 					else
@@ -3723,6 +3927,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return E;
+						lastO = I;
 					}
 				}
 
@@ -3740,6 +3945,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return I;
+								lastO = I;
 							}
 						}
 						else
@@ -3751,15 +3957,18 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = I;
 							}
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		counterSlap[0]+=(flags.occurrance-myOccurrance);
 		return null;
 	}
@@ -3776,7 +3985,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 		srchStr=flags.srchStr;
 		int myOccurrance=flags.occurrance;
 		final boolean allFlag=flags.allFlag;
-
+		Environmental lastO = null;
 		Item I=null;
 		try
 		{
@@ -3799,6 +4008,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return I;
+								lastO = I;
 							}
 						}
 					}
@@ -3815,6 +4025,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
@@ -3835,6 +4046,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 						{
 							if((--myOccurrance)<=0)
 								return I;
+							lastO = I;
 						}
 					}
 					else
@@ -3844,6 +4056,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 					{
 						if((--myOccurrance)<=0)
 							return E;
+						lastO = E;
 					}
 				}
 
@@ -3861,6 +4074,7 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return I;
+								lastO = I;
 							}
 						}
 						else
@@ -3871,15 +4085,18 @@ public class EnglishParser extends StdLibrary implements EnglishParsing
 							{
 								if((--myOccurrance)<=0)
 									return E;
+								lastO = E;
 							}
 						}
 					}
 				}
 			}
 		}
-		catch (final java.lang.ArrayIndexOutOfBoundsException x)
+		catch (final IndexOutOfBoundsException x)
 		{
 		}
+		if((flags.lastFlag)&&(lastO != null))
+			return lastO;
 		return null;
 	}
 }

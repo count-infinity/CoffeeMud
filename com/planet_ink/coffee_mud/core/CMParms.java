@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.core;
 import java.lang.reflect.Array;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -9,7 +10,7 @@ import com.planet_ink.coffee_mud.core.interfaces.CMObject;
 import com.planet_ink.coffee_mud.core.interfaces.Environmental;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -103,6 +104,7 @@ public class CMParms
 	/**
 	 * Combine object arrays into a single one.
 	 * @param objs the arrays
+	 * @param <T> the type of array
 	 * @return the combined array
 	 */
 	@SuppressWarnings("unchecked")
@@ -191,7 +193,9 @@ public class CMParms
 
 	/**
 	 * Returns the given string, unless it contains a space, in which case
-	 * it returns the string with double-quotes around it.
+	 * it returns the string with double-quotes around it.  It will escape
+	 * any embedded double-quotes.
+	 * 
 	 * @param str the string to check and return
 	 * @return the string, quoted it necessary
 	 */
@@ -199,9 +203,27 @@ public class CMParms
 	{
 		if(str==null)
 			return str;
-		if(str.indexOf(' ')>=0)
-			return "\""+str+"\"";
-		return str;
+		boolean quote = false;
+		for(int i=0;i<str.length();i++)
+		{
+			final char c = str.charAt(i);
+			if((c==' ')||(c=='\"')||(c=='\\'))
+			{
+				quote=true;
+				break;
+			}
+		}
+		if(!quote)
+			return str;
+		final StringBuilder s = new StringBuilder("\"");
+		for(int i=0;i<str.length();i++)
+		{
+			char c = str.charAt(i);
+			if((c=='"')||(c=='\\'))
+				s.append('\\');
+			s.append(c);
+		}
+		return s.append("\"").toString();
 	}
 
 	/**
@@ -369,6 +391,23 @@ public class CMParms
 	}
 
 	/**
+	 * Returns a string containing the given Strings, and now space delimited.
+	 * @param args the Strings to combine into a single string
+	 * @param startAt the index in the list to start at.
+	 * @return the single string
+	 */
+	public final static String combine(final String[] args, final int startAt)
+	{
+		final StringBuilder combined=new StringBuilder("");
+		if(args!=null)
+		{
+			for(int commandIndex=startAt;commandIndex<args.length;commandIndex++)
+				combined.append(args[commandIndex].toString()+" ");
+		}
+		return combined.toString().trim();
+	}
+
+	/**
 	 * Returns a string containing the given objects, with toString()
 	 * called, and now delimited by the character given.
 	 * @param commands the objects to combine into a single string
@@ -399,13 +438,10 @@ public class CMParms
 	public final static String combineWith(final List<?> commands, final char withChar)
 	{
 		final StringBuilder combined=new StringBuilder("");
-		if(commands!=null)
-		{
-			for(final Object o : commands)
-				combined.append(withChar).append(o.toString());
-		}
-		if(combined.length()==0)
+		if((commands==null)||(commands.size()==0))
 			return "";
+		for(final Object o : commands)
+			combined.append(withChar).append(o.toString());
 		return combined.substring(1);
 	}
 
@@ -690,7 +726,7 @@ public class CMParms
 			if(a.endsWith("=")&&(a.length()>1)&&(v<(vargs.size()-1)))
 			{
 				final String parm=a.substring(0,a.length()-1).trim().toUpperCase();
-				final String value=vargs.get(v+1);
+				final String value="";
 				if(parm.length()>0)
 				{
 					String[] vals = new String[1];
@@ -699,7 +735,6 @@ public class CMParms
 					vals[vals.length-1] = value;
 					parms.put(parm, vals);
 				}
-				vargs.remove(v);
 				vargs.remove(v);
 				v--;
 				continue;
@@ -968,19 +1003,19 @@ public class CMParms
 			c=str.charAt(i);
 			if(c==delimiter)
 			{
-				sub=str.substring(last,i).trim();
-				last=i+1;
-				if(!ignoreNulls||(sub.length()>0))
+				if(safe&&(i>0)&&(str.charAt(i-1)=='\\'))
 				{
-					if(!safe)
-						V.add(sub.replace("\\",""));
-					else
+					str.deleteCharAt(i-1);
+					i--;
+				}
+				else
+				{
+					sub=str.substring(last,i).trim();
+					last=i+1;
+					if(!ignoreNulls||(sub.length()>0))
 						V.add(sub);
 				}
 			}
-			else
-			if(safe &&(c=='\\'))
-				str.deleteCharAt(i);
 		}
 		sub = (last>=str.length())?"":str.substring(last,str.length()).trim();
 		if(!ignoreNulls||(sub.length()>0))
@@ -1925,7 +1960,7 @@ public class CMParms
 			for(final char c : "\"'`".toCharArray())
 			{
 				if((val.charAt(0)==c)&&(val.charAt(val.length()-1)==c))
-					return val.substring(0,val.length()-1).trim();
+					return val.substring(1,val.length()-1).trim();
 			}
 		}
 		return val;
@@ -1953,9 +1988,9 @@ public class CMParms
 		final Map<Character,List<String>> chkMap;
 		final Map<String,String> uMap;
 		Triad<Map<Character,List<String>>,Map<String,String>,Map<String,Map<String,String>>> cache;
-		if(parsedLooses.containsKey(parmList))
+		cache=parsedLooses.get(parmList);
+		if(cache != null)
 		{
-			cache=parsedLooses.get(parmList);
 			if(cache.third.containsKey(str))
 				return cache.third.get(str);
 			chkMap=cache.first;
@@ -3085,6 +3120,21 @@ public class CMParms
 	}
 
 	/**
+	 * Returns the first ordinal object in the arguments that is not null.
+	 * @param choices the choices to find a non-null object in
+	 * @return the first non-null
+	 */
+	public final static Object getFirstNonNull(final Object... choices)
+	{
+		for(int i=0;i<choices.length;i++)
+		{
+			if(choices[i] != null)
+				return choices[i];
+		}
+		return null;
+	}
+	
+	/**
 	 * Converts the given object list to a string array by calling
 	 * "toString()" on all the objects
 	 * @param V the list to turn into a string array
@@ -3308,6 +3358,35 @@ public class CMParms
 		final StringBuilder str=new StringBuilder(""+bytes.nextElement());
 		for(;bytes.hasMoreElements();)
 			str.append(";").append(""+bytes.nextElement());
+		return str.toString();
+	}
+
+	/**
+	 * Converts the given pair objects to their string values
+	 * and returns them, semicolon delimited.  Pair values are
+	 * space delimited.
+	 * @param bytes the objects as strings to return
+	 * @param firstFirst true to put pair first entry first
+	 * @return the semicolon delimited list
+	 */
+	public final static String toSemicolonPairListString(final Enumeration<Pair<Integer,String>> bytes, final boolean firstFirst)
+	{
+		if((bytes==null)||(!bytes.hasMoreElements()))
+			return "";
+		Pair<Integer,String> p=bytes.nextElement();
+		final StringBuilder str=new StringBuilder();
+		if(firstFirst)
+			str.append(""+p.first.toString()).append(" ").append(p.second.toString());
+		else
+			str.append(""+p.second.toString()).append(" ").append(p.first.toString());
+		for(;bytes.hasMoreElements();)
+		{
+			p = bytes.nextElement();
+			if(firstFirst)
+				str.append(";").append(""+p.first.toString()).append(" ").append(p.second.toString());
+			else
+				str.append(";").append(""+p.second.toString()).append(" ").append(p.first.toString());
+		}
 		return str.toString();
 	}
 
@@ -4121,7 +4200,7 @@ public class CMParms
 		{
 			String val = V.get(KEY).toString();
 			if(val.indexOf(' ')>0)
-				val="\""+val+"\"";
+				val="\""+CMStrings.escapeDQuotes(val)+"\"";
 			s.append(KEY.toString()+"="+val+delimiter);
 		}
 		return s.toString().trim();
@@ -4702,6 +4781,12 @@ public class CMParms
 		{
 			for(final Object y : objs)
 			{
+				if(theList[i]==null)
+				{
+					if(y==null)
+						return i;
+				}
+				else
 				if(theList[i].equals(y))
 					return i;
 			}
@@ -5270,6 +5355,79 @@ public class CMParms
 	public final static boolean endsAnyWithIgnoreCase(final String[] theList, final String str)
 	{
 		return endsWithIgnoreCase(theList,str)>=0;
+	}
+
+	/**
+	 * Casts the given string as the given class, if it can.
+	 *
+	 * @param <T> the class to cast to (C)
+	 * @param str the string to cast
+	 * @param C the class to cast to
+	 * @return the object, cast, or null
+	 */
+	public static <T> T castString(final String str, final Class<T> C)
+	{
+		if (str == null || C == null)
+			return null;
+		try
+		{
+			if(C == String.class)
+				return C.cast(str);
+			else
+			if((C == Integer.class) || (C == int.class))
+				return C.cast(Integer.valueOf(str));
+			else
+			if((C == Double.class) || (C == double.class))
+				return C.cast(Double.valueOf(str));
+			else
+			if((C == Boolean.class) || (C == boolean.class))
+			{
+				if(str.equalsIgnoreCase("true")||str.equalsIgnoreCase("false"))
+					return C.cast(Boolean.valueOf(str));
+				return null;
+			}
+			else
+			if((C == Long.class) || (C == long.class))
+				return C.cast(Long.valueOf(str));
+			else
+			if((C == Float.class) || (C == float.class))
+				return C.cast(Float.valueOf(str));
+			else
+			if((C == Short.class) || (C == short.class))
+				return C.cast(Short.valueOf(str));
+			else
+			if((C == Byte.class) || (C == byte.class))
+				return C.cast(Byte.valueOf(str));
+			else
+			if((C == Character.class) || (C == char.class))
+			{
+				if (str.length() == 0)
+					return null;
+				return C.cast(Character.valueOf(str.charAt(0)));
+			}
+			else
+			if(C == List.class) // assume list of string
+				return C.cast(CMParms.parse(str));
+			else
+			if(C == Map.class) // assume string->string
+				return C.cast(CMParms.parseEQParms(str));
+			else
+			if(C == Duration.class)
+			{
+				try
+				{
+					return C.cast(Duration.parse(str));
+				}
+				catch (final Exception e)
+				{
+					return C.cast(Duration.ofSeconds(Long.parseLong(str)));
+				}
+			}
+		}
+		catch (final Exception e)
+		{
+		}
+		return null;
 	}
 
 	/** constant value representing an undefined/unimplemented miscText/parms format.*/

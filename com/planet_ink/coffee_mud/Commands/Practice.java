@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -131,10 +131,19 @@ public class Practice extends StdCommand
 			return false;
 		CMMsg msg=CMClass.getMsg(teacher,mob,null,CMMsg.MSG_SPEAK,null);
 		if(!mob.location().okMessage(mob,msg))
+		{
+			CMLib.commands().postCommandFail(mob,origCmds,L("@x1 can't practice with you.",teacher.name(mob)));
 			return false;
+		}
 		msg=CMClass.getMsg(teacher,mob,null,CMMsg.MSG_NOISYMOVEMENT,L("<S-NAME> practice(s) '@x1' with <T-NAMESELF>.",myAbility.name()));
 		if(!mob.location().okMessage(mob,msg))
+		{
+			if(!CMLib.flags().canBeSeenBy(mob, teacher))
+				CMLib.commands().postCommandFail(mob,origCmds,L("@x1 can't see you.",teacher.name(mob)));
+			else
+				CMLib.commands().postCommandFail(mob,origCmds,L("@x1 can't practice with you.",teacher.name(mob)));
 			return false;
+		}
 		teacherAbility.practice(teacher,mob);
 		mob.location().send(mob,msg);
 		return false;

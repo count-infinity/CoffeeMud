@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -117,7 +117,15 @@ public class Prop_WearAdjuster extends Prop_HaveAdjuster
 	public void setMiscText(final String newText)
 	{
 		super.setMiscText(newText);
-		layered=CMParms.parseSemicolons(newText.toUpperCase(),true).indexOf("LAYERED")>=0;
+		layered=(CMParms.parseSemicolons(newText.toUpperCase(),true).indexOf("LAYERED")>=0)
+			||(CMParms.parse(newText.toUpperCase()).indexOf("LAYERED")>=0);
+	}
+
+	@Override
+	protected void addMiscTextAlternatives(final List<String> alts)
+	{
+		super.addMiscTextAlternatives(alts);
+		alts.add("([CHECK(name=Layered/prompt=Layered/colh=Layered)])");
 	}
 
 	@Override

@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -186,6 +186,13 @@ public class GrinderAreas
 		if(A==null)
 			return "Old Area not defined!";
 		areasNeedingUpdates.add(A);
+		final Area defaultParentArea=CMLib.map().getDefaultParentArea();
+		final List<Area> existingParents=new XVector<Area>(A.getParents());
+		if(defaultParentArea != null)
+			existingParents.remove(defaultParentArea);
+		final List<Area> existingChildren=new XVector<Area>(A.getChildren());
+		if(defaultParentArea == A)
+			existingChildren.clear();
 
 		boolean redoAllMyDamnRooms=false;
 		List<Room> allMyDamnRooms=null;
@@ -204,9 +211,12 @@ public class GrinderAreas
 			A=CMClass.getAreaType(className);
 			if(A==null)
 				return "The class you chose does not exist.  Choose another.";
+			areasNeedingUpdates.clear();
+			areasNeedingUpdates.add(A);
 			CMLib.map().delArea(oldA);
 			CMLib.map().addArea(A);
 			A.setName(oldA.Name());
+			CMLib.map().renamedArea(A);
 			redoAllMyDamnRooms=true;
 			areasNeedingUpdates.remove(oldA);
 			areasNeedingUpdates.add(A);
@@ -287,7 +297,7 @@ public class GrinderAreas
 				for(int i=0;i<3;i++)
 				{
 					if(i<parts.size())
-						SO.coordinates()[i]=CMath.s_long(parts.get(i));
+						SO.coordinates().set(i,CMath.s_long(parts.get(i)));
 				}
 				if(CMLib.space().isObjectInSpace(SO))
 				{
@@ -298,12 +308,12 @@ public class GrinderAreas
 			}
 
 			if(httpReq.isUrlParameter("COORDINATES0"))
-				SO.coordinates()[0]=CMath.s_long(httpReq.getUrlParameter("COORDINATES0"));
+				SO.coordinates().x(CMath.s_long(httpReq.getUrlParameter("COORDINATES0")));
 			if(httpReq.isUrlParameter("COORDINATES1"))
-				SO.coordinates()[1]=CMath.s_long(httpReq.getUrlParameter("COORDINATES1"));
+				SO.coordinates().y(CMath.s_long(httpReq.getUrlParameter("COORDINATES1")));
 			if(httpReq.isUrlParameter("COORDINATES2"))
 			{
-				SO.coordinates()[2]=CMath.s_long(httpReq.getUrlParameter("COORDINATES2"));
+				SO.coordinates().z(CMath.s_long(httpReq.getUrlParameter("COORDINATES2")));
 				if(CMLib.space().isObjectInSpace(SO))
 				{
 					CMLib.space().delObjectInSpace(SO);
@@ -321,14 +331,14 @@ public class GrinderAreas
 				for(int i=0;i<3;i++)
 				{
 					if(i<parts.size())
-						SO.direction()[i]=CMath.s_double(parts.get(i));
+						SO.direction().set(i,CMath.s_double(parts.get(i)));
 				}
 			}
 
 			if(httpReq.isUrlParameter("DIRECTION0"))
-				SO.direction()[0]=CMath.s_double(httpReq.getUrlParameter("DIRECTION0"));
+				SO.direction().xy(CMath.s_double(httpReq.getUrlParameter("DIRECTION0")));
 			if(httpReq.isUrlParameter("DIRECTION1"))
-				SO.direction()[1]=CMath.s_double(httpReq.getUrlParameter("DIRECTION1"));
+				SO.direction().z(CMath.s_double(httpReq.getUrlParameter("DIRECTION1")));
 
 			if(httpReq.isUrlParameter("SPEED"))
 				SO.setSpeed(CMath.s_long(httpReq.getUrlParameter("SPEED")));
@@ -465,10 +475,6 @@ public class GrinderAreas
 		}
 
 		// modify Parent Area list
-		final Area defaultParentArea=CMLib.map().getDefaultParentArea();
-		final List<Area> existingParents=new XVector<Area>(A.getParents());
-		if(defaultParentArea != null)
-			existingParents.remove(defaultParentArea);
 		final List<Area> newParents=new ArrayList<Area>();
 		for(int i=1;;i++)
 		{
@@ -506,9 +512,6 @@ public class GrinderAreas
 		}
 
 		// modify Child Area list
-		final List<Area> existingChildren=new XVector<Area>(A.getChildren());
-		if(defaultParentArea == A)
-			existingChildren.clear();
 		final List<Area> newChildren=new ArrayList<Area>();
 		for(int i=1;;i++)
 		{

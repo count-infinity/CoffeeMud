@@ -22,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2004-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -74,6 +74,18 @@ public class Prop_ModExperience extends Property
 	{
 		super.setMiscText(newText);
 		this.mods = CMLib.leveler().parseXPMods(newText);
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		final String prefix = "((=/+/-/*/\\/)[DECIMAL(prompt=Amount/colh=Amt)])...(%)([CHOICES(choices=SELF,RIDEOK,TARGET,POSITIVE,NEGATIVE,POSINEGA/prompt=Flags/colh=Flags)]...)";
+		final String mask = "(;[ZAPPERMASK(prompt=Mask/colh=Mask)..;])";
+		final String type = "(;;[STRING(prompt=Type/colh=Type).. ])";
+		final String unbracketed = prefix + mask + type;
+		final String bracketed = "\\[" + prefix + "(;[ZAPPERMASK(prompt=Mask/colh=Mask)..\\]])\\]";
+		return "(" + unbracketed + ")/((" + bracketed + ")..,)";
+		
 	}
 
 	@Override

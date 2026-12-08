@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -47,6 +47,12 @@ public class Apothecary extends Cooking
 	public String name()
 	{
 		return localizedName;
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([CHECK(name=ANTIDOTE/prompt=Antidote mode/colh=Antidote)])";
 	}
 
 	private static final String[] triggerStrings =I(new String[] {"APOTHECARY","MIX"});
@@ -119,8 +125,12 @@ public class Apothecary extends Cooking
 		List<List<String>> recipes=(List<List<String>>)Resources.getResource("PARSED_ANTIDOTE_RECIPE: "+filename);
 		if(recipes==null)
 		{
-			final StringBuffer str=new CMFile(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS).text();
-			recipes=loadList(str);
+			recipes = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+filename,null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				recipes.addAll(loadList(str));
+			}
 			if(recipes.size()==0)
 				Log.errOut("Apothecary","Recipes not found!");
 			else

@@ -16,7 +16,7 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -73,6 +73,27 @@ public interface LiquidHolder extends Environmental
 	 * @param newLiquidType the type of liquid contained herein
 	 */
 	public void setLiquidType(int newLiquidType);
+
+	/**
+	 * The displayable name of the liquid type in this container.
+	 * Usually derived from liquidType();
+	 *
+	 * @see com.planet_ink.coffee_mud.Items.interfaces.LiquidHolder#liquidType()
+	 *
+	 * @return the displayable name of the liquid type in this container.
+	 */
+	public String liquidTypeName();
+
+	/**
+	 * Sets the displayable name of the liquid type in this container. Usually
+	 * derived from liquidType(), but overrideable here.
+	 * This field is NOT persisted.
+	 *
+	 * @see com.planet_ink.coffee_mud.Items.interfaces.LiquidHolder#liquidType()
+	 *
+	 * @param name the displayable name of the liquid type in this container.
+	 */
+	public void setLiquidTypeName(String name);
 
 	/**
 	 * Sets the total amount of liquid possible to be contained in this liquid container.

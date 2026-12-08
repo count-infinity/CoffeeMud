@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Abilities.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ViewType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -14,6 +15,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.Librarian.CheckedOutRecord;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -22,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2019-2024 Bo Zimmerman
+   Copyright 2019-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -135,13 +137,6 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 		isAutoInvoked();
 	}
 
-	protected TimeClock getMyClock()
-	{
-		if(affected != null)
-			return CMLib.time().localClock(affected);
-		return CMLib.time().globalClock();
-	}
-
 	@Override
 	public CMObject copyOf()
 	{
@@ -161,6 +156,12 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 		final BookLoaning obj = (BookLoaning)super.newInstance();
 		obj.shop.build(obj);
 		return obj;
+	}
+
+	@Override
+	public CoffeeShop getShop(final MOB mob)
+	{
+		return getShop();
 	}
 
 	@Override
@@ -187,7 +188,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 						if (rec.itemName.length() > 0)
 							curShop.lowerStock("$" + rec.itemName + "$");
 					}
-					catch (final java.lang.IndexOutOfBoundsException e)
+					catch (final IndexOutOfBoundsException e)
 					{
 					}
 				}
@@ -295,10 +296,10 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 	protected void parseRecords(final String text)
 	{
 		final XMLLibrary xml=CMLib.xml();
-		final List<XMLLibrary.XMLTag> tags=xml.parseAllXML(text);
-		final List<XMLLibrary.XMLTag> recs=xml.getContentsFromPieces(tags, "CHECKEDOUTRECORDS");
+		final List<XMLTag> tags=xml.parseAllXML(text);
+		final List<XMLTag> recs=xml.getContentsFromPieces(tags, "CHECKEDOUTRECORDS");
 		this.records.clear();
-		for(final XMLLibrary.XMLTag rec : recs)
+		for(final XMLTag rec : recs)
 		{
 			final CheckedOutRecord R=new CheckedOutRecord();
 			R.itemName=xml.restoreAngleBrackets(rec.getParmValue("ITEM"));
@@ -308,6 +309,12 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			R.mudReclaimDateMs=CMath.s_long(rec.getParmValue("RECLAIMDATE"));
 			this.records.add(R);
 		}
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "[STRING(prompt=Shop and records XML/colh=XML)...]";
 	}
 
 	@Override
@@ -626,7 +633,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			return false;
 		if (!super.tick(ticking, tickID))
 			return false;
-		if (!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if (!CMProps.isState(CMProps.HostState.RUNNING))
 			return true;
 
 		if ((tickID == Tickable.TICKID_MOB) && (getStartArea() != null))
@@ -641,7 +648,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			{
 				if (System.currentTimeMillis() > lastChangeMs[1])
 				{
-					final TimeClock clock = getMyClock();
+					final TimeClock clock = CMLib.time().localClock(affected);
 					lastChangeMs[1] = System.currentTimeMillis() + (CMProps.getMillisPerMudHour() * (clock==null?1:clock.getHoursInDay()));
 					doMaintenance = true;
 				}
@@ -689,7 +696,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 
 	protected boolean processCheckedOutRecord(final CheckedOutRecord rec)
 	{
-		final TimeClock clock = getMyClock();
+		final TimeClock clock = CMLib.time().localClock(affected);
 		final long nowTime = (clock != null) ? clock.toHoursSinceEpoc() : 0;
 		if ((clock == null) || (nowTime == 0))
 			return false;
@@ -700,8 +707,8 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			if (System.currentTimeMillis() > rec.mudDueDateMs)
 			{
 				stockItem = shop.getStock("$" + rec.itemName + "$", null);
-				final ShopKeeper.ShopPrice P = CMLib.coffeeShops().pawningPrice(deriveLibrarian(null), null, stockItem, this, shop);
-				final double value = (P!=null)? P.absoluteGoldPrice : 10;
+				final Cost P = CMLib.coffeeShops().pawningPrice(deriveLibrarian(null), null, stockItem, this);
+				final double value = ((P!=null)&&(P.type()==CostType.GOLD))? P.priceD() : 10;
 				if(rec.mudReclaimDateMs < rec.mudDueDateMs)
 					rec.mudReclaimDateMs = rec.mudDueDateMs + TimeManager.MILI_DAY;
 				final long dueOverdueMilliDiff = (rec.mudReclaimDateMs - rec.mudDueDateMs);
@@ -719,8 +726,8 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			{
 				if(stockItem == null)
 					stockItem = shop.getStock("$" + rec.itemName+"$", null);
-				final ShopKeeper.ShopPrice P = CMLib.coffeeShops().pawningPrice(deriveLibrarian(null), null, stockItem, this, shop);
-				final double value = (P!=null)? P.absoluteGoldPrice : 0;
+				final Cost P = CMLib.coffeeShops().pawningPrice(deriveLibrarian(null), null, stockItem, this);
+				final double value = ((P!=null)&&(P.type()==CostType.GOLD))? P.priceD() : 0;
 				if(rec.charges < value)
 					rec.charges = value;
 				// the item is now reclaimed!
@@ -1068,7 +1075,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			{
 				totalDue += recs.get(i).charges;
 			}
-			catch (final java.lang.IndexOutOfBoundsException e)
+			catch (final IndexOutOfBoundsException e)
 			{
 			}
 		}
@@ -1330,7 +1337,9 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 				&&(isActive(merchantM))
 				&&(getShop().doIHaveThisInStock(msg.tool().Name(),mob)))
 				{
-					msg.source().tell(merchantM, mob, null, L("Interested in @x1? Here is some information for you:\n\rLevel @x2\n\rDescription: @x3",msg.tool().name(),""+((Physical)msg.tool()).phyStats().level(),msg.tool().description()));
+					msg.source().tell(merchantM, mob, null,
+							L("Interested in @x1? Here is some information for you:\n\rLevel @x2\n\rDescription: @x3"
+									,msg.tool().name(),""+((Physical)msg.tool()).phyStats().level(),msg.tool().description()));
 				}
 				break;
 			case CMMsg.TYP_SELL: // sell TO -- this is a shopkeeper purchasing from a player
@@ -1364,7 +1373,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 					final Item old = (Item) msg.tool();
 					if ((getRecord(msg.source().Name(), old.Name()) == null) && (msg.source().isPlayer()))
 					{
-						final TimeClock clock = getMyClock();
+						final TimeClock clock = CMLib.time().localClock(affected);
 						if (clock != null)
 						{
 							final long millisPerMudDay = clock.getHoursInDay() * CMProps.getMillisPerMudHour();
@@ -1413,7 +1422,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 					shopApply=true;
 					final List<Environmental> inventory=new XVector<Environmental>(getShop().getStoreInventory());
 					final String forMask=CMLib.coffeeShops().getListForMask(msg.targetMessage());
-					final String s=CMLib.coffeeShops().getListInventory(merchantM,mob,inventory,0,this,forMask);
+					final String s=CMLib.coffeeShops().composeFormattedListInventory(merchantM,mob,inventory,0,this,forMask);
 					if(s.length()>0)
 						msg.source().tell(s);
 					if (CMLib.flags().isAliveAwakeMobileUnbound(mob, true))
@@ -1421,7 +1430,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 						final StringBuilder str = new StringBuilder("");
 						final List<CheckedOutRecord> recs = this.getAllMyRecords(msg.source().Name());
 						double totalDue = 0.0;
-						final TimeClock clock = getMyClock();
+						final TimeClock clock = CMLib.time().localClock(affected);
 						if (clock != null)
 						{
 							boolean recordsChanged = false;
@@ -1569,7 +1578,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			{
 				final boolean recordChanged = processCheckedOutRecord(rec);
 				recordsChanged = recordsChanged || recordChanged;
-				TimeClock reClk = (TimeClock)this.getMyClock().copyOf();
+				TimeClock reClk = (TimeClock)CMLib.time().localClock(affected).copyOf();
 				reClk=reClk.deriveClock(rec.mudDueDateMs);
 				if((rec.itemName==null)
 				||(rec.itemName.length()==0))
@@ -1614,7 +1623,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			Item I=(Item)curShop.removeStock(itemName,mob);
 			if(I==null)
 			{
-				commonTelL(mob,"'@x1' is not on the list.",itemName);
+				commonFaiL(mob,commands,"'@x1' is not on the list.",itemName);
 				return false;
 			}
 			final String iname=I.name();
@@ -1692,7 +1701,7 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 			if((I instanceof Container)
 			&&(((Container)I).getContents().size()>0))
 			{
-				commonTelL(mob,I,null,"You may not loan out <T-NAME>.");
+				commonFaiL(mob,commands,I,null,"You may not loan out <T-NAME>.");
 				return false;
 			}
 			if(target==null)
@@ -1707,25 +1716,33 @@ public class BookLoaning extends CommonSkill implements ShopKeeper, Librarian
 
 		if(itemsV.size()==0)
 		{
-			commonTelL(mob,"You don't seem to be carrying '@x1'.",itemName);
+			commonFaiL(mob,commands,"You don't seem to be carrying '@x1'.",itemName);
 			return false;
 		}
 
-		if((getShop().numberInStock(target)<=0)&&(val<=0))
+		if((getShop().numberInStock(mob, target)<=0)&&(val<=0))
 		{
-			commonTelL(mob,"You failed to specify a value for '@x1'.",itemName);
+			commonFaiL(mob,commands,"You failed to specify a value for '@x1'.",itemName);
 			return false;
 		}
 
+		final int maxItems = 5 + (adjustedLevel(mob,asLevel) / 8) + super.getXLEVELLevel(mob);
+		if(itemsV.size() + loanA.shop.enumerableStockSize() > maxItems)
+		{
+			mob.tell(L("You can't add @x1 more items, as you are loaning @x2/@x3 currently.",
+					""+itemsV.size(),""+loanA.shop.enumerableStockSize(),""+maxItems));
+			return false;
+		}
+		
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))
 			return false;
 
 		if(!proficiencyCheck(mob,0,auto))
 		{
-			commonTelL(mob,target,null,"You fail to make <T-NAME> available to borrow.");
+			commonFaiL(mob,commands,target,null,"You fail to make <T-NAME> available to borrow.");
 			return false;
 		}
-
+		
 		final CMMsg msg=CMClass.getMsg(mob,target,CMMsg.MSG_SELL,L("<S-NAME> make(s) <T-NAME> available for borrowing."));
 		if(mob.location().okMessage(mob,msg))
 		{

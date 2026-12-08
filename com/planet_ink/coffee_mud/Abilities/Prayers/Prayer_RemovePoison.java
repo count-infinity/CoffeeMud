@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -105,7 +105,17 @@ public class Prayer_RemovePoison extends Prayer implements MendingSkill
 	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
-		final Physical target=getAnyTarget(mob,commands,givenTarget,Wearable.FILTER_UNWORNONLY);
+		final String targetName=CMParms.combine(commands,0);
+		Physical target=null;
+		if(givenTarget != null)
+			target=givenTarget;
+		else
+		if(targetName.equalsIgnoreCase("self")
+		||targetName.equalsIgnoreCase("me")
+		||(targetName.length()==0))
+			target=mob;
+		else
+			target=getAnyTarget(mob,commands,givenTarget,Wearable.FILTER_UNWORNONLY);
 		if(target==null)
 			return false;
 

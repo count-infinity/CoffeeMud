@@ -18,7 +18,7 @@
         	mobcode=encodeURI(mobcode);
         	room=room.replace("#","%23");
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=700,alwaysRaised=yes,dependent=yes";
-            w=window.open("editmobform.cmvp?AUTH=@Authenticate?AUTH@&AREA="+area+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true",
+            w=window.open("editmobform.cmvp?AREA="+area+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true",
             	"MAP",strFeatures, false);
         }
         
@@ -30,7 +30,7 @@
         	var mobcode=encodeURI(mobcode);
         	room=room.replace("#","%23");
             var strFeatures="top=0,left=75,resizeable=no,scrollbars=yes,height=600,width=700,alwaysRaised=yes,dependent=yes";
-            w=window.open("editmobform.cmvp?AUTH=@Authenticate?AUTH@&NEWMOBNAME="+name+"&AREA="+area+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true",
+            w=window.open("editmobform.cmvp?NEWMOBNAME="+name+"&AREA="+area+"&ROOM="+room+"&MOB="+mobcode+"&SINGLEMOB=true",
             	"EDITDEITY",strFeatures, false);
         }
         
@@ -87,11 +87,11 @@
     </TABLE>
 <CENTER>
 <FORM  ACCEPT-CHARSET="UTF-8" NAME=RESOURCES TARGET=_top METHOD=POST ACTION="deities.cmvp">
-<INPUT TYPE=HIDDEN NAME=AUTH VALUE="@Authenticate?AUTH@">
+
 <INPUT TYPE=HIDDEN NAME=AREA VALUE="">
 <INPUT TYPE=HIDDEN NAME=ROOM VALUE="">
     <TABLE WIDTH=100% BORDER=1>
-    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>CoffeeMud @MudServerVersion@ Deity Manager</H2></FONT></TD></TR>
+    <TR><TD WIDTH=100% COLSPAN=6 BGCOLOR=WHITE ALIGN=CENTER><FONT COLOR=BLACK><H2>@MudName@ Deity Manager</H2></FONT></TD></TR>
     <TR>
 	    <TD WIDTH=40%><B><FONT COLOR=YELLOW>Name</FONT></b></TD>
 	    <TD WIDTH=40%><B><FONT COLOR=YELLOW>Location</FONT></b></TD>
@@ -104,7 +104,7 @@
     <TR>
 	    <TD>
 		<INPUT TYPE=HIDDEN NAME=ROOM@DeityData?MOBCODE&ENCODED@ VALUE="">
-	    <a href="javascript:Deity('@DeityData?AREA@','@DeityData?ROOM@','@DeityData?MOBCODE@')"><FONT COLOR=WHITE><B>@DeityID@</B></FONT></a>
+	    <a href="javascript:Deity('@DeityData?AREA@','@DeityData?ROOM@','@DeityData?MOBCODE@')"><FONT COLOR="#FFFF8F"><U><B>@DeityID@</B></U></FONT></a>
 	    </TD>
 	    <TD><FONT COLOR=WHITE>@DeityData?LOCATION@</FONT></TD>
 	    <TD><FONT COLOR=WHITE>@DeityData?NUMPRIESTS@</FONT></TD>

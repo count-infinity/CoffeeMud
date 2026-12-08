@@ -25,7 +25,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -381,7 +381,7 @@ public class Sculpting extends EnhancedCraftingSkill implements ItemCraftor, Men
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to sculpt a '@x1'.  Try \"sculpt list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to sculpt a '@x1'.  Try \"sculpt list\" for a list.",recipeName);
 				return false;
 			}
 
@@ -412,7 +412,7 @@ public class Sculpting extends EnhancedCraftingSkill implements ItemCraftor, Men
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);
@@ -489,6 +489,8 @@ public class Sculpting extends EnhancedCraftingSkill implements ItemCraftor, Men
 			else
 			if(buildingI instanceof Container)
 			{
+				if(buildingI instanceof Light)
+					((Light)buildingI).setDuration(capacity);
 				final String[] allTypes=CMParms.parseAny(misctype, "|", true).toArray(new String[0]);
 				if(buildingI instanceof Drink)
 				{
@@ -527,7 +529,7 @@ public class Sculpting extends EnhancedCraftingSkill implements ItemCraftor, Men
 			{
 				setRideBasis((Rideable)buildingI,misctype);
 			}
-			if(buildingI instanceof Light)
+			if((buildingI instanceof Light)&&(!(buildingI instanceof FuelConsumer)))
 			{
 				((Light)buildingI).setDuration(capacity);
 				if(buildingI instanceof Container)
@@ -553,7 +555,7 @@ public class Sculpting extends EnhancedCraftingSkill implements ItemCraftor, Men
 			&&(!CMLib.law().doesOwnThisProperty(mob,mob.location()))
 			&&((autoGenerate==0)||(!mob.isAttributeSet(Attrib.SYSOPMSGS))))
 			{
-				commonTelL(mob,"You are not allowed to build that here.");
+				commonFaiL(mob,commands,"You are not allowed to build that here.");
 				return false;
 			}
 			if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

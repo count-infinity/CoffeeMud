@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -99,8 +99,13 @@ public class Painting extends CommonSkill implements RecipeDriven
 		List<List<String>> V=(List<List<String>>)Resources.getResource("PARSED_RECIPE: "+getRecipeFilename());
 		if(V==null)
 		{
-			final StringBuffer str=new CMFile(Resources.buildResourcePath("skills")+getRecipeFilename(),null,CMFile.FLAG_LOGERRORS).text();
-			V=new ReadOnlyList<List<String>>(CMLib.utensils().loadRecipeList(str.toString(), true));
+			V = new Vector<List<String>>();
+			for(final CMFile F : CMFile.getExistingExtendedFiles(Resources.buildResourcePath("skills")+getRecipeFilename(),null,CMFile.FLAG_LOGERRORS))
+			{
+				final StringBuffer str = F.text();
+				V.addAll(CMLib.utensils().loadRecipeList(str.toString(), true));
+			}
+			V=new ReadOnlyList<List<String>>(V);
 			if(V.size()==0)
 				Log.errOut(ID(),"Recipes not found!");
 			Resources.submitResource("PARSED_RECIPE: "+getRecipeFilename(),V);
@@ -220,7 +225,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 			S=mob.amFollowing().session();
 		if(S==null)
 		{
-			commonTelL(mob,"I can't work! I need a player to follow!");
+			commonFaiL(mob,commands,"I can't work! I need a player to follow!");
 			return false;
 		}
 
@@ -230,7 +235,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 		{
 			if(!CMLib.law().doesOwnThisProperty(mob,mob.location()))
 			{
-				commonTelL(mob,"You need the owners permission to paint the walls here.");
+				commonFaiL(mob,commands,"You need the owners permission to paint the walls here.");
 				return false;
 			}
 		}
@@ -296,7 +301,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 			canvasI=mob.location().findItem(null,what);
 			if((canvasI==null)||(!CMLib.flags().canBeSeenBy(canvasI,mob)))
 			{
-				commonTelL(mob,"You don't see any canvases called '@x1' sitting here.",what);
+				commonFaiL(mob,commands,"You don't see any canvases called '@x1' sitting here.",what);
 				return false;
 			}
 			if((canvasI.material()!=RawMaterial.RESOURCE_COTTON)
@@ -304,7 +309,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 			&&(!canvasI.Name().toUpperCase().endsWith("CANVAS"))
 			&&(!canvasI.Name().toUpperCase().endsWith("SILKSCREEN")))
 			{
-				commonTelL(mob,"You cannot paint on '@x1'.",what);
+				commonFaiL(mob,commands,"You cannot paint on '@x1'.",what);
 				return false;
 			}
 
@@ -328,7 +333,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to paint a '@x1'.  Try \"paint list\" for a list.",recipeName);
+				commonFaiL(mob,commands,"You don't know how to paint a '@x1'.  Try \"paint list\" for a list.",recipeName);
 				return false;
 			}
 		}
@@ -344,7 +349,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 				building=CMClass.getItem("GenWallpaper");
 				building.setName(paintingKeyWords);
 				building.setDescription(paintingDesc);
-				building.setSecretIdentity(getBrand(mob));
+				building.setSecretIdentity(CMLib.ableParms().createCraftingBrand(mob));
 			}
 			else
 			if(session != null)
@@ -475,7 +480,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 				building.setBaseValue(canvasI.baseGoldValue()+(CMLib.dice().roll(1,CMath.s_int(foundRecipe.get(RCP_VALUE))+super.getXLEVELLevel(mob),0)));
 				building.setMaterial(canvasI.material());
 				building.basePhyStats().setLevel(canvasI.basePhyStats().level());
-				building.setSecretIdentity(getBrand(mob));
+				building.setSecretIdentity(CMLib.ableParms().createCraftingBrand(mob));
 				final String spell=foundRecipe.get(RCP_SPELL);
 				new CraftingSkill().addSpellsOrBehaviors(building,spell,new ArrayList<CMObject>(),new ArrayList<CMObject>());
 				canvasI.destroy();
@@ -580,8 +585,8 @@ public class Painting extends CommonSkill implements RecipeDriven
 								@Override
 								public void showPrompt()
 								{
-									session.println("^HName       :^N " + name);
-									session.println("^HDescription:^N " + desc);
+									session.println(L("^HName       :^N @x1",name));
+									session.println(L("^HDescription:^N @x1",desc));
 									session.promptPrint(L("\n\rIs this correct (Y/n)? "));
 								}
 
@@ -614,7 +619,7 @@ public class Painting extends CommonSkill implements RecipeDriven
 
 		if(building == null)
 		{
-			this.commonTelL(mob,"I have no idea what I'm doing.");
+			this.commonFaiL(mob,commands,"I have no idea what I'm doing.");
 			return false;
 		}
 

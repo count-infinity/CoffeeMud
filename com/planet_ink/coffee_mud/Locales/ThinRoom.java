@@ -21,7 +21,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -107,7 +107,6 @@ public class ThinRoom implements Room
 	{
 		return Tickable.STATUS_NOT;
 	}
-
 
 	protected String	roomID	= "";
 	protected Area		myArea	= null;
@@ -204,17 +203,6 @@ public class ThinRoom implements Room
 		return empty;
 	}
 
-	@Override
-	public void toggleMobility(final boolean onoff)
-	{
-	}
-
-	@Override
-	public boolean getMobility()
-	{
-		return true;
-	}
-
 	protected volatile boolean	recurse	= false;
 
 	@Override
@@ -264,7 +252,7 @@ public class ThinRoom implements Room
 					{
 						CMLib.database().DBReadRoomExits(roomID,myR,false);
 						CMLib.database().DBReadContent(roomID,myR,true);
-						myR.getArea().fillInAreaRoom(R);
+						myR.getArea().fillInAreaRoom(myR);
 						if(CMath.bset(myR.getArea().flags(),Area.FLAG_THIN))
 							myR.setExpirationDate(System.currentTimeMillis()+WorldMap.ROOM_EXPIRATION_MILLIS);
 					}
@@ -381,6 +369,19 @@ public class ThinRoom implements Room
 		if(direction<rooms.length)
 			return rooms[direction];
 		return null;
+	}
+
+
+	@Override
+	public boolean isRoomInDirCached(final int direction)
+	{
+		if(direction<rooms.length)
+		{
+			if(rooms[direction]==null)
+				return false;
+			return !(rooms[direction] instanceof ThinRoom);
+		}
+		return false;
 	}
 
 	@Override
@@ -934,6 +935,29 @@ public class ThinRoom implements Room
 		return 0;
 	}
 
+	@Override
+	public void addTag(final String tag)
+	{
+	}
+
+	@Override
+	public void delTag(final String tag)
+	{
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Enumeration<String> tags()
+	{
+		return EmptyEnumeration.INSTANCE;
+	}
+
+	@Override
+	public boolean hasTag(final String tag)
+	{
+		return false;
+	}
+
 	private static final Enumeration<Behavior> emptyBehaviors = new EmptyEnumeration<Behavior>();
 
 	@Override
@@ -1022,7 +1046,7 @@ public class ThinRoom implements Room
 	@Override
 	public String L(final String str, final String... xs)
 	{
-		return CMLib.lang().fullSessionTranslation(str, xs);
+		return CMLib.lang().fullSessionTranslation(getClass(), str, xs);
 	}
 
 	@Override

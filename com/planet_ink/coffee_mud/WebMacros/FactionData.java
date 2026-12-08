@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -718,9 +718,11 @@ public class FactionData extends StdWebMacro
 							{
 								str.append("<OPTION VALUE=\""+val+"\" SELECTED>"+CMStrings.limit(val, 20));
 								str.append("</SELECT>");
+								str.append(AbilityParmsCheck.helpLink("AFFBEHAV"+showNum));
 								str.append("</TD><TD VALIGN=TOP>");
 								val=""+httpReq.getUrlParameter("AFFBEHAVPARM"+num);
-								str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVPARM"+showNum+" SIZE=20 VALUE=\""+htmlOutgoingFilter(val)+"\">");
+								str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVPARM"+showNum+" SIZE=20 VALUE=\""+htmlOutgoingFilter(val)+"\""
+										+AbilityParmsCheck.parmsEditorAttrs("AFFBEHAV"+showNum)+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 								str.append("</TD><TD VALIGN=TOP>");
 								val=""+httpReq.getUrlParameter("AFFBEHAVMASK"+num);
 								str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVMASK"+showNum+" SIZE=20 VALUE=\""+htmlOutgoingFilter(val)+"\">");
@@ -745,7 +747,8 @@ public class FactionData extends StdWebMacro
 					}
 					str.append("</SELECT>");
 					str.append("</TD><TD VALIGN=TOP>");
-					str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVPARM"+showNum+" SIZE=20 VALUE=\"\">");
+					str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVPARM"+showNum+" SIZE=20 VALUE=\"\""
+							+AbilityParmsCheck.parmsEditorAttrs("AFFBEHAV"+showNum)+" ONKEYUP=\"EditBdata(this);\" ONCHANGE=\"EditBdata(this);\">");
 					str.append("</TD><TD VALIGN=TOP>");
 					str.append("<INPUT TYPE=TEXT NAME=AFFBEHAVMASK"+showNum+" SIZE=20 VALUE=\"\">");
 					str.append("</TD></TR>");

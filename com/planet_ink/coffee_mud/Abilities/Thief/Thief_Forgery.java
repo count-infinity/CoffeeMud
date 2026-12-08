@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,23 +78,6 @@ public class Thief_Forgery extends ThiefSkill
 	public String[] triggerStrings()
 	{
 		return triggerStrings;
-	}
-
-	protected String getBrand(final Item buildingI)
-	{
-		if(buildingI != null)
-		{
-			final int x=buildingI.rawSecretIdentity().indexOf(ItemCraftor.CRAFTING_BRAND_STR_PREFIX);
-			if(x>=0)
-			{
-				final int y=buildingI.rawSecretIdentity().indexOf('.',x+ItemCraftor.CRAFTING_BRAND_STR_PREFIX.length());
-				if(y>=0)
-				{
-					return buildingI.rawSecretIdentity().substring(x,y);
-				}
-			}
-		}
-		return "";
 	}
 
 	@Override
@@ -193,7 +176,7 @@ public class Thief_Forgery extends ThiefSkill
 			final Item forgeI=mob.findItem(null, forgeWhat);
 			if((forgeI!=null)
 			&&(CMLib.flags().canBeSeenBy(target,mob))
-			&&(getBrand(forgeI).length()>0))
+			&&(CMLib.ableParms().getCraftingBrand(forgeI).length()>0))
 			{
 				final RecipeDriven RA=(RecipeDriven)CMClass.getAbility("Painting");
 				boolean found=false;

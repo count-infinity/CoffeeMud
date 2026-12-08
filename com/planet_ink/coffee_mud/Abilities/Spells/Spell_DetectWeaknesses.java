@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2011-2024 Bo Zimmerman
+   Copyright 2011-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -168,6 +168,12 @@ public class Spell_DetectWeaknesses extends Spell
 	}
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "([STRING(prompt=Victim/colh=Victim).. ])";
+	}
+
+	@Override
 	public boolean invoke(final MOB mob, final List<String> commands, final Physical givenTarget, final boolean auto, final int asLevel)
 	{
 		MOB target=mob;
@@ -175,13 +181,13 @@ public class Spell_DetectWeaknesses extends Spell
 			target=(MOB)givenTarget;
 		if(!target.isInCombat())
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> not in combat."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> not in combat."), commands);
 			return false;
 		}
 
 		if(target.fetchEffect(this.ID())!=null)
 		{
-			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> target."));
+			failureTell(mob,target,auto,L("<S-NAME> <S-IS-ARE> already knowledgable about <S-HIS-HER> target."), commands);
 			return false;
 		}
 

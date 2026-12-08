@@ -1,14 +1,10 @@
 package com.planet_ink.coffee_mud.Libraries;
-import com.planet_ink.coffee_mud.core.exceptions.BadEmailAddressException;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.CMProps.Str;
 import com.planet_ink.coffee_mud.core.CMSecurity.DbgFlag;
-import com.planet_ink.coffee_mud.core.MiniJSON.MJSONException;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.CharCreationLibrary.LoginSession;
-import com.planet_ink.coffee_mud.Libraries.interfaces.PlayerLibrary.ThinPlayer;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
 import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
@@ -27,7 +23,7 @@ import java.util.Map.Entry;
 import java.lang.ref.WeakReference;
 import java.math.*;
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -49,24 +45,31 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		return "CoffeeDark";
 	}
 	protected static final double		ZERO_ALMOST				= 0.000001;
-	protected static final BigDecimal	ZERO					= BigDecimal.valueOf(0.0);
-	protected static final BigDecimal	ALMOST_ZERO				= BigDecimal.valueOf(ZERO_ALMOST);
-	protected static final BigDecimal	ONE						= BigDecimal.valueOf(1L);
-	protected static final BigDecimal	MIN_ONE					= BigDecimal.valueOf(-1L);
-	protected static final BigDecimal	TWO						= BigDecimal.valueOf(2L);
-	protected static final BigDecimal	FOUR					= BigDecimal.valueOf(4L);
-	protected static final BigDecimal	TEN						= BigDecimal.valueOf(10L);
-	protected static final BigDecimal	ONE_THOUSAND			= BigDecimal.valueOf(1000);
-	protected static final double		PI_ALMOST				= Math.PI - ZERO_ALMOST;
-	protected static final double		PI_TIMES_2_ALMOST		= Math.PI * 2.0 - ZERO_ALMOST;
 	protected static final double		PI_TIMES_2				= Math.PI * 2.0;
-	protected static final double		PI_BY_2					= Math.PI / 2.0;
-	protected static final double		PI_BY_12				= Math.PI / 12.0;
-	protected static final double		PI_TIMES_1ANDAHALF		= Math.PI * 1.5;
-	protected final int					QUADRANT_WIDTH			= 10;
 
-	protected final RTree<SpaceObject>			space		= new RTree<SpaceObject>();
-	protected final Map<String, BoundedCube>	sectorMap	= new Hashtable<String, BoundedCube>();
+	protected final int									QUADRANT_WIDTH	= 10;
+	protected long										tickCounter		= 0;
+	protected final RTree<SpaceObject>					space			= new RTree<SpaceObject>();
+	protected final Map<String, BoundedCube>			sectorMap		= new Hashtable<String, BoundedCube>();
+	protected final Map<SpaceObject, GravityCacheEntry>	gravCache		= new Hashtable<SpaceObject, GravityCacheEntry>();
+
+	private static class GravityCacheEntry
+	{
+		public final long	tick;
+		public double		accel;
+		public Dir3D		dir;
+
+		private GravityCacheEntry(final double a, final Dir3D d, final long tick)
+		{
+			accel = a;
+			dir = d;
+			this.tick = tick;
+		}
+		private GravityCacheEntry(final long tick)
+		{
+			this(0.0,null,tick);
+		}
+	}
 
 	private static Filterer<Area> planetsAreaFilter=new Filterer<Area>()
 	{
@@ -96,13 +99,11 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public void addObjectToSpace(final SpaceObject O, final long[] coords)
+	public void addObjectToSpace(final SpaceObject O, final Coord3D coords)
 	{
 		synchronized(space)
 		{
-			O.coordinates()[0]=coords[0];
-			O.coordinates()[1]=coords[1];
-			O.coordinates()[2]=coords[2];
+			O.setCoords(coords.copyOf());
 			space.insert(O); // won't accept dups, so is ok
 		}
 	}
@@ -123,16 +124,24 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public long getDistanceFrom(final long[] coord1, final long[] coord2)
+	public long getDistanceFrom(final Coord3D coord1, final Coord3D coord2)
 	{
-		final BigInteger coord_0 = BigInteger.valueOf(coord1[0]).subtract(BigInteger.valueOf(coord2[0]));
-		final BigInteger coord_0m = coord_0.multiply(coord_0);
-		final BigInteger coord_1 = BigInteger.valueOf(coord1[1]).subtract(BigInteger.valueOf(coord2[1]));
-		final BigInteger coord_1m = coord_1.multiply(coord_1);
-		final BigInteger coord_2 = BigInteger.valueOf(coord1[2]).subtract(BigInteger.valueOf(coord2[2]));
-		final BigInteger coord_2m = coord_2.multiply(coord_2);
-		final BigInteger coords_all = coord_0m.add(coord_1m).add(coord_2m);
+		final BigDecimal coord_0 = coord1.x().subtract(coord2.x());
+		final BigDecimal coord_0m = coord_0.multiply(coord_0);
+		final BigDecimal coord_1 = coord1.y().subtract(coord2.y());
+		final BigDecimal coord_1m = coord_1.multiply(coord_1);
+		final BigDecimal coord_2 = coord1.z().subtract(coord2.z());
+		final BigDecimal coord_2m = coord_2.multiply(coord_2);
+		final BigDecimal coords_all = coord_0m.add(coord_1m).add(coord_2m);
 		return Math.round(Math.sqrt(coords_all.doubleValue()));
+	}
+
+	@Override
+	public boolean isCollinear(final SpaceObject a, final SpaceObject b, final SpaceObject c, final double tol)
+	{
+		final Dir3D ab = getDirection(a, b);
+		final Dir3D bc = getDirection(b, c);
+		return getAngleDelta(ab, bc) < tol;
 	}
 
 	@Override
@@ -142,103 +151,118 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public double[][] getPerpendicularAngles(final double[] angle)
+	public Dir3D[] getPerpendicularAngles(final Dir3D angle)
 	{
-		final List<double[]> set = new ArrayList<double[]>(5);
-		if(angle[1]>PI_BY_2)
-			set.add(new double[] { angle[0], angle[1] - PI_BY_2 });
+		final List<Dir3D> set = new ArrayList<Dir3D>(5);
+		if(angle.z().compareTo(BigCMath.PI_BY_2)>=0)
+			set.add(new Dir3D( angle.xy(), angle.z().subtract(BigCMath.PI_BY_2)));
 		else
-		if(angle[1]<PI_BY_2)
-			set.add(new double[] { angle[0], angle[1] + PI_BY_2 });
+			set.add(new Dir3D ( angle.xy(), angle.z().add(BigCMath.PI_BY_2) ));
 
-		final double angle10 = angle[1] > PI_BY_2 ?  angle[1] - PI_BY_2 : PI_BY_2 - angle[1];
-		double angle00 = angle[0] + PI_BY_2;
-		if(angle00 >= PI_TIMES_2)
-			angle00 = angle00 - PI_TIMES_2;
-		set.add(new double[] {angle00, angle10 });
+		final BigDecimal angle10 = angle.z().compareTo(BigCMath.PI_BY_2) > 0 ?  angle.z().subtract(BigCMath.PI_BY_2) : BigCMath.PI_BY_2.subtract(angle.z());
+		BigDecimal angle00 = angle.xy().add(BigCMath.PI_BY_2);
+		if(angle00.compareTo(BigCMath.PI_TIMES_2) >=0)
+			angle00 = angle00.subtract(BigCMath.PI_TIMES_2);
+		set.add(new Dir3D (angle00, angle10 ));
 
-		double angle01 = angle[0] + Math.PI;
-		if(angle01 >= PI_TIMES_2)
-			angle01 = angle01 - PI_TIMES_2;
-		set.add(new double[] {angle01, PI_BY_2});
+		BigDecimal angle01 = angle.xy().add(BigCMath.PI);
+		if(angle01.compareTo(BigCMath.PI_TIMES_2) >=0)
+			angle01 = angle01.subtract(BigCMath.PI_TIMES_2);
+		set.add(new Dir3D(angle01, BigCMath.PI_BY_2));
 
-		double angle02 = angle[0] - PI_BY_2;
-		if(angle02 < 0)
-			angle02 = angle02 + PI_TIMES_2;
-		set.add(new double[] {angle02, angle10 });
+		BigDecimal angle02 = angle.xy().subtract(BigCMath.PI_BY_2);
+		if(angle02.compareTo(BigCMath.ZERO) < 0)
+			angle02 = angle02.add(BigCMath.PI_TIMES_2);
+		set.add(new Dir3D (angle02, angle10 ));
 
+		final BigDecimal angle03 = angle.xy().add(BigCMath.PI_BY_4);
+		set.add(new Dir3D(angle03.compareTo(BigCMath.PI_TIMES_2) >= 0 ?
+				angle03.subtract(BigCMath.PI_TIMES_2) : angle03, angle10));
+		final BigDecimal angle04 = angle.xy().subtract(BigCMath.PI_BY_4);
+		set.add(new Dir3D(angle04.compareTo(BigCMath.ZERO) < 0 ?
+				angle04.add(BigCMath.PI_TIMES_2) : angle04, angle10));
 		set.add(CMLib.space().getOppositeDir(angle));
-		return set.toArray(new double[set.size()][]);
+		return set.toArray(new Dir3D[set.size()]);
 	}
 
 	@Override
-	public long[][] getPerpendicularPoints(final long[] origin, final double[] angle, final long distance)
+	public Coord3D[] getPerpendicularPoints(final Coord3D origin, final Dir3D angle, final long distance)
 	{
-		final double[][] angles = getPerpendicularAngles(angle);
-		final long[][] points = new long[angles.length][3];
+		final Dir3D[] angles = getPerpendicularAngles(angle);
+		final Coord3D[] points = new Coord3D[angles.length];
 		for(int i=0;i<angles.length;i++)
 		{
-			final double[] a = angles[i];
+			final Dir3D a = angles[i];
 			points[i] = moveSpaceObject(origin, a, distance);
 		}
 		return points;
 	}
 
-	protected BigDecimal getBigDistanceFrom(final long[] coord1, final long[] coord2)
+	protected BigDecimal getBigDistanceFrom(final Coord3D coord1, final Coord3D coord2)
 	{
-		final BigDecimal coord_0 = BigDecimal.valueOf(coord1[0]).subtract(BigDecimal.valueOf(coord2[0]));
+		final BigDecimal coord_0 = coord1.x().subtract(coord2.x());
 		final BigDecimal coord_0m = coord_0.multiply(coord_0);
-		final BigDecimal coord_1 = BigDecimal.valueOf(coord1[1]).subtract(BigDecimal.valueOf(coord2[1]));
+		final BigDecimal coord_1 = coord1.y().subtract(coord2.y());
 		final BigDecimal coord_1m = coord_1.multiply(coord_1);
-		final BigDecimal coord_2 = BigDecimal.valueOf(coord1[2]).subtract(BigDecimal.valueOf(coord2[2]));
+		final BigDecimal coord_2 = coord1.z().subtract(coord2.z());
 		final BigDecimal coord_2m = coord_2.multiply(coord_2);
 		final BigDecimal coords_all = coord_0m.add(coord_1m).add(coord_2m);
-		final BigDecimal val = bigSqrt(coords_all);
+		final BigDecimal val = BigCMath.sqrt(coords_all);
 		return val;
 	}
 
 	@Override
-	public String getSectorName(final long[] coords)
+	public String getSectorName(final Coord3D coords)
 	{
-		final String[] xsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_X_NAMES);
-		final String[] ysecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Y_NAMES);
-		final String[] zsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Z_NAMES);
+		final String[] xsecs = CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_X_NAMES);
+		final String[] ysecs = CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Y_NAMES);
+		final String[] zsecs = CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Z_NAMES);
 
-		final long dmsPerXSector = (SpaceObject.Distance.GalaxyRadius.dm / (xsecs.length)) * 2L;
-		final long dmsPerYSector = (SpaceObject.Distance.GalaxyRadius.dm / (ysecs.length)) * 2L;
-		final long dmsPerZSector = (SpaceObject.Distance.GalaxyRadius.dm / (zsecs.length)) * 2L;
+		final int xOffset = xsecs.length / 2;
+		final int yOffset = ysecs.length / 2;
+		final int zOffset = zsecs.length / 2;
+		if ((xOffset * 2 != xsecs.length) || (yOffset * 2 != ysecs.length) || (zOffset * 2 != zsecs.length))
+			throw new IllegalStateException("Sector name lists must have even lengths for symmetry");
 
-		final long secDeX = coords[0] / dmsPerXSector;
-		final long secDeY = coords[1] / dmsPerYSector;
-		final long secDeZ = coords[2] / dmsPerZSector;
+		// size of each sector in distance-measure units, covering only -R..+R
+		final long dmsPerXSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / xsecs.length;
+		final long dmsPerYSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / ysecs.length;
+		final long dmsPerZSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / zsecs.length;
 
-		final StringBuilder sectorName = new StringBuilder("");
-		sectorName.append(xsecs[(int)secDeX + xsecs.length/2]).append(" ");
-		sectorName.append(ysecs[(int)secDeY + ysecs.length/2]).append(" ");
-		sectorName.append(zsecs[(int)secDeZ + zsecs.length/2]);
-		return sectorName.toString();
+		// which sector index the coord falls into
+		final long secDeX = coords.x().longValue() / dmsPerXSector;
+		final long secDeY = coords.y().longValue() / dmsPerYSector;
+		final long secDeZ = coords.z().longValue() / dmsPerZSector;
+
+		// shift by offset so 0 is centered, wrap safely into bounds
+		final int fSecDeX = Math.floorMod((int) (secDeX + xOffset), xsecs.length);
+		final int fSecDeY = Math.floorMod((int) (secDeY + yOffset), ysecs.length);
+		final int fSecDeZ = Math.floorMod((int) (secDeZ + zOffset), zsecs.length);
+
+		return xsecs[fSecDeX] + " " + ysecs[fSecDeY] + " " + zsecs[fSecDeZ];
 	}
 
 	@Override
-	public long[] getInSectorCoords(final long[] coords)
+	public Coord3D getInSectorCoords(final Coord3D coords)
 	{
 		final String[] xsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_X_NAMES);
 		final String[] ysecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Y_NAMES);
 		final String[] zsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Z_NAMES);
 
-		final long dmsPerXSector = (SpaceObject.Distance.GalaxyRadius.dm / (xsecs.length)) * 2L;
-		final long dmsPerYSector = (SpaceObject.Distance.GalaxyRadius.dm / (ysecs.length)) * 2L;
-		final long dmsPerZSector = (SpaceObject.Distance.GalaxyRadius.dm / (zsecs.length)) * 2L;
+		final long dmsPerXSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / xsecs.length;
+		final long dmsPerYSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / ysecs.length;
+		final long dmsPerZSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / zsecs.length;
 
-		final long[] sectorCoords = coords.clone();
-		for(int i=0;i<sectorCoords.length;i++)
-		{
-			if(sectorCoords[i]<0)
-				sectorCoords[i]*=-1;
-		}
-		sectorCoords[0] = (sectorCoords[0] % dmsPerXSector);
-		sectorCoords[1] = (sectorCoords[1] % dmsPerYSector);
-		sectorCoords[2] = (sectorCoords[2] % dmsPerZSector);
+		final Coord3D sectorCoords = coords.copyOf();
+		if(sectorCoords.x().longValue()<0)
+			sectorCoords.x(sectorCoords.x().negate());
+		if(sectorCoords.y().longValue()<0)
+			sectorCoords.y(sectorCoords.y().negate());
+		if(sectorCoords.z().longValue()<0)
+			sectorCoords.z(sectorCoords.z().negate());
+		sectorCoords.x(sectorCoords.x().longValue() % dmsPerXSector);
+		sectorCoords.y(sectorCoords.y().longValue() % dmsPerYSector);
+		sectorCoords.z(sectorCoords.z().longValue() % dmsPerZSector);
 		return sectorCoords;
 	}
 
@@ -252,37 +276,32 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 			final String[] xsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_X_NAMES);
 			final String[] ysecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Y_NAMES);
 			final String[] zsecs=CMProps.getListFileStringList(CMProps.ListFile.TECH_SECTOR_Z_NAMES);
+			final int xOffset = xsecs.length / 2;
+			final int yOffset = ysecs.length / 2;
+			final int zOffset = zsecs.length / 2;
+			if (xOffset * 2 != xsecs.length || yOffset * 2 != ysecs.length || zOffset * 2 != zsecs.length)
+				throw new IllegalStateException("Sector name lists must have even lengths for symmetry");
 
-			final long dmsPerXSector = (SpaceObject.Distance.GalaxyRadius.dm / (xsecs.length)) * 2L;
-			final long dmsPerYSector = (SpaceObject.Distance.GalaxyRadius.dm / (ysecs.length)) * 2L;
-			final long dmsPerZSector = (SpaceObject.Distance.GalaxyRadius.dm / (zsecs.length)) * 2L;
-			for(long x=0;x<SpaceObject.Distance.GalaxyRadius.dm-dmsPerXSector;x+=dmsPerXSector)
+			final long dmsPerXSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / xsecs.length;
+			final long dmsPerYSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / ysecs.length;
+			final long dmsPerZSector = (2L * SpaceObject.Distance.GalaxyRadius.dm) / zsecs.length;
+
+			for (long x = -SpaceObject.Distance.GalaxyRadius.dm; x < SpaceObject.Distance.GalaxyRadius.dm; x += dmsPerXSector)
 			{
-				for(long y=0;y<SpaceObject.Distance.GalaxyRadius.dm-dmsPerYSector;y+=dmsPerYSector)
+				final long maxX = Math.min(x + dmsPerXSector, SpaceObject.Distance.GalaxyRadius.dm);
+				for (long y = -SpaceObject.Distance.GalaxyRadius.dm; y < SpaceObject.Distance.GalaxyRadius.dm; y += dmsPerYSector)
 				{
-					for(long z=0;z<SpaceObject.Distance.GalaxyRadius.dm-dmsPerZSector;z+=dmsPerZSector)
+					final long maxY = Math.min(y + dmsPerYSector, SpaceObject.Distance.GalaxyRadius.dm);
+					for (long z = -SpaceObject.Distance.GalaxyRadius.dm; z < SpaceObject.Distance.GalaxyRadius.dm; z += dmsPerZSector)
 					{
-						final long[] coords = new long[] {x, y, z};
-						final BoundedCube cube = new BoundedCube(x,x+dmsPerXSector,y,y+dmsPerYSector,z,z+dmsPerZSector);
+						final long maxZ = Math.min(z + dmsPerZSector, SpaceObject.Distance.GalaxyRadius.dm);
+
+						final Coord3D coords = new Coord3D(new long[] { x, y, z });
+						final BoundedCube cube = new BoundedCube(x, maxX, y, maxY, z, maxZ);
 						final String name = getSectorName(coords);
-						if(tempMap.containsKey(name) || (coords[2]<0L))
-							Log.errOut("Argh!");
-						else
-							tempMap.put(name, cube);
-					}
-				}
-			}
-			for(long x=dmsPerXSector;x<SpaceObject.Distance.GalaxyRadius.dm-dmsPerXSector;x+=dmsPerXSector)
-			{
-				for(long y=dmsPerYSector;y<SpaceObject.Distance.GalaxyRadius.dm-dmsPerYSector;y+=dmsPerYSector)
-				{
-					for(long z=dmsPerZSector;z<SpaceObject.Distance.GalaxyRadius.dm-dmsPerZSector;z+=dmsPerZSector)
-					{
-						final long[] coords = new long[] {-x, -y, -z};
-						final BoundedCube cube = new BoundedCube(-x,-x+dmsPerXSector,-y,-y+dmsPerYSector,-z,-z+dmsPerZSector);
-						final String name = getSectorName(coords);
-						if(tempMap.containsKey(name) || (coords[2]>0L))
-							Log.errOut("Argh!!");
+
+						if (tempMap.containsKey(name))
+							Log.errOut("Duplicate sector name: " + name);
 						else
 							tempMap.put(name, cube);
 					}
@@ -294,16 +313,16 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public void accelSpaceObject(final SpaceObject O, final double[] accelDirection, final double newAcceleration)
+	public void accelSpaceObject(final SpaceObject O, final Dir3D accelDirection, final double newAcceleration)
 	{
 		final double newSpeed = accelSpaceObject(O.direction(),O.speed(),accelDirection,newAcceleration);
 		O.setSpeed(newSpeed);
 	}
 
 	@Override
-	public double getAngleDelta(final double[] fromAngle, final double[] toAngle)
+	public double getAngleDelta(final Dir3D fromAngle, final Dir3D toAngle)
 	{
-		if(Arrays.equals(fromAngle,  toAngle))
+		if(fromAngle.equals(toAngle))
 			return 0.0;
 		final BigVector from;
 		try
@@ -312,274 +331,228 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		}
 		catch(final Exception e)
 		{
-			Log.errOut("AngleDelta",(fromAngle[0]+","+fromAngle[1]));
+			Log.errOut("AngleDelta",(fromAngle.xy()+","+fromAngle.z()));
 			Log.errOut("AngleDelta",e);
 			return 0.0;
 		}
 		final BigVector to = new BigVector(toAngle).sphereToCartesian();
 		BigDecimal dotProd = from.dotProduct(to);
-		if(dotProd.compareTo(ONE)>0)
-			dotProd=TWO.subtract(dotProd);
-		if(dotProd.compareTo(MIN_ONE)<0)
-			dotProd=MIN_ONE.multiply(dotProd).subtract(TWO);
-		//final BigDecimal fromag = from.magnitude();
-		//final BigDecimal tomag = to.magnitude();
-		final double finalDelta = Math.acos(dotProd.doubleValue());
+		if(dotProd.compareTo(BigCMath.ONE)>0)
+			dotProd=BigCMath.ONE;
+		if(dotProd.compareTo(BigCMath.MIN_ONE)<0)
+			dotProd=BigCMath.MIN_ONE;
+		final double finalDelta = BigCMath.acos(dotProd).doubleValue();
 		if(Double.isNaN(finalDelta) || Double.isInfinite(finalDelta))
 		{
-			Log.errOut("NaN finalDelta = "+ finalDelta+"= ("+fromAngle[0]+","+fromAngle[1]+") -> ("+toAngle[0]+","+toAngle[1]+")");
+			Log.errOut("NaN finalDelta = "+ finalDelta+"= ("+fromAngle.xy()+","+fromAngle.z()+") -> ("+toAngle.xy()+","+toAngle.z()+")");
 			Log.errOut("NaN dotprod = " + dotProd+", from = " + from + ", to=" +to);
 			throw new java.lang.IllegalArgumentException();
 		}
 		return finalDelta;
 	}
 
-	@Override
-	public double[] getMiddleAngle(final double[] angle1, final double[] angle2)
+	protected BigDecimal getShortestYawDelta(final BigDecimal correctAngle, final BigDecimal wrongAngle)
 	{
-		final double[] middleAngle = new double[] {angle1[0], angle1[1]};
-		if(angle1[0] != angle2[0])
+		BigDecimal xyd = correctAngle.subtract(wrongAngle);
+		final int zcp = xyd.compareTo(BigCMath.ZERO);
+		final boolean add;
+		add = ((zcp>0) && (xyd.compareTo(BigCMath.PI)>0))
+			||((zcp<0) && (xyd.compareTo(BigCMath.PI.negate())>0));
+		if(add)
 		{
-			final double xy1 = Math.max(angle1[0], angle2[0]);
-			final double xy2 = (xy1 == angle1[0]) ? angle2[0] : angle1[0];
-			if(xy2<(xy1-Math.PI))
-				middleAngle[0] = ((PI_TIMES_2-xy1)+xy2)/2.0;
+			if(zcp<0)
+				xyd = wrongAngle.subtract(correctAngle);
 			else
-				middleAngle[0] = (xy1 + xy2)/2.0;
+				xyd = BigCMath.PI_TIMES_2.subtract(correctAngle).add(wrongAngle);
 		}
-		middleAngle[1]=(angle1[1]+angle2[1])/2.0;
-		/*
-		final double x1=Math.sin(angle1[1])*Math.cos(angle1[0]);
-		final double y1=Math.sin(angle1[1])*Math.sin(angle1[0]);
-		final double z1=Math.cos(angle1[1]);
-		final double x2=Math.sin(angle2[1])*Math.cos(angle2[0]);
-		final double y2=Math.sin(angle2[1])*Math.sin(angle2[0]);
-		final double z2=Math.cos(angle2[1]);
-		final double xSum = (x1 + x2);
-		final double ySum = (y1 + y2);
-		final double zSum = (z1 + z2);
-		middleAngle[0] = Math.atan2(ySum, xSum);
-		if(middleAngle[0] < 0)
-			middleAngle[0] += PI_TIMES_2;
-		middleAngle[1] = Math.acos(zSum);
-		}
-		*/
-		return middleAngle;
+		else
+		if(zcp<0)
+			xyd = BigCMath.PI_TIMES_2.subtract(wrongAngle).add(correctAngle);
+		return add?xyd:xyd.negate();
 	}
 
 	@Override
-	public double[] getOffsetAngle(final double[] correctAngle, final double[] wrongAngle)
+	public Dir3D getMiddleAngle(final Dir3D angle1, final Dir3D angle2)
 	{
-		final double[] offsetAngles = new double[] {correctAngle[0], correctAngle[1]};
-		if(correctAngle[0] != wrongAngle[0])
+		final BigVector v1 = new Dir3D(angle1).sphereToCartesian();
+		final BigVector v2 = new Dir3D(angle2).sphereToCartesian();
+		final BigVector sum = v1.add(v2);
+		final BigDecimal mag = sum.magnitude();
+		if (mag.compareTo(BigCMath.ZERO) == 0)
+			return angle1.copyOf(); // fallback if perfect cancel
+		final BigVector unit = sum.scalarProduct(BigCMath.ONE.divide(mag, BigVector.SCALE, BigVector.ROUND));
+		final double[] unitDoubles = unit.toDoubles();
+		final double yaw = Math.atan2(unitDoubles[1], unitDoubles[0]);
+		final double pitch = Math.acos(Math.max(-1.0, Math.min(1.0, unitDoubles[2])));
+		return new Dir3D(BigDecimal.valueOf(yaw), BigDecimal.valueOf(pitch));
+	}
+
+	@Override
+	public Dir3D getOffsetAngle(final Dir3D correctAngle, final Dir3D wrongAngle)
+	{
+		final Dir3D offsetAngles = new Dir3D (correctAngle.xy(), correctAngle.z());
+		if(!correctAngle.xy().equals(wrongAngle.xy()))
 		{
-			final double xy1 = Math.max(correctAngle[0], wrongAngle[0]);
-			final double xy2 = (xy1 == correctAngle[0]) ? wrongAngle[0] : correctAngle[0];
-			if(xy2<(xy1-Math.PI))
-				offsetAngles[0] = (PI_TIMES_2-xy1)+xy2;
-			else
-				offsetAngles[0] = xy1 - xy2;
-			if((wrongAngle[0] > correctAngle[0])
-			&&((wrongAngle[0]-correctAngle[0]) < Math.PI))
-			{
-				offsetAngles[0] = correctAngle[0] - offsetAngles[0];
-				if(offsetAngles[0] < 0)
-					offsetAngles[0] += PI_TIMES_2;
-			}
-			else
-			{
-				offsetAngles[0] = correctAngle[0] + offsetAngles[0];
-				if(offsetAngles[0] >= PI_TIMES_2)
-					offsetAngles[0] -= PI_TIMES_2;
-			}
+			final BigDecimal xyd = getShortestYawDelta(correctAngle.xy(),wrongAngle.xy());
+			offsetAngles.xy(offsetAngles.xy().subtract(xyd));
 		}
-		if(correctAngle[1] != wrongAngle[1])
+		if(!correctAngle.z().equals(wrongAngle.z()))
 		{
-			final double xy1 = Math.max(correctAngle[1], wrongAngle[1]);
-			final double xy2 = (xy1 == correctAngle[1]) ? wrongAngle[1] : correctAngle[1];
-			offsetAngles[1] = xy1 - xy2;
-			if(wrongAngle[1] > correctAngle[1])
-				offsetAngles[1] = correctAngle[1] - offsetAngles[1];
+			final BigDecimal xy1 = correctAngle.z().compareTo(wrongAngle.z())>0?correctAngle.z():wrongAngle.z();
+			final BigDecimal xy2 = xy1.equals(correctAngle.z()) ? wrongAngle.z() : correctAngle.z();
+			offsetAngles.z(xy1.subtract(xy2));
+			if(wrongAngle.z().compareTo(correctAngle.z()) > 0)
+				offsetAngles.z(correctAngle.z().subtract(offsetAngles.z()));
 			else
-				offsetAngles[1] = correctAngle[1] + offsetAngles[1];
+				offsetAngles.z(correctAngle.z().add(offsetAngles.z()));
 		}
 		return offsetAngles;
 	}
 
 	@Override
-	public void applyAngleDiff(final double[] angle, final double[] delta)
+	public Dir3D getExaggeratedAngle(final Dir3D correctAngle, final Dir3D wrongAngle)
 	{
-		angle[0] += delta[0];
-		angle[1] += delta[1];
-		fixDirectionBounds(angle); // normalizing directions makes NO SENSE for a delta!
+		final Dir3D exaggAngle = new Dir3D (wrongAngle.xy(), wrongAngle.z());
+		if(!correctAngle.xy().equals(wrongAngle.xy()))
+		{
+			final BigDecimal xyd = getShortestYawDelta(correctAngle.xy(),wrongAngle.xy());
+			exaggAngle.xy(exaggAngle.xy().add(xyd));
+		}
+		if(!correctAngle.z().equals(wrongAngle.z()))
+		{
+			final BigDecimal zd = correctAngle.z().subtract(wrongAngle.z()).abs();
+			if(correctAngle.z().compareTo(wrongAngle.z())<0)
+				exaggAngle.z(exaggAngle.z().add(zd));
+			else
+				exaggAngle.z(exaggAngle.z().subtract(zd).abs());
+		}
+		return exaggAngle;
 	}
 
 	@Override
-	public double[] getAngleDiff(final double[] fromAngle, final double[] toAngle)
+	public void applyAngleDiff(final Dir3D angle, final Dir3D delta)
 	{
-		final double[] delta = new double[2];
-		delta[0] = toAngle[0] - fromAngle[0];
-		if(delta[0] > Math.PI)
-			delta[0] = -(CoffeeDark.PI_TIMES_2 - delta[0]);
+		angle.xy(angle.xy().add(delta.xy()));
+		angle.z(angle.z().add(delta.z()));
+	}
+
+	@Override
+	public Dir3D getAngleDiff(final Dir3D fromAngle, final Dir3D toAngle)
+	{
+		final Dir3D delta = new Dir3D(false); // not safe, because negatives OK
+		delta.xy(toAngle.xy().subtract(fromAngle.xy()));
+		if(delta.xy().compareTo(BigCMath.PI) > 0)
+			delta.xy(BigCMath.PI_TIMES_2.subtract(delta.xy()));
 		else
-		if(delta[0] < -Math.PI)
-			delta[0] = (CoffeeDark.PI_TIMES_2 + delta[0]);
-		delta[1] = toAngle[1] - fromAngle[1];
-		//fixDirectionBounds(delta); // normalizing directions makes NO SENSE for a delta!
+		if(delta.xy().compareTo(BigCMath.PI.negate()) < 0)
+			delta.xy(BigCMath.PI_TIMES_2.add(delta.xy()));
+		delta.z(toAngle.z().subtract(fromAngle.z()));
 		return delta;
 	}
 
 	@Override
-	public double accelSpaceObject(final double[] curDirection, final double curSpeed, final double[] accelDirection, final double newAcceleration)
+	public double accelSpaceObject(final Dir3D curDirection, final double curSpeed, final Dir3D accelDirection, final double newAcceleration)
 	{
 		if(newAcceleration <= 0.0)
 			return curSpeed;
 
-		fixDirectionBounds(curDirection);
-		final double curDirectionYaw = curDirection[0];
-		final double curDirectionPitch = curDirection[1];
+		final BigDecimal curDirectionYaw = curDirection.xy();
+		final BigDecimal curDirectionPitch = curDirection.z();
 
-		fixDirectionBounds(accelDirection);
-		final double accelDirectionYaw = accelDirection[0];
-		final double accelDirectionPitch = accelDirection[1];
+		final BigDecimal accelDirectionYaw = accelDirection.xy();
+		final BigDecimal accelDirectionPitch = accelDirection.z();
 
-		final double currentSpeed = curSpeed;
-		final double acceleration = newAcceleration;
+		final BigDecimal currentSpeed = BigDecimal.valueOf(curSpeed);
+		final BigDecimal acceleration = BigDecimal.valueOf(newAcceleration);
 
-		final double yawSign;
-		double yawDelta;
-		if(curDirectionYaw > accelDirectionYaw)
-		{
-			yawSign = -1.0;
-			yawDelta = (curDirectionYaw - accelDirectionYaw);
-		}
+		final BigDecimal anglesDelta =  BigDecimal.valueOf(getAngleDelta(curDirection, accelDirection));
+		if((anglesDelta.subtract(BigCMath.PI).abs().compareTo(BigCMath.ZERO_ALMOST)<=0)
+		&&(currentSpeed.compareTo(acceleration)>0))
+			return currentSpeed.subtract(acceleration).doubleValue();
+
+		final BigDecimal xyd = getShortestYawDelta(curDirectionYaw,accelDirectionYaw);
+		final BigDecimal yawSign = (xyd.signum() >= 0) ? BigCMath.ONE : BigCMath.MIN_ONE;
+		final BigDecimal yawDelta = xyd.abs();
+		final BigDecimal zd = curDirectionPitch.subtract(accelDirectionPitch);
+		final BigDecimal pitchSign = (zd.signum() >= 0) ? BigCMath.MIN_ONE : BigCMath.ONE;
+		final BigDecimal pitchDelta = zd.abs();
+		BigDecimal newDirectionYaw;
+		BigDecimal newDirectionPitch;
+		final BigDecimal deltaMultiplier =  Dir3D.sin(anglesDelta);//BigCMath.sqrt(Dir3D.sin(anglesDelta));
+		final BigDecimal yawMin =  BigCMath.max(BigCMath.ZERO,deltaMultiplier.multiply((BigCMath.POINT01.add(yawDelta.multiply(BigCMath.ONEPOINT01.subtract(BigDecimal.valueOf(Math.sin(curDirectionPitch.doubleValue()))))))));
+		BigDecimal accelerationMultiplier;
+		if(currentSpeed.compareTo(BigCMath.ZERO)==0)
+			accelerationMultiplier = BigCMath.ONE;
+		else
+		if(currentSpeed.compareTo(acceleration)<=0)
+			accelerationMultiplier = BigCMath.ONE;
 		else
 		{
-			yawSign = 1.0;
-			yawDelta = (accelDirectionYaw - curDirectionYaw);
+			accelerationMultiplier = acceleration.divide(currentSpeed,Dir3D.SCALE,RoundingMode.UP).multiply(deltaMultiplier,MathContext.DECIMAL128);
+			if((accelerationMultiplier.compareTo(BigCMath.POINT2)<0)
+			&&(anglesDelta.compareTo(BigCMath.PI_BY_2)<0))
+				accelerationMultiplier=BigCMath.POINT2;
 		}
-		// 350 and 10, diff = 340 + -360 = 20
-		if(yawDelta > Math.PI) // a delta is never more than 180 degrees
-			yawDelta=PI_TIMES_2-yawDelta;
-		final double pitchSign;
-		final double pitchDelta;
-		if(curDirectionPitch > accelDirectionPitch)
-		{
-			pitchSign = -1.0;
-			pitchDelta = (curDirectionPitch - accelDirectionPitch);
-		}
-		else
-		{
-			pitchSign = 1.0;
-			pitchDelta = (accelDirectionPitch - curDirectionPitch);
-		}
-		final double anglesDelta =  getAngleDelta(curDirection, accelDirection);
-		double newDirectionYaw;
-		double newDirectionPitch;
-		final double deltaMultiplier = Math.sin(anglesDelta);
-		final double yawMin =  deltaMultiplier * (0.1 + (yawDelta * (1.01-Math.sin(curDirectionPitch))));
-		final double accelerationMultiplier;
-		if(currentSpeed == 0.0)
-			accelerationMultiplier = 1.0;
-		else
-			accelerationMultiplier = (acceleration * 10.0 / currentSpeed) * deltaMultiplier;
-		if(yawDelta < yawMin)
+		if((yawDelta.compareTo(yawMin) <= 0))
 			newDirectionYaw = accelDirectionYaw;
 		else
 		{
-			double nearFinalYawDelta = Math.sin(yawDelta) * accelerationMultiplier;
-			if((nearFinalYawDelta < yawMin)&&(yawDelta > yawMin))
+			BigDecimal nearFinalYawDelta = Dir3D.sin(yawDelta).multiply(accelerationMultiplier,MathContext.DECIMAL128);
+			if((nearFinalYawDelta.compareTo(yawMin)<0)&&(yawDelta.compareTo(yawMin)>0))
 				nearFinalYawDelta = yawMin;
-			newDirectionYaw = curDirectionYaw + (nearFinalYawDelta * yawSign);
-			if((newDirectionYaw > 0.0) && ((PI_TIMES_2 - newDirectionYaw) < ZERO_ALMOST))
-				newDirectionYaw=0.0;
+			newDirectionYaw = curDirectionYaw.add(nearFinalYawDelta.multiply(yawSign));
 		}
-		final double pitchMin = 0.1;
-		if(pitchDelta <pitchMin)
+		final BigDecimal pitchMin = BigCMath.POINT1;
+		if(pitchDelta.compareTo(pitchMin)<=0)
 			newDirectionPitch = accelDirectionPitch;
 		else
 		{
-			double nearFinalPitchDelta = Math.sin(pitchDelta) * accelerationMultiplier;
-			if((nearFinalPitchDelta < pitchMin)&&(pitchDelta > pitchMin))
+			BigDecimal nearFinalPitchDelta = BigDecimal.valueOf(Math.sin(pitchDelta.doubleValue())).multiply(accelerationMultiplier);
+			if((nearFinalPitchDelta.compareTo(pitchMin)<0)&&(pitchDelta.compareTo(pitchMin)>0))
 				nearFinalPitchDelta = pitchMin;
-			newDirectionPitch = curDirectionPitch + (nearFinalPitchDelta * pitchSign);
+			newDirectionPitch = curDirectionPitch.add(nearFinalPitchDelta.multiply(pitchSign));
 		}
-		double newSpeed = currentSpeed + (acceleration * Math.cos(anglesDelta));
-		if(newSpeed < 0)
+		BigDecimal newSpeed = currentSpeed.add(acceleration.multiply(Dir3D.cos(anglesDelta)));
+		if(newSpeed.compareTo(BigCMath.ZERO)<0) // cos >=180deg is a negative number, so negative acceleration, new direction
 		{
-			newSpeed = -newSpeed;
+			newSpeed = newSpeed.negate();
 			newDirectionYaw = accelDirectionYaw;
 			newDirectionPitch = accelDirectionPitch;
 		}
-		curDirection[0]=newDirectionYaw;
-		curDirection[1]=newDirectionPitch;
-		fixDirectionBounds(curDirection);
-		if(Double.isInfinite(newSpeed) || Double.isNaN(newSpeed))
-		{
-			Log.errOut("Invalid new speed: "+newSpeed + "("+currentSpeed+"+"+"("+acceleration+"*Math.cos("+anglesDelta+"))");
-			return curSpeed;
-		}
-		return newSpeed;
-	}
-
-	protected void fixDirectionBounds(final double[] dir)
-	{
-		if(Double.isInfinite(dir[0])||Double.isNaN(dir[0]))
-			throw new IllegalArgumentException("Broken direction in fixDirectionBounds: "+dir[0]);
-		if(Double.isInfinite(dir[1])||Double.isNaN(dir[1]))
-			throw new IllegalArgumentException("Broken direction in fixDirectionBounds: "+dir[1]);
-		while(dir[0] >= PI_TIMES_2)
-			dir[0] -= PI_TIMES_2;
-		while(dir[0] < 0)
-			dir[0] += PI_TIMES_2;
-		while(dir[1] >= PI_TIMES_2)
-			dir[1] -= PI_TIMES_2;
-		while(dir[1] < -PI_TIMES_2)
-			dir[1] += PI_TIMES_2;
-		while(dir[1] > Math.PI)
-		{
-			dir[1] = Math.PI - dir[1];
-			dir[0] = dir[0] + ((dir[0] <= Math.PI)?Math.PI:(-Math.PI));
-		}
-		while(dir[1] < 0)
-		{
-			dir[1] = Math.abs(dir[1]);
-			dir[0] = dir[0] + ((dir[0] <= Math.PI)?Math.PI:(-Math.PI));
-		}
+		curDirection.xy(newDirectionYaw);
+		curDirection.z(newDirectionPitch);
+		return newSpeed.doubleValue();
 	}
 
 	@Override
-	public void changeDirection(final double[] dir, final double delta0, final double delta1)
+	public void changeDirection(final Dir3D dir, final double delta0, final double delta1)
 	{
-		dir[0] += delta0 % PI_TIMES_2;
-		dir[1] += delta1 % Math.PI;
-		fixDirectionBounds(dir);
+		dir.xy(dir.xy().add(BigDecimal.valueOf(delta0 % PI_TIMES_2)));
+		dir.z(dir.z().add(BigDecimal.valueOf(delta1 % Math.PI)));
 	}
 
 	@Override
-	public void changeDirection(final double[] dir, final double[] delta)
+	public void changeDirection(final Dir3D dir, final Dir3D delta)
 	{
-		changeDirection(dir, delta[0], delta[1]);
+		dir.xy(dir.xy().add(BigDecimal.valueOf(delta.xy().doubleValue() % PI_TIMES_2)));
+		dir.z(dir.z().add(BigDecimal.valueOf(delta.z().doubleValue() % Math.PI)));
 	}
 
 	@Override
-	public double[] getOppositeDir(final double[] dir)
+	public Dir3D getOppositeDir(final Dir3D dir)
 	{
-		fixDirectionBounds(dir);
-		final double[] newDir = new double[]{Math.PI+dir[0],Math.PI-dir[1]};
-		fixDirectionBounds(newDir);
-		return newDir;
+		return new Dir3D(BigCMath.PI.add(dir.xy()),BigCMath.PI.subtract(dir.z()));
 	}
 
 	@Override
-	public ShipDirectional.ShipDir getDirectionFromDir(final double[] facing, final double roll, final double[] direction)
+	public ShipDirectional.ShipDir getDirectionFromDir(final Dir3D facing, final double roll, final Dir3D direction)
 	{
-		//Log.debugOut("facing="+(Math.toDegrees(facing[0]) % 360.0)+","+(Math.toDegrees(facing[1]) % 180.0));
-		//Log.debugOut("direction="+(Math.toDegrees(direction[0]) % 360.0)+","+(Math.toDegrees(direction[1]) % 180.0));
-		double yD = ((Math.toDegrees(facing[0]) % 360.0) - (Math.toDegrees(direction[0]) % 360.0)) % 360.0;
+		//Log.debugOut("facing="+(Math.toDegrees(facing.xy()) % 360.0)+","+(Math.toDegrees(facing.z()) % 180.0));
+		//Log.debugOut("direction="+(Math.toDegrees(direction.xy()) % 360.0)+","+(Math.toDegrees(direction.z()) % 180.0));
+		double yD = ((Math.toDegrees(facing.xy().doubleValue()) % 360.0) - (Math.toDegrees(direction.xy().doubleValue()) % 360.0)) % 360.0;
 		if(yD < 0)
 			yD = 360.0 + yD;
-		final double pD = Math.abs(((Math.toDegrees(facing[1]) % 180.0) - (Math.toDegrees(direction[1]) % 180.0)) % 180.0);
+		final double pD = Math.abs(((Math.toDegrees(facing.z().doubleValue()) % 180.0) - (Math.toDegrees(direction.z().doubleValue()) % 180.0)) % 180.0);
 		//Log.debugOut("yD,pD="+yD+","+pD);
 		double rD = (yD + (Math.toDegrees(roll) % 360.0)) % 360.0;
 		if(rD < 0)
@@ -604,12 +577,12 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public ShipDirectional.ShipDir getAbsoluteDirectionalFromDir(final double[] direction)
+	public ShipDirectional.ShipDir getAbsoluteDirectionalFromDir(final Dir3D direction)
 	{
-		double yD = Math.toDegrees(direction[0]) % 360.0;
+		double yD = Math.toDegrees(direction.xy().doubleValue()) % 360.0;
 		if(yD < 0)
 			yD = 360.0 + yD;
-		double rD = Math.toDegrees(direction[1]) % 180.0;
+		double rD = Math.toDegrees(direction.z().doubleValue()) % 180.0;
 		if(rD < 0)
 			rD = 180.0 + rD;
 		if(rD<45)
@@ -619,7 +592,7 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		if(yD >= 315.0 || yD<45.0)
 			return ShipDir.FORWARD;
 		if(yD >= 135.0 && yD <225.0)
-			return ShipDir.VENTRAL;
+			return ShipDir.AFT;
 		if(yD >= 45.0 && yD <135.0)
 			return ShipDir.PORT;
 		if(yD >= 225.0 && yD <315.0)
@@ -628,30 +601,30 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public double[] getDirection(final SpaceObject fromObj, final SpaceObject toObj)
+	public Dir3D getDirection(final SpaceObject fromObj, final SpaceObject toObj)
 	{
 		return getDirection(fromObj.coordinates(),toObj.coordinates());
 	}
 
-	protected void moveSpaceObject(final SpaceObject O, final long x, final long y, final long z)
+	protected void moveSpaceObject(final SpaceObject O, final BigDecimal x, final BigDecimal y, final BigDecimal z)
 	{
 		synchronized(space)
 		{
 			final boolean reAdd=space.contains(O);
 			if(reAdd)
 				space.remove(O);
-			O.coordinates()[0]=x;
-			O.coordinates()[1]=y;
-			O.coordinates()[2]=z;
+			O.coordinates().x(x);
+			O.coordinates().y(y);
+			O.coordinates().z(z);
 			if(reAdd)
 				space.insert(O);
 		}
 	}
 
 	@Override
-	public void moveSpaceObject(final SpaceObject O, final long[] coords)
+	public void moveSpaceObject(final SpaceObject O, final Coord3D coords)
 	{
-		moveSpaceObject(O, coords[0], coords[1], coords[2]);
+		moveSpaceObject(O, coords.x(), coords.y(), coords.z());
 	}
 
 	@Override
@@ -659,103 +632,89 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	{
 		if(O.speed()>0)
 		{
-			final double x1=Math.cos(O.direction()[0])*Math.sin(O.direction()[1]);
-			final double y1=Math.sin(O.direction()[0])*Math.sin(O.direction()[1]);
-			final double z1=Math.cos(O.direction()[1]);
-			moveSpaceObject(O,Math.round(CMath.mul(O.speed(),x1)+O.coordinates()[0]),
-							Math.round(CMath.mul(O.speed(),y1)+O.coordinates()[1]),
-							Math.round(CMath.mul(O.speed(),z1))+O.coordinates()[2]);
+			final BigDecimal speed = new BigDecimal(O.speed());
+			final BigDecimal x1=Dir3D.cos(O.direction().xy()).multiply(Dir3D.sin(O.direction().z()));
+			final BigDecimal y1=Dir3D.sin(O.direction().xy()).multiply(Dir3D.sin(O.direction().z()));
+			final BigDecimal z1=Dir3D.cos(O.direction().z());
+			moveSpaceObject(O,x1.multiply(speed).add(O.coordinates().x()),
+								y1.multiply(speed).add(O.coordinates().y()),
+								z1.multiply(speed).add(O.coordinates().z()));
 		}
 	}
 
 	@Override
-	public double[] getDirection(final long[] fromCoords, final long[] toCoords)
+	public Dir3D getDirection(final Coord3D fromCoords, final Coord3D toCoords)
 	{
 		return getBigDirection(fromCoords, toCoords);
-		/*
-		final double[] dir=new double[2];
-		final double x=toCoords[0]-fromCoords[0];
-		final double y=toCoords[1]-fromCoords[1];
-		final double z=toCoords[2]-fromCoords[2];
-		final double xy = (x*x)+(y*y);
-		if((x!=0)||(y!=0))
-		{
-			final double sqrtxy = Math.sqrt(xy);
-			final double ybysqrtxy=y/sqrtxy;
-			if(x<0)
-				dir[0]=Math.PI-Math.asin(ybysqrtxy);
-			else
-				dir[0]=Math.asin(ybysqrtxy);
-		}
-		if((x!=0)||(y!=0)||(z!=0))
-			dir[1]=Math.acos(z/Math.sqrt((z*z)+xy));
-		fixDirectionBounds(dir);
-		return dir;
-		*/
 	}
 
-	protected double[] getBigDirection(final long[] fromCoords, final long[] toCoords)
+	protected Dir3D getBigDirection(final Coord3D fromCoords, final Coord3D toCoords)
 	{
-		final double[] dir=new double[2];
-		final BigDecimal x=BigDecimal.valueOf(toCoords[0]-fromCoords[0]);
-		final BigDecimal y=BigDecimal.valueOf(toCoords[1]-fromCoords[1]);
-		final BigDecimal z=BigDecimal.valueOf(toCoords[2]-fromCoords[2]);
+		final Dir3D dir=new Dir3D();
+		final BigDecimal x=toCoords.x().subtract(fromCoords.x());
+		final BigDecimal y=toCoords.y().subtract(fromCoords.y());
+		final BigDecimal z=toCoords.z().subtract(fromCoords.z());
 		final BigDecimal xy = x.multiply(x).add(y.multiply(y));
 		if((x.doubleValue()!=0)||(y.doubleValue()!=0))
-		{
-			final BigDecimal sqrtxy = bigSqrt(xy);
-			final BigDecimal ybysqrtxy=y.divide(sqrtxy,50,RoundingMode.HALF_EVEN);
-			if(x.doubleValue()<0)
-				dir[0]=Math.PI-Math.asin(ybysqrtxy.doubleValue());
-			else
-				dir[0]=Math.asin(ybysqrtxy.doubleValue());
-		}
+			dir.xy(BigCMath.atan2(y,x));
 		if((x.doubleValue()!=0)||(y.doubleValue()!=0)||(z.doubleValue()!=0))
-			dir[1]=Math.acos(z.divide(bigSqrt(z.multiply(z).add(xy)),50,RoundingMode.HALF_EVEN).doubleValue());
-		fixDirectionBounds(dir);
+		{
+			final BigDecimal zNorm = z.divide(BigCMath.sqrt(z.multiply(z).add(xy)), BigVector.SCALE, BigVector.ROUND)
+					 .max(BigCMath.MIN_ONE).min(BigCMath.ONE);
+			dir.z(BigVector.acos(zNorm));
+		}
 		return dir;
 	}
 
 	@Override
-	public long[] moveSpaceObject(final long[] coordinates, final double[] direction, final long speed)
+	public Coord3D moveSpaceObject(final Coord3D coordinates, final Dir3D direction, final long speed)
 	{
 		if(speed>0)
 		{
-			final double x1=Math.cos(direction[0])*Math.sin(direction[1]);
-			final double y1=Math.sin(direction[0])*Math.sin(direction[1]);
-			final double z1=Math.cos(direction[1]);
-			return new long[]{coordinates[0]+Math.round(CMath.mul(speed,x1)),
-							coordinates[1]+Math.round(CMath.mul(speed,y1)),
-							coordinates[2]+Math.round(CMath.mul(speed,z1))};
+			final BigDecimal bigSpeed = new BigDecimal(speed);
+			final BigDecimal x1=Dir3D.cos(direction.xy()).multiply(Dir3D.sin(direction.z()));
+			final BigDecimal y1=Dir3D.sin(direction.xy()).multiply(Dir3D.sin(direction.z()));
+			final BigDecimal z1=Dir3D.cos(direction.z());
+			return new Coord3D(coordinates.x().add(x1.multiply(bigSpeed)),
+							coordinates.y().add(y1.multiply(bigSpeed)),
+							coordinates.z().add(z1.multiply(bigSpeed)));
 		}
 		return coordinates;
 	}
 
 	@Override
-	public long[] getLocation(final long[] oldLocation, final double[] direction, final long distance)
+	public Coord3D getLocation(final Coord3D oldLocation, final Dir3D direction, final long distance)
 	{
-		final double x1=Math.cos(direction[0])*Math.sin(direction[1]);
-		final double y1=Math.sin(direction[0])*Math.sin(direction[1]);
-		final double z1=Math.cos(direction[1]);
-		final long[] location=new long[3];
-		location[0]=oldLocation[0]+Math.round(CMath.mul(distance,x1));
-		location[1]=oldLocation[1]+Math.round(CMath.mul(distance,y1));
-		location[2]=oldLocation[2]+Math.round(CMath.mul(distance,z1));
+		final BigDecimal bigDistance = new BigDecimal(distance);
+		final BigDecimal x1=Dir3D.cos(direction.xy()).multiply(Dir3D.sin(direction.z()));
+		final BigDecimal y1=Dir3D.sin(direction.xy()).multiply(Dir3D.sin(direction.z()));
+		final BigDecimal z1=Dir3D.cos(direction.z());
+		final Coord3D location=oldLocation.copyOf();
+		location.x(oldLocation.x().add(bigDistance.multiply(x1)));
+		location.y(oldLocation.y().add(bigDistance.multiply(y1)));
+		location.z(oldLocation.z().add(bigDistance.multiply(z1)));
 		return location;
 	}
 
 	@Override
 	public long getRelativeSpeed(final SpaceObject O1, final SpaceObject O2)
 	{
-		return Math.round(Math.sqrt((CMath.bigMultiply(O1.speed(),O1.coordinates()[0])
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[0]).multiply(CMath.bigMultiply(O1.speed(),O1.coordinates()[0])))
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[0])))
-									.add(CMath.bigMultiply(O1.speed(),O1.coordinates()[1])
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[1]).multiply(CMath.bigMultiply(O1.speed(),O1.coordinates()[1])))
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[1])))
-									.add(CMath.bigMultiply(O1.speed(),O1.coordinates()[2])
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[2]).multiply(CMath.bigMultiply(O1.speed(),O1.coordinates()[2])))
-										.subtract(CMath.bigMultiply(O2.speed(),O2.coordinates()[2]))).doubleValue()));
+		final BigDecimal speed1 = BigDecimal.valueOf(O1.speed());
+		final BigDecimal speed2 = BigDecimal.valueOf(O2.speed());
+		final Dir3D dir1 = O1.direction();
+		final BigDecimal vx1 = speed1.multiply(Dir3D.cos(dir1.xy())).multiply(Dir3D.sin(dir1.z()));
+		final BigDecimal vy1 = speed1.multiply(Dir3D.sin(dir1.xy())).multiply(Dir3D.sin(dir1.z()));
+		final BigDecimal vz1 = speed1.multiply(Dir3D.cos(dir1.z()));
+
+		final Dir3D dir2 = O2.direction();
+		final BigDecimal vx2 = speed2.multiply(Dir3D.cos(dir2.xy())).multiply(Dir3D.sin(dir2.z()));
+		final BigDecimal vy2 = speed2.multiply(Dir3D.sin(dir2.xy())).multiply(Dir3D.sin(dir2.z()));
+		final BigDecimal vz2 = speed2.multiply(Dir3D.cos(dir2.z()));
+
+		final BigDecimal dx = vx1.subtract(vx2);
+		final BigDecimal dy = vy1.subtract(vy2);
+		final BigDecimal dz = vz1.subtract(vz2);
+		return Math.round(Math.sqrt(dx.multiply(dx).add(dy.multiply(dy)).add(dz.multiply(dz)).doubleValue()));
 	}
 
 	@Override
@@ -822,10 +781,10 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public List<SpaceObject> getSpaceObjectsByCenterpointWithin(final long[] centerCoordinates, final long minDistance, final long maxDistance)
+	public List<SpaceObject> getSpaceObjectsByCenterpointWithin(final Coord3D centerCoordinates, final long minDistance, final long maxDistance)
 	{
 		final List<SpaceObject> within=new ArrayList<SpaceObject>(1);
-		if((centerCoordinates==null)||(centerCoordinates.length!=3))
+		if((centerCoordinates==null)||(centerCoordinates.length()!=3))
 			return within;
 		synchronized(space)
 		{
@@ -855,7 +814,7 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public List<SpaceObject> getSpaceObjectsInBound(final BoundedTube tube)
+	public List<SpaceObject> getSpaceObjectsInBound(final BoundedTube tube, final Set<Coord3D> except)
 	{
 		final List<SpaceObject> within=new ArrayList<SpaceObject>(1);
 		synchronized(space)
@@ -864,7 +823,8 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		}
 		for(final Iterator<SpaceObject> i=within.iterator();i.hasNext();)
 		{
-			if(!tube.intersects(i.next().getSphere()))
+			final SpaceObject o = i.next();
+			if((!tube.intersects(o.getSphere()))||(except.contains(o.coordinates())))
 				i.remove();
 		}
 		return within;
@@ -908,9 +868,11 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public List<LocationRoom> getLandingPoints(final SpaceObject ship, final Environmental O)
+	public List<LocationRoom> getLandingPoints(final SpaceObject ship, Environmental O)
 	{
 		final List<LocationRoom> rooms=new LinkedList<LocationRoom>();
+		if(O instanceof SpaceObject.SensedSpaceObject)
+			O=((SpaceObject.SensedSpaceObject)O).get();
 		final Area A;
 		if(O instanceof Area)
 			A=(Area)O;
@@ -930,8 +892,6 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 				rooms.add((LocationRoom)R2);
 			}
 		}
-		// TODO: really should look to see if there is something between the ship and
-		// the landing point that could collide.
 		Collections.sort(rooms,new Comparator<LocationRoom>()
 		{
 			final SpaceObject sship = ship;
@@ -970,24 +930,6 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		return space.count();
 	}
 
-	public static BigDecimal bigSqrt(final BigDecimal A)
-	{
-		if(A.doubleValue()<0)
-			return ZERO;
-		final int SCALE=50;
-		BigDecimal x0 = BigDecimal.valueOf(0);
-		BigDecimal x1 = BigDecimal.valueOf(Math.sqrt(A.doubleValue()));
-		int times=0;
-		while ((!x0.equals(x1))&&(++times<20))
-		{
-			x0 = x1;
-			x1 = A.divide(x0, SCALE, RoundingMode.UP);
-			x1 = x1.add(x0);
-			x1 = x1.divide(TWO, SCALE, RoundingMode.UP);
-		}
-		return x1;
-	}
-
 	@Override
 	public boolean canMaybeIntercept(final SpaceObject chaserO, final SpaceObject runnerO, final int maxTicks, final double maxSpeed)
 	{
@@ -999,7 +941,7 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 	@Override
-	public Pair<double[],Long> calculateIntercept(final SpaceObject chaserO, final SpaceObject runnerO, final long maxChaserSpeed, final int maxTicks)
+	public Pair<Dir3D,Long> calculateIntercept(final SpaceObject chaserO, final SpaceObject runnerO, final long maxChaserSpeed, final int maxTicks)
 	{
 		if(maxTicks < 1)
 			return null; // not possible, too late
@@ -1010,24 +952,34 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 			final long speedToUse = maxChaserSpeed;
 			if(distance < maxChaserSpeed)
 			{
-				final double[] dirTo = getDirection(chaserO, runnerO);
-				return new Pair<double[], Long>(dirTo, Long.valueOf(distance));
+				final Dir3D dirTo = getDirection(chaserO, runnerO);
+				return new Pair<Dir3D, Long>(dirTo, Long.valueOf(distance));
 			}
-			final BigVector P0=new BigVector(runnerO.coordinates()); // runners position
-			final BigVector P1=new BigVector(chaserO.coordinates()); // chasers position (torpedo/ship/whatever)
-			final BigVector P0S=new BigVector(moveSpaceObject(runnerO.coordinates(), runnerO.direction(), Math.round(runnerO.speed())));
-			final BigVector V0=P0S.subtract(P0);
+			final Coord3D P0=new Coord3D(runnerO.coordinates()); // runners position
+			final Coord3D P1=new Coord3D(chaserO.coordinates()); // chasers position (torpedo/ship/whatever)
+			final Coord3D P0S=new Coord3D(moveSpaceObject(runnerO.coordinates(), runnerO.direction(), Math.round(runnerO.speed())));
+			final Coord3D V0=P0S.subtract(P0);
 			final BigDecimal S1=BigDecimal.valueOf(speedToUse);
-			BigDecimal A=V0.dotProduct(V0).subtract(S1.multiply(S1));
-			if(A.doubleValue()==0.0)
+			final BigDecimal A=V0.dotProduct(V0).subtract(S1.multiply(S1));
+			if(A.compareTo(BigCMath.ZERO_ALMOST) <= 0)
 			{
-				final BigVector V01=new BigVector(V0.x().add(BigDecimal.ONE),V0.y(),V0.z());
-				A=V01.dotProduct(V01).subtract(S1.multiply(S1));
+				final BigDecimal perpDist = V0.crossProduct(P1.subtract(P0)).magnitude();
+				if (perpDist.compareTo(BigDecimal.valueOf(chaserO.radius() + runnerO.radius())) > 0)
+					return null; // no intersection
+				final BigDecimal projT = P0.subtract(P1).dotProduct(V0).divide(V0.dotProduct(V0), Coord3D.SCALE, Coord3D.ROUND);
+				if (projT.compareTo(BigDecimal.ZERO) < 0)
+					return null;
+				final Coord3D intersectPt = P0.add(new Coord3D(V0.scalarProduct(projT)));
+				final Dir3D finalDir = getDirection(chaserO.coordinates(), intersectPt);
+				final long timeToIntercept = projT.multiply(S1).longValueExact();
+				if (timeToIntercept > maxTicks * speedToUse)
+					return null;
+				return new Pair<Dir3D, Long>(finalDir, Long.valueOf(speedToUse));
 			}
-			final BigDecimal B=TWO.multiply(P0.dotProduct(V0).add(P1.scalarProduct(ONE.negate()).dotProduct(V0)));
-			final BigDecimal C=P0.dotProduct(P0).add(P1.dotProduct(P1)).add(P1.scalarProduct(TWO.negate()).dotProduct(P0));
-			final BigDecimal T1 = B.negate().add(bigSqrt(B.multiply(B).subtract(FOUR.multiply(A).multiply(C)))).divide(TWO.multiply(A),BigVector.SCALE,RoundingMode.UP);
-			final BigDecimal T2 = B.negate().subtract(bigSqrt(B.multiply(B).subtract(FOUR.multiply(A).multiply(C)))).divide(TWO.multiply(A),BigVector.SCALE,RoundingMode.UP);
+			final BigDecimal B=BigCMath.TWO.multiply(P0.dotProduct(V0).add(P1.scalarProduct(BigCMath.ONE.negate()).dotProduct(V0)));
+			final BigDecimal C=P0.dotProduct(P0).add(P1.dotProduct(P1)).add(P1.scalarProduct(BigCMath.TWO.negate()).dotProduct(P0));
+			final BigDecimal T1 = B.negate().add(BigCMath.sqrt(B.multiply(B).subtract(BigCMath.FOUR.multiply(A).multiply(C)))).divide(BigCMath.TWO.multiply(A),Coord3D.SCALE,RoundingMode.UP);
+			final BigDecimal T2 = B.negate().subtract(BigCMath.sqrt(B.multiply(B).subtract(BigCMath.FOUR.multiply(A).multiply(C)))).divide(BigCMath.TWO.multiply(A),Coord3D.SCALE,RoundingMode.UP);
 			final BigDecimal T;
 			if((T1.doubleValue() < 0)
 			|| ((T2.doubleValue() < T1.doubleValue()) && (T2.doubleValue() >= 0)))
@@ -1037,145 +989,132 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 			if(T.doubleValue()<=0)
 				return null;
 			final BigVector P0T = P0.add(V0.scalarProduct(T));
-			final double[] finalDir = getDirection(chaserO.coordinates(),P0T.toLongs());
-			return new Pair<double[], Long>(finalDir,Long.valueOf(maxChaserSpeed));
+			final Dir3D finalDir = getDirection(chaserO.coordinates(),new Coord3D(P0T));
+			return new Pair<Dir3D, Long>(finalDir,Long.valueOf(maxChaserSpeed));
 		}
 		else
 		if(chaserO.speed()>0) // runner isn't moving, so straight shot
 		{
-			final double[] dirTo = getDirection(chaserO, runnerO);
-			return new Pair<double[], Long>(dirTo,Long.valueOf(maxChaserSpeed));
+			final Dir3D dirTo = getDirection(chaserO, runnerO);
+			return new Pair<Dir3D, Long>(dirTo,Long.valueOf(maxChaserSpeed));
 		}
 		return null; // something is not
-	}
-
-	//@Override
-	public Pair<double[],Long> calculateIntercept2(final SpaceObject chaserO, final SpaceObject runnerO, final long maxChaserSpeed, final int maxTicks)
-	{
-		if(maxTicks < 1)
-			return null; // not possible, too late
-		double[] dirTo = getDirection(chaserO, runnerO);
-		if((maxChaserSpeed>0)
-		&&(runnerO.speed()>0))
-		{
-			long distance = getDistanceFrom(chaserO, runnerO);
-			long speedToUse = maxChaserSpeed;
-			if(distance < maxChaserSpeed)
-			{
-				speedToUse = distance;
-				return new Pair<double[], Long>(dirTo, Long.valueOf(speedToUse));
-			}
-			long curTicks = Math.round(CMath.div(distance, speedToUse));
-			if((curTicks > maxTicks)||(curTicks==0))
-				return null; // not enough time
-			long newTicks = curTicks;
-			curTicks = 0;
-			long tries = 0;
-			final long radius = runnerO.radius() + chaserO.radius();
-			final long maxTries = (curTicks<100)?100:curTicks+1;
-			while(++tries < maxTries)
-			{
-				curTicks = newTicks;
-				long[] runnerCoords = runnerO.coordinates().clone();
-				long[] chaserCoords = chaserO.coordinates().clone();
-				chaserCoords=moveSpaceObject(chaserCoords, dirTo, speedToUse*(newTicks-1));
-				runnerCoords=moveSpaceObject(runnerCoords, runnerO.direction(), Math.round(runnerO.speed())*newTicks-1);
-				final long[] oldCoords = chaserCoords.clone();
-				chaserCoords=moveSpaceObject(chaserCoords, dirTo, speedToUse);
-				if(getMinDistanceFrom(oldCoords, chaserCoords, runnerCoords)<radius)
-				{
-					return new Pair<double[], Long>(dirTo, Long.valueOf(speedToUse));
-				}
-
-				dirTo = getDirection(chaserO.coordinates(), runnerCoords);
-				distance = getDistanceFrom(chaserO.coordinates(), runnerCoords);
-				newTicks = Math.round(CMath.div(distance, speedToUse))-1; // this is the absolute best I can do
-				if(newTicks<2)
-					newTicks=2;
-				if(newTicks > maxTicks)
-					return null; // not enough time
-				if(newTicks == curTicks)
-					newTicks = newTicks+1;
-			}
-			return new Pair<double[], Long>(dirTo,Long.valueOf(speedToUse));
-		}
-		else
-		if(chaserO.speed()>0) // runner isn't moving, so straight shot
-			return new Pair<double[], Long>(dirTo,Long.valueOf(maxChaserSpeed));
-		return null; // something is not
-	}
-
-	protected final double getDirDiffSum(final double[] d1, final double d2[])
-	{
-		final double sum1=d1[0]>d2[0]?d1[0]-d2[0]:d2[0]-d1[0];
-		final double sum2=d1[0]>d2[0]?(PI_TIMES_2-d1[0]+d2[0]):(PI_TIMES_2-d2[0]+d1[0]);
-		final double sum3=d1[1]>d2[1]?d1[1]-d2[1]:d2[1]-d1[1];
-		return sum1>sum2?(sum2+sum3):(sum1+sum3);
 	}
 
 	@Override
-	public double getMinDistanceFrom(final long[] vec1s, final long[] vec1e, final long[] vec2s, final long[] vec2e)
+	public double getMinDistanceFrom(final Coord3D vec1s, final Coord3D vec1e, final Coord3D vec2s, final Coord3D vec2e)
 	{
-		if(Arrays.equals(vec1s, vec1e))
-			return this.getMinDistanceFrom(vec2s,vec2e,vec1s);
-		if(Arrays.equals(vec2s, vec2e))
-			return this.getMinDistanceFrom(vec1s,vec1e,vec2s);
-		final BigVector bigVec1s = new BigVector(vec1s);
-		final BigVector bigVec1e = new BigVector(vec2e);
-		final BigVector bigVec2s = new BigVector(vec2s);
-		final BigVector bigVec2e = new BigVector(vec2e);
+		final BigDecimal d1x = vec1e.x().subtract(vec1s.x());
+		final BigDecimal d1y = vec1e.y().subtract(vec1s.y());
+		final BigDecimal d1z = vec1e.z().subtract(vec1s.z());
 
-		final BigVector d1 = bigVec1e.subtract(bigVec1s);
-		final BigVector d2 = bigVec2e.subtract(bigVec2s);
+		final BigDecimal d2x = vec2e.x().subtract(vec2s.x());
+		final BigDecimal d2y = vec2e.y().subtract(vec2s.y());
+		final BigDecimal d2z = vec2e.z().subtract(vec2s.z());
 
-		final BigVector w0 = bigVec1s.subtract(bigVec2s);
-		final BigVector w1 = bigVec1e.subtract(bigVec2e);
+		final BigDecimal w0x = vec1s.x().subtract(vec2s.x());
+		final BigDecimal w0y = vec1s.y().subtract(vec2s.y());
+		final BigDecimal w0z = vec1s.z().subtract(vec2s.z());
 
-		final BigDecimal a = d1.dotProduct(d1);
-		final BigDecimal b = d1.dotProduct(d2);
-		final BigDecimal c = d2.dotProduct(d2);
-		//final BigDecimal d = d1.dotProduct(w0);
-		final BigDecimal e = d2.dotProduct(w0);
-		final BigDecimal f = d1.dotProduct(w1);
-		final BigDecimal g = d2.dotProduct(w1);
+		final BigDecimal a = d1x.multiply(d1x).add(d1y.multiply(d1y)).add(d1z.multiply(d1z));
+		final BigDecimal b = d1x.multiply(d2x).add(d1y.multiply(d2y)).add(d1z.multiply(d2z));
+		final BigDecimal c = d2x.multiply(d2x).add(d2y.multiply(d2y)).add(d2z.multiply(d2z));
+		final BigDecimal d = d1x.multiply(w0x).add(d1y.multiply(w0y)).add(d1z.multiply(w0z));
+		final BigDecimal e = d2x.multiply(w0x).add(d2y.multiply(w0y)).add(d2z.multiply(w0z));
 
 		final BigDecimal denom = a.multiply(c).subtract(b.multiply(b));
-		if(denom.doubleValue() < 0.001)
-			return CMath.posMin(getDistanceFrom(vec1s, vec2s),getDistanceFrom(vec1e, vec2e));
+		final BigDecimal SMALL_DENOM = BigDecimal.valueOf(0.001);
+		if((denom.compareTo(SMALL_DENOM.negate())>0)&&(denom.compareTo(SMALL_DENOM)<0))
+		{
+			// Parallel: min of 4 endpoint-to-segment distances
+			final double d11 = pointToSegmentDistance(vec2s, vec1s, vec1e);
+			final double d12 = pointToSegmentDistance(vec2e, vec1s, vec1e);
+			final double d21 = pointToSegmentDistance(vec1s, vec2s, vec2e);
+			final double d22 = pointToSegmentDistance(vec1e, vec2s, vec2e);
+			return CMath.posMin(d11, CMath.posMin(d12, CMath.posMin(d21, d22)));
+		}
 
-		final BigDecimal s = b.multiply(e).subtract(c.multiply(f)).divide(denom,MathContext.DECIMAL128);
-		final BigDecimal t = a.multiply(g).subtract(b.multiply(f)).divide(denom,MathContext.DECIMAL128);
+		final BigDecimal s = b.multiply(e).subtract(c.multiply(d)).divide(denom, Dir3D.SCALE, RoundingMode.UP);
+		final BigDecimal t = a.multiply(e).subtract(b.multiply(d)).divide(denom, Dir3D.SCALE, RoundingMode.UP);
 
-		final BigDecimal[] v1 = new BigDecimal[] {
-			bigVec1s.x().add(s.multiply(bigVec1e.x().subtract(bigVec1s.x()))),
-			bigVec1s.y().add(s.multiply(bigVec1e.y().subtract(bigVec1s.y()))),
-			bigVec1s.z().add(s.multiply(bigVec1e.z().subtract(bigVec1s.z())))
-		};
+		final boolean sInSegment = s.compareTo(BigDecimal.ZERO) >= 0 && s.compareTo(BigDecimal.ONE) <= 0;
+		final boolean tInSegment = t.compareTo(BigDecimal.ZERO) >= 0 && t.compareTo(BigDecimal.ONE) <= 0;
 
-		final BigDecimal[] v2 = new BigDecimal[] {
-			bigVec1e.x().add(t.multiply(bigVec2e.x().subtract(bigVec2s.x()))),
-			bigVec2e.y().add(t.multiply(bigVec2e.y().subtract(bigVec2s.y()))),
-			bigVec2e.z().add(t.multiply(bigVec2e.z().subtract(bigVec2s.z())))
-		};
-		final BigDecimal minDist = BigVector.bigSqrt(
-			v2[0].subtract(v1[0]).multiply(v2[0].subtract(v1[0])).add(
-			v2[1].subtract(v1[1]).multiply(v2[1].subtract(v1[1]))).add(
-			v2[2].subtract(v1[2]).multiply(v2[2].subtract(v1[2]))));
-		return minDist.doubleValue();
+		if (sInSegment && tInSegment)
+		{
+			// Closest points on segments
+			final BigDecimal v1x = vec1s.x().add(s.multiply(d1x));
+			final BigDecimal v1y = vec1s.y().add(s.multiply(d1y));
+			final BigDecimal v1z = vec1s.z().add(s.multiply(d1z));
+
+			final BigDecimal v2x = vec2s.x().add(t.multiply(d2x));
+			final BigDecimal v2y = vec2s.y().add(t.multiply(d2y));
+			final BigDecimal v2z = vec2s.z().add(t.multiply(d2z));
+
+			final BigDecimal dx = v1x.subtract(v2x);
+			final BigDecimal dy = v1y.subtract(v2y);
+			final BigDecimal dz = v1z.subtract(v2z);
+			return Math.sqrt(dx.multiply(dx).add(dy.multiply(dy)).add(dz.multiply(dz)).doubleValue());
+		}
+		else
+		{
+			// Min of endpoint-to-segment distances
+			final double d11 = pointToSegmentDistance(vec2s, vec1s, vec1e);
+			final double d12 = pointToSegmentDistance(vec2e, vec1s, vec1e);
+			final double d21 = pointToSegmentDistance(vec1s, vec2s, vec2e);
+			final double d22 = pointToSegmentDistance(vec1e, vec2s, vec2e);
+			return CMath.posMin(d11, CMath.posMin(d12, CMath.posMin(d21, d22)));
+		}
+	}
+
+	private double pointToSegmentDistance(final Coord3D p, final Coord3D a, final Coord3D b)
+	{
+		final BigDecimal abx = b.x().subtract(a.x());
+		final BigDecimal aby = b.y().subtract(a.y());
+		final BigDecimal abz = b.z().subtract(a.z());
+
+		final BigDecimal len2 = abx.multiply(abx).add(aby.multiply(aby)).add(abz.multiply(abz));
+		if (len2.compareTo(BigDecimal.ZERO) == 0)
+		{
+			final BigDecimal dx = p.x().subtract(a.x());
+			final BigDecimal dy = p.y().subtract(a.y());
+			final BigDecimal dz = p.z().subtract(a.z());
+			return Math.sqrt(dx.multiply(dx).add(dy.multiply(dy)).add(dz.multiply(dz)).doubleValue());
+		}
+
+		final BigDecimal apx = p.x().subtract(a.x());
+		final BigDecimal apy = p.y().subtract(a.y());
+		final BigDecimal apz = p.z().subtract(a.z());
+
+		BigDecimal tt = apx.multiply(abx).add(apy.multiply(aby)).add(apz.multiply(abz)).divide(len2, 64, RoundingMode.HALF_UP);
+		if (tt.compareTo(BigDecimal.ZERO) < 0)
+			tt = BigDecimal.ZERO;
+		else
+		if (tt.compareTo(BigDecimal.ONE) > 0)
+			tt = BigDecimal.ONE;
+
+		final BigDecimal cx = a.x().add(tt.multiply(abx));
+		final BigDecimal cy = a.y().add(tt.multiply(aby));
+		final BigDecimal cz = a.z().add(tt.multiply(abz));
+
+		final BigDecimal dx = p.x().subtract(cx);
+		final BigDecimal dy = p.y().subtract(cy);
+		final BigDecimal dz = p.z().subtract(cz);
+		return Math.sqrt(dx.multiply(dx).add(dy.multiply(dy)).add(dz.multiply(dz)).doubleValue());
 	}
 
 	@Override
-	public double getMinDistanceFrom(final long[] prevPos, final long[] curPos, final long[] objPos)
+	public double getMinDistanceFrom(final Coord3D prevPos, final Coord3D curPos, final Coord3D objPos)
 	{
-		if(Arrays.equals(prevPos, curPos))
+		if(prevPos.equals(curPos))
 			return this.getDistanceFrom(curPos, objPos);
-		final BigVector bigPrevPos = new BigVector(prevPos);
-		final BigVector bigCurPos = new BigVector(curPos);
-		final BigVector bigObjPos = new BigVector(objPos);
+		final Coord3D bigPrevPos = new Coord3D(prevPos);
+		final Coord3D bigCurPos = new Coord3D(curPos);
+		final Coord3D bigObjPos = new Coord3D(objPos);
 
-		final BigVector AB = bigCurPos.subtract(bigPrevPos);
-		final BigVector BE = bigObjPos.subtract(bigCurPos);
-		final BigVector AE = bigObjPos.subtract(bigPrevPos);
+		final Coord3D AB = bigCurPos.subtract(bigPrevPos);
+		final Coord3D BE = bigObjPos.subtract(bigCurPos);
+		final Coord3D AE = bigObjPos.subtract(bigPrevPos);
 
 		if(AB.dotProduct(BE).doubleValue() > 0)
 			return BE.magnitude().doubleValue();
@@ -1184,68 +1123,107 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 			return AE.magnitude().doubleValue();
 		else
 		{
-			final BigVector bigDistance = bigPrevPos.subtract(bigCurPos);
+			final Coord3D bigDistance = bigPrevPos.subtract(bigCurPos);
 			bigDistance.unitVectorFrom(); // divides each point by the vectors magnitude
 			final BigDecimal dp = BE.dotProduct(bigDistance);
 			return bigCurPos.add(bigDistance.scalarProduct(dp)).subtract(bigObjPos).magnitude().doubleValue();
 		}
 	}
 
-	protected double getOldMinDistFrom(final long[] prevPos, final double speed, final double[] dir, final long[] curPosition,
-									   final double[] directionTo, final long[] objPos)
+	@Override
+	public Triad<Dir3D, Double, Coord3D> getOrbitalMaintenance(final SpaceShip ship, final SpaceObject planet, final long desiredRadius)
 	{
-		final BigDecimal currentDistance=getBigDistanceFrom(curPosition, objPos);
-		if(Arrays.equals(prevPos, curPosition))
-			return currentDistance.doubleValue();
-		final BigDecimal prevDistance=getBigDistanceFrom(prevPos, objPos);
-		final BigDecimal baseDistance=BigDecimal.valueOf(speed);
-		if(baseDistance.compareTo(currentDistance.add(prevDistance))>=0)
-		{
-			//Log.debugOut("0:prevDistance="+prevDistance.longValue()+", baseDistance="+baseDistance.longValue()+", currentDistance="+currentDistance.longValue());
-			return 0;
-		}
-		if(prevDistance.subtract(baseDistance).equals(currentDistance)
-		||currentDistance.subtract(baseDistance).equals(prevDistance))
-		{
-			//Log.debugOut("1:prevDistance="+prevDistance.longValue()+", baseDistance="+baseDistance.longValue()+", currentDistance="+currentDistance.longValue());
-			return Math.min(prevDistance.doubleValue(), currentDistance.doubleValue());
-		}
-		//Log.debugOut("2:prevDistance="+prevDistance.longValue()+", baseDistance="+baseDistance.longValue()+", currentDistance="+currentDistance.longValue());
-		final double[] travelDir = dir;
-		final double[] prevDirToObject = getDirection(prevPos, objPos);
-		final double diDelta=getDirDiffSum(travelDir,prevDirToObject);
-		if(diDelta<ZERO_ALMOST)
-		{
-			final double[] currDirToObject = directionTo;
-			final double fiDelta=getDirDiffSum(currDirToObject,prevDirToObject);
-			if(fiDelta>ZERO_ALMOST)
-				return 0;
-			if(prevDistance.compareTo(currentDistance)>0)
-				return currentDistance.doubleValue();
-			else
-				return prevDistance.doubleValue();
-		}
+		if (planet == null)
+			return null;
+		final Coord3D currentCoords = ship.coordinates();
+		final long currentRadius = CMLib.space().getDistanceFrom(currentCoords, planet.coordinates());
+		final Dir3D radial = CMLib.space().getDirection(ship, planet);
+		final Dir3D currentDir = ship.direction();
+		final double g = CMLib.space().getGravityForce(ship, planet);
+		final double baseSpeed = Math.sqrt(g * desiredRadius);
+		final long drift = currentRadius - desiredRadius;
+		final double dv = (Math.abs(drift) / (double) desiredRadius) * baseSpeed * Math.signum(drift);
+		final double candidateSpeed = baseSpeed + dv;
+		final BigVector radialVec = new BigVector(radial).sphereToCartesian();
+		final BigVector currentVec = new BigVector(currentDir).sphereToCartesian();
+		final BigVector perpVec = radialVec.crossProduct(currentVec);
+		final BigDecimal perpMag = perpVec.magnitude();
+		BigVector unitPerpVec;
+		if (perpMag.compareTo(BigCMath.ZERO) == 0)
+			unitPerpVec = new BigVector(BigCMath.ZERO, BigCMath.ONE, BigCMath.ZERO);
+		else
+			unitPerpVec = perpVec.scalarProduct(BigCMath.ONE.divide(perpMag, BigVector.SCALE, BigVector.ROUND));
+		final double blendFactor = 0.1;
+		final BigVector blendedVec = currentVec.scalarProduct(BigDecimal.valueOf(1.0 - blendFactor)).add(unitPerpVec.scalarProduct(BigDecimal.valueOf(blendFactor)));
+		final Dir3D candidateDir = blendedVec.cartesianToSphere();
+		candidateDir.z(BigCMath.PI_BY_2);
+		final Dir3D targetDir = candidateDir;
+		final double targetSpeed = candidateSpeed;
+		final Coord3D orbitalPoint = CMLib.space().moveSpaceObject(planet.coordinates(), CMLib.space().getOppositeDir(radial), desiredRadius);
+		return new Triad<Dir3D, Double, Coord3D>(targetDir, Double.valueOf(targetSpeed), orbitalPoint);
+	}
 
-		final BigDecimal semiPerimeter=currentDistance.add(prevDistance).add(baseDistance).divide(TWO, RoundingMode.HALF_UP);
-		final BigDecimal partOfTriangle=semiPerimeter.multiply(semiPerimeter.subtract(currentDistance))
-													.multiply(semiPerimeter.subtract(baseDistance))
-													.multiply(semiPerimeter.subtract(prevDistance));
-
-		final BigDecimal areaOfTriangle=bigSqrt(partOfTriangle);
-		//Log.debugOut("3:semiPerimeter="+semiPerimeter.longValue()+", areaOfTriangle="+areaOfTriangle.doubleValue());
-		if(areaOfTriangle.doubleValue()==0.0)
+	@Override
+	public Pair<Dir3D, Double> calculateOrbit(final SpaceObject o, final SpaceObject p)
+	{
+		if((o == null)||(p == null)||(o.getMass() <= 0)||(p.getMass() <= 0))
+			return null;
+		final double force = getGravityForce(o, p);
+		if(force > 0.0)
 		{
-			//Log.debugOut("3.5:semiPerimeter="+semiPerimeter.longValue()+", areaOfTriangle="+areaOfTriangle.doubleValue());
-			if (semiPerimeter.subtract(baseDistance).abs().doubleValue() <= 1)
-				return 0;
-			else
-				return Math.min(prevDistance.doubleValue(), currentDistance.doubleValue());
+			final BigDecimal dist = this.getBigDistanceFrom(o.coordinates(), p.coordinates());
+			final Dir3D[] perp3ds = getPerpendicularAngles(getDirection(o, p));
+			Dir3D min3D = perp3ds[0];
+			double minDiff = getAngleDelta(o.direction(), min3D);
+			for(int i=1;i<perp3ds.length;i++)
+			{
+				final double thisDiff = getAngleDelta(o.direction(), perp3ds[i]);
+				if(thisDiff < minDiff)
+				{
+					min3D = perp3ds[i];
+					minDiff = thisDiff;
+				}
+			}
+			final BigDecimal speed = BigCMath.sqrt(dist.multiply(BigDecimal.valueOf(force)));
+			return new Pair<Dir3D,Double>( min3D, Double.valueOf(speed.doubleValue()) );
 		}
-		//Log.debugOut("4:getMinDistanceFrom="+TWO.multiply(areaOfTriangle).divide(baseDistance, RoundingMode.HALF_UP).doubleValue());
-		if((baseDistance.multiply(ONE_THOUSAND).compareTo(currentDistance)<0)
-		&&(baseDistance.multiply(ONE_THOUSAND).compareTo(prevDistance)<0))
-			return Math.min(prevDistance.doubleValue(), currentDistance.doubleValue());
-		return TWO.multiply(areaOfTriangle).divide(baseDistance, RoundingMode.HALF_UP).doubleValue();
+		return null;
+	}
+
+	@Override
+	public boolean isSafeTrajectory(final SpaceObject ship, final Coord3D target, final long maxDistance, final double safePeriFactor)
+	{
+		if (ship == null || target == null || maxDistance <= 0)
+			return false;
+		final long planetR = ship.radius() * 2;
+		final double safePeri = planetR * safePeriFactor;
+		final Coord3D startPos = ship.coordinates().copyOf();
+		Dir3D dirToTarget = getDirection(startPos, target);
+		final double thrustAccel = Math.min(ship.speed() / 10.0, SpaceObject.ACCELERATION_TYPICALSPACEROCKET);
+		final long ticks = Math.max(1, (long) (maxDistance / Math.max(1.0, ship.speed())));
+		final double dt = 1.0;
+		Coord3D pos = startPos.copyOf();
+		final Dir3D velDir = ship.direction().copyOf();
+		double speed = ship.speed();
+		double minR = Double.MAX_VALUE;
+		for (int t=0; t<ticks; t++)
+		{
+			final Pair<Dir3D, Double> grav = getGravityForcer(ship);
+			if (grav != null && grav.second.doubleValue() > 0)
+				speed = accelSpaceObject(velDir, speed, grav.first, grav.second.doubleValue() * dt);
+			dirToTarget = getDirection(pos, target);
+			final Dir3D thrustDir = getMiddleAngle(velDir, dirToTarget);
+			speed = accelSpaceObject(velDir, speed, thrustDir, thrustAccel * dt);
+			pos = moveSpaceObject(pos, velDir, (long) speed);
+			final double currR = getDistanceFrom(pos, startPos);
+			if (currR < minR)
+				minR = currR;
+			if (minR < safePeri)
+				return false;
+			if (getDistanceFrom(pos, target) < ship.radius() * 2)
+				break;
+		}
+		return minR >= safePeri;
 	}
 
 	@Override
@@ -1278,15 +1256,15 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 	}
 
 
-	protected BoundedTube makeCourseTubeRay(final long[] src, final long sradius,
-											final long[] target, final long tradius,
-											final double[] dir)
+	protected BoundedTube makeCourseTubeRay(final Coord3D src, final long sradius,
+											final Coord3D target, final long tradius,
+											final Dir3D dir)
 	{
 		// never add source, it is implied!
 		final long sgradius=Math.round(CMath.mul(sradius,(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
 		final long tgradius=Math.round(CMath.mul(tradius,(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)));
-		final long[] srcCoord = moveSpaceObject(src, dir, sgradius+1);
-		final long[] tgtCoord = moveSpaceObject(target, getOppositeDir(dir), tgradius+1);
+		final Coord3D srcCoord = moveSpaceObject(src, dir, sgradius+1);
+		final Coord3D tgtCoord = moveSpaceObject(target, getOppositeDir(dir), tgradius+1);
 		final long distance = getDistanceFrom(srcCoord, tgtCoord);
 		final BoundedSphere courseRay = new BoundedSphere(srcCoord, sgradius);
 		if(courseRay.contains(tgtCoord)
@@ -1299,106 +1277,238 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		return courseRay.expand(dir, distance);
 	}
 
-	@Override
-	public List<long[]> plotCourse(final long[] osrc, final long sradius, final long[] otarget, final long tradius, int maxTicks)
+	protected List<SpaceObject> checkSubCourse(final Coord3D osrc, final long sradius, final Coord3D otarget, final long tradius,
+											final Set<Coord3D> exceptions)
 	{
-		final List<long[]> course = new LinkedList<long[]>();
-		long[] src=osrc.clone();
-		long[] target = otarget.clone();
 		BoundedTube courseRay;
-		List<SpaceObject> objs;
-		while(!Arrays.equals(src, target))
+		final Dir3D dir = getDirection(osrc, otarget);
+		// ray is a source-sized tube stretching from end-of-src coord to beginning of target coord.
+		courseRay = makeCourseTubeRay(osrc, sradius, otarget, tradius, dir);
+		if(courseRay == null)
+			return null;
+		return getSpaceObjectsInBound(courseRay, exceptions);
+	}
+
+	protected List<Coord3D> plotFullCourse(final Coord3D osrc, final long sradius, final Coord3D otarget, final long tradius,
+									   final Set<Coord3D> exceptions, final Set<Coord3D> ignoreTargets, final int depth)
+	{
+		final int MAX_DEPTH = 50;
+		if (depth > MAX_DEPTH)
+			return null;
+
+		final List<Coord3D> course = new LinkedList<Coord3D>();
+		final Coord3D src=osrc.copyOf();
+		final Coord3D target = otarget.copyOf();
+		final Dir3D dir = getDirection(src, target);
+		final List<SpaceObject> collisions = checkSubCourse(src, sradius, target, tradius, exceptions);
+		if(collisions == null)
+			return course; // we were already there
+		if(collisions.size()==0)
 		{
-			final double[] dir = getDirection(src, target);
-			courseRay = makeCourseTubeRay(src, sradius, target, tradius,dir);
-			if(courseRay == null)
-				return course; // we are on top of the target, so done
-			objs = getSpaceObjectsInBound(courseRay);
-			double err = 1.0;
-			int tries=100;
-			while((objs.size()>0)&&(--tries>0))
+			course.add(target);
+			return course;
+		}
+
+		// find the closest collider and go around that
+		SpaceObject closestColliderObj = collisions.get(0);
+		long closestDistance = getDistanceFrom(src, closestColliderObj.coordinates());
+		for(int i=1;i<collisions.size();i++)
+		{
+			final SpaceObject otherColliderObj = collisions.get(i);
+			final long otherColliderDistance = getDistanceFrom(src, otherColliderObj.coordinates());
+			if((otherColliderDistance > 0) && (otherColliderDistance < closestDistance))
 			{
-				err *= 2.0;
-				final List<long[]> choices = new ArrayList<long[]>(4);
-				for(int dd=0;dd<4;dd++)
+				closestColliderObj = otherColliderObj;
+				closestDistance = otherColliderDistance;
+			}
+		}
+
+		// now try every direction to get around it -- recursively, increasing radius until one is found.
+		for(double err = 2.0; err <= 65536.0; err *= 2.0)
+		{
+			final BigDecimal distanceToColliderObj = new BigDecimal(closestDistance);
+			final double newSrcRadius = CMath.mul(sradius, err);
+			final double newTgtRradius = CMath.mul(closestColliderObj.radius(),(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)) * err;
+			final double dirDelta = Dir3D.atan(newSrcRadius + newTgtRradius)
+								.divide(distanceToColliderObj, Coord3D.SCALE, Coord3D.ROUND).doubleValue();
+			final List<Coord3D> allSub = new ArrayList<Coord3D>();
+			// now try four different tangents
+			for(int dd=0;dd<4;dd++)
+			{
+				final Dir3D newDir = dir.copyOf();
+				switch(dd)
 				{
-					if(objs.size()>0)
-					{
-						// find closest
-						SpaceObject bobj = objs.get(0);
-						long bobjdist = getDistanceFrom(src, bobj.coordinates());
-						for(int i=1;i<objs.size();i++)
-						{
-							final SpaceObject notBobj = objs.get(i);
-							final long notbobjdist = getDistanceFrom(src, notBobj.coordinates());
-							if(notbobjdist > bobjdist)
-							{
-								bobjdist = notbobjdist;
-								bobj = notBobj;
-							}
-						}
-						final BigDecimal distanceToBobj = new BigDecimal(bobjdist);
-						final double dsgradius = CMath.mul(sradius, err);
-						final double dtgradius = CMath.mul(bobj.radius(),(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS)) * err;
-						final double dirDelta = new BigDecimal(Math.atan(dsgradius + dtgradius))
-											.divide(distanceToBobj, BigVector.SCALE, RoundingMode.HALF_UP).doubleValue();
-						final double[] newDir = dir.clone();
-						switch(dd)
-						{
-						case 0:
-							changeDirection(newDir, new double[] {dirDelta,0});
-							break;
-						case 1:
-							changeDirection(newDir, new double[] {-dirDelta,0});
-							break;
-						case 2:
-							changeDirection(newDir, new double[] {0,dirDelta});
-							break;
-						case 3:
-							changeDirection(newDir, new double[] {0,-dirDelta});
-							break;
-						}
-						final long[] newSubTarget = moveSpaceObject(src, newDir, distanceToBobj.longValue());
-						courseRay = makeCourseTubeRay(src, sradius, newSubTarget, bobj.radius(), newDir);
-						if(courseRay == null)
-							return course; // we are on top of the target, so done
-						objs = getSpaceObjectsInBound(courseRay);
-						if(objs.size()==0)
-							choices.add(newSubTarget);
-					}
-				}
-				if(choices.size()>0)
-				{
-					target=choices.get(0);
-					if(choices.size()>1)
-					{
-						long dist = getDistanceFrom(target, otarget);
-						for(int i=1;i<choices.size();i++)
-						{
-							final long dist2 = this.getDistanceFrom(choices.get(i), otarget);
-							if(dist2<dist)
-							{
-								target=choices.get(i);
-								dist=dist2;
-							}
-						}
-					}
-					objs.clear();
+				case 0:
+					changeDirection(newDir, new Dir3D (dirDelta,0.0));
+					break;
+				case 1:
+					changeDirection(newDir, new Dir3D (-dirDelta,0.0));
+					break;
+				case 2:
+					changeDirection(newDir, new Dir3D (0.0,dirDelta));
+					break;
+				case 3:
+					changeDirection(newDir, new Dir3D (0.0,-dirDelta));
 					break;
 				}
+				final Coord3D newSubTarget = moveSpaceObject(src, newDir, closestDistance);
+				if(ignoreTargets.contains(newSubTarget))
+					continue;
+				allSub.add(newSubTarget);
 			}
-			if(objs.size()==0)
+			final Map<Coord3D,Long> distanceMap = new HashMap<Coord3D,Long>();
+			for(final Coord3D d3 : allSub)
+				distanceMap.put(d3, Long.valueOf(CMLib.space().getDistanceFrom(d3, otarget)));
+			Collections.sort(allSub, new Comparator<Coord3D>()
 			{
-				course.add(target); // WIN!
-				src = target.clone();
-				target = otarget.clone();
-				if(--maxTicks<=0)
+				@Override
+				public int compare(final Coord3D o1, final Coord3D o2)
+				{
+					final long dist1 = distanceMap.get(o1).longValue();
+					final long dist2 = distanceMap.get(o2).longValue();
+					if(dist1 == dist2)
+						return 0;
+					if(dist1<dist2)
+						return -1;
+					return 1;
+				}
+			});
+			for(final Coord3D newSubTarget : allSub)
+			{
+				final List<SpaceObject> intermediateCheck = checkSubCourse(src,sradius,newSubTarget,sradius,exceptions);
+				if(intermediateCheck == null) // this should never happen
+				{
+					course.add(newSubTarget);
 					return course;
+				}
+				if(intermediateCheck.size()==0) // clear to recurse
+				{
+					final Set<Coord3D> ignore = new XHashSet<Coord3D>(ignoreTargets);
+					ignore.add(newSubTarget);
+					final List<Coord3D> subCourse =  plotFullCourse(newSubTarget, sradius, target, tradius, exceptions, ignore, depth+1);
+					if(subCourse != null)
+					{
+						course.add(newSubTarget);
+						course.addAll(subCourse);
+						return course;
+					}
+				}
 			}
-			else
-				break;
 		}
+		return null;
+	}
+
+	@Override
+	public List<Coord3D> plotCourse(final Coord3D osrc, final long sradius, final Coord3D otarget, final long tradius, final int maxTicks)
+	{
+		final HashSet<Coord3D> exceptions = new HashSet<Coord3D>();
+		exceptions.add(osrc);
+		exceptions.add(otarget);
+
+		final HashSet<Coord3D> ignoreTargets = new HashSet<Coord3D>();
+		final List<Coord3D> course = plotFullCourse(osrc, sradius, otarget, tradius, exceptions, ignoreTargets,0);
+		if(course == null)
+			return new ArrayList<Coord3D>();
+		while(course.size()>maxTicks)
+			course.remove(course.size()-1);
 		return course;
+	}
+
+	protected double calculateGravityForce(final double distance, final double graviRadiusMax)
+	{
+		return 0.5 + (0.5 * (1.0 - (distance / graviRadiusMax)));
+	}
+
+	@Override
+	public Pair<Dir3D, Double> getNetAccelerationAfterGravity(final SpaceObject ship, final Dir3D thrustDir, final double thrustAccel)
+	{
+		if (thrustAccel <= 0.0)
+			return null;
+		final Pair<Dir3D, Double> grav = getGravityForcer(ship);
+		if (grav == null || grav.second.doubleValue() <= 0.01)
+			return new Pair<Dir3D, Double>(thrustDir, Double.valueOf(thrustAccel));
+		final BigVector gravVec = new BigVector(grav.first).sphereToCartesian().scalarProduct(BigDecimal.valueOf(grav.second.doubleValue()));
+		final BigVector thrustVec = new BigVector(thrustDir).sphereToCartesian().scalarProduct(BigDecimal.valueOf(thrustAccel));
+		final BigVector netVec = thrustVec.subtract(gravVec);
+		final BigDecimal netMag = netVec.magnitude();
+		if (netMag.compareTo(BigCMath.ZERO_ALMOST) <= 0)
+			return null; // Grav wins, no thrust
+		final Dir3D netDir = netVec.cartesianToSphere();
+		return new Pair<Dir3D, Double>(netDir, Double.valueOf(netMag.doubleValue()));
+	}
+
+	@Override
+	public double estimateOrbitalSpeed(final SpaceObject planet)
+	{
+		if((planet == null)||(planet.getMass() <= 0)||(planet.radius() <= 0))
+			return 0.0;
+		final long maxDistance = Math.round(CMath.mul(planet.radius(), SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS));
+		final long minDistance = planet.radius() + Math.round(CMath.mul(0.75, maxDistance - planet.radius()));
+		final long orbitalRadius = (minDistance + maxDistance) / 2;
+		if(orbitalRadius <= planet.radius())
+			return 0.0;
+		final long distance = orbitalRadius - planet.radius();
+		if(((planet instanceof Area)||(planet.getMass() >=SpaceObject.ASTEROID_MASS))
+		&& (distance > 0)
+		&& (distance <= CMath.mul(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS, planet.radius())))
+		{
+			final double graviRadiusMax = (planet.radius() * (SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS - 1.0));
+			if (distance < graviRadiusMax)
+			{
+				final double gravityInfluence = calculateGravityForce(distance, graviRadiusMax);
+				return Math.sqrt(CMath.mul(gravityInfluence , orbitalRadius));
+			}
+		}
+		return 0.0;
+	}
+
+	@Override
+	public Pair<Dir3D, Double> getGravityForcer(final SpaceObject S)
+	{
+		if (S.amDestroyed())
+			return null;
+
+		final GravityCacheEntry entry = gravCache.get(S);
+		if((entry != null)
+		&&(entry.tick == tickCounter))
+		{
+			if (entry.accel > 0.0)
+				return new Pair<Dir3D, Double>(entry.dir, Double.valueOf(entry.accel));
+			return null;
+		}
+		BigVector totalGrav = new BigVector(BigCMath.ZERO, BigCMath.ZERO, BigCMath.ZERO);
+		final BoundedCube baseCube = new BoundedCube(S.coordinates(), 10*SpaceObject.Distance.LightSecond.dm);
+		for(final SpaceObject O : getSpaceObjectsInBound(baseCube))
+		{
+			if((O == S) || (O.amDestroyed()))
+				continue;
+			final double f = getGravityForce(S, O);
+			if(f > 0)
+			{
+				final Dir3D thisDir = getDirection(S.coordinates(), O.coordinates());
+				final BigVector unitVec = new BigVector(thisDir).sphereToCartesian();
+				final BigVector forceVec = unitVec.scalarProduct(BigDecimal.valueOf(f));
+				totalGrav = totalGrav.add(forceVec); // Sum vectors
+			}
+		}
+		final BigDecimal mag = totalGrav.magnitude();
+		Pair<Dir3D, Double> pair = null;
+		if(mag.compareTo(BigCMath.ZERO) > 0)
+		{
+			final BigVector unit = totalGrav.scalarProduct(BigCMath.ONE.divide(mag, BigVector.SCALE, BigVector.ROUND)); // Normalize
+			final Dir3D gravDir = unit.cartesianToSphere();
+			final double gravForce = mag.doubleValue();
+			pair = new Pair<Dir3D, Double>(gravDir, Double.valueOf(gravForce));
+			final GravityCacheEntry newEntry = new GravityCacheEntry(gravForce, gravDir, tickCounter);
+			gravCache.put(S, newEntry);
+		}
+		else
+		{
+			// Cache zero
+			final GravityCacheEntry zeroEntry = new GravityCacheEntry(tickCounter);
+			gravCache.put(S, zeroEntry);
+		}
+		return pair;
 	}
 
 	@Override
@@ -1408,15 +1518,39 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		final long oMass = S.getMass();
 		if(((cO instanceof Area)||(cO.getMass() >= SpaceObject.ASTEROID_MASS))
 		&&(distance > 0)
-		&&(oMass < SpaceObject.MOONLET_MASS))
+		&&(oMass < SpaceObject.MOONLET_MASS)
+		&&(distance <= CMath.mul(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS, cO.radius())))
 		{
 			final double graviRadiusMax=(cO.radius()*(SpaceObject.MULTIPLIER_GRAVITY_EFFECT_RADIUS-1.0));
 			if(distance<graviRadiusMax)
-			{
-				return 1.0-(distance/graviRadiusMax);
-			}
+				return calculateGravityForce(distance, graviRadiusMax);
 		}
 		return 0;
+	}
+
+	@Override
+	public Dir3D getGraviticCourseCorrection(final Dir3D dir, final double thrustAccel, final Dir3D gravDir, final double gravAccel)
+	{
+		final Dir3D antiGravDir = CMLib.space().getOppositeDir(gravDir);
+		if(thrustAccel <= 0)
+			return dir;
+		final double tilt = Math.asin(Math.min(gravAccel / thrustAccel, 1.0));
+		final double weight = Math.sin(tilt);
+		final double[] baseVec = dir.toArray3(1.0);
+		final double[] antiVec = antiGravDir.toArray3(1.0);
+		final double[] blended = new double[3];
+		for(int i=0; i<3; i++)
+			blended[i] = ((1.0 - weight) * baseVec[i]) + (weight * antiVec[i]);
+		double norm = 0.0;
+		for (final double v : blended)
+			norm += v * v;
+		norm = Math.sqrt(norm);
+		if(norm > BigCMath.ALMOST_ZERO.doubleValue())
+		{
+			for (int i=0; i<3; i++)
+				blended[i] /= norm;
+		}
+		return Dir3D.fromArray3(blended);
 	}
 
 	@Override
@@ -1468,9 +1602,15 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 		final boolean isDebugging=CMSecurity.isDebugging(DbgFlag.SPACESHIP)||isDebuggingHARD;
 		final Vector<SpaceObject> space = new XVector<SpaceObject>(getSpaceObjects());
 		Collections.sort(space, speedSorter);
+		tickCounter++;
 		for(final Enumeration<SpaceObject> o = space.elements(); o.hasMoreElements(); )
 		{
 			final SpaceObject O=o.nextElement();
+			if(O.amDestroyed())
+			{
+				gravCache.remove(O);
+				continue;
+			}
 			if(!(O instanceof Area))
 			{
 				final SpaceShip S=(O instanceof SpaceShip)?(SpaceShip)O:null;
@@ -1480,7 +1620,7 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 					continue;
 				BoundedTube tube=new BoundedTube(O.getSphere());
 				final double speed=O.speed();
-				final long[] startCoords=O.coordinates().clone();
+				final Coord3D startCoords=O.coordinates().copyOf();
 				final boolean moving;
 				if(speed>=1)
 				{
@@ -1493,12 +1633,16 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 				// why are we doing all this for an object that's not even moving?!  Because gravity!
 				//TODO: passify stellar objects that never show up on each others gravitational map, for a period of time
 				boolean inAirFlag = false;
-				final List<SpaceObject> cOs=getSpaceObjectsWithin(O, 0, Math.max(4*SpaceObject.Distance.LightSecond.dm,2*Math.round(speed)));
+				final List<SpaceObject> cOs=getSpaceObjectsWithin(O, 0, Math.max(10*SpaceObject.Distance.LightSecond.dm,2*Math.round(speed)));
 				final long oMass = O.getMass();
 				// objects should already be sorted by closeness for good collision detection
 				if(isDebuggingHARD && moving)
-					Log.debugOut("Space Object "+O.name()+" moved "+speed+" in dir " +CMLib.english().directionDescShort(O.direction())+" to "+CMLib.english().coordDescShort(O.coordinates()));
-
+				{
+					Log.debugOut("Space Object "+O.name()+" moved "+Math.round(speed)+"dam/s in dir " +
+							CMLib.english().directionDescShort(O.direction().toDoubles())+" to "+
+							CMLib.english().coordDescShort(O.coordinates().toLongs()));
+				}
+				BigVector totalGrav = new BigVector(BigCMath.ZERO, BigCMath.ZERO, BigCMath.ZERO);
 				for(final SpaceObject cO : cOs)
 				{
 					if((cO != O)
@@ -1515,15 +1659,17 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 						if(gravitationalMove > 0)
 						{
 							if(isDebugging)
-								Log.debugOut("SpaceShip "+O.name()+" is gravitating "+gravitationalMove+" towards " +cO.Name());
-							final double[] directionTo=getDirection(O, cO);
-							accelSpaceObject(O, directionTo, gravitationalMove);
-							inAirFlag = true;
+								Log.debugOut("SpaceShip "+O.name()+" is gravitating "+gravitationalMove+"dam towards " +cO.Name());
+							final Dir3D directionTo=getDirection(O, cO);
+							final BigVector unitVec = new BigVector(directionTo).sphereToCartesian();
+							final BigVector forceVec = unitVec.scalarProduct(BigDecimal.valueOf(gravitationalMove));
+							totalGrav = totalGrav.add(forceVec);
 						}
 						if((O instanceof Weapon)&&(isDebugging) && moving)
 						{
 							final long dist = CMLib.space().getDistanceFrom(O, cO);
-							Log.debugOut("SpaceShip Weapon "+O.Name()+" closest distance is "+minDistance+" to "+cO.name()+"@("+CMParms.toListString(cO.coordinates())+"):<"+(O.radius()+cO.radius())+"/"+dist);
+							Log.debugOut("SpaceShip Weapon "+O.Name()+" closest distance is "+minDistance+" to "+cO.name()
+								+"@("+CMParms.toListString(cO.coordinates().toLongs())+"):<"+(O.radius()+cO.radius())+"/"+dist);
 						}
 						if ((minDistance<(O.radius()+cO.radius()))
 						&&((speed>0)||(cO.speed()>0))
@@ -1570,17 +1716,31 @@ public class CoffeeDark extends StdLibrary implements GalacticMap
 						}
 					}
 				}
-				if(S!=null)
+				final BigDecimal mag = totalGrav.magnitude();
+				if(mag.compareTo(BigCMath.ZERO) > 0)
 				{
-					S.setShipFlag(SpaceShip.ShipFlag.IN_THE_AIR,inAirFlag);
+					final BigVector unit = totalGrav.scalarProduct(BigCMath.ONE.divide(mag, BigVector.SCALE, BigVector.ROUND));
+					final Dir3D gravDir = unit.cartesianToSphere();
+					final double gravAccel = mag.doubleValue();
+					accelSpaceObject(O, gravDir, gravAccel);
+					final GravityCacheEntry newEntry = new GravityCacheEntry(gravAccel, gravDir, tickCounter);
+					inAirFlag = true;
+					gravCache.put(O, newEntry);
 				}
+				else
+					gravCache.put(O, new GravityCacheEntry(tickCounter));
+				if(S!=null)
+					S.setShipFlag(SpaceShip.ShipFlag.IN_THE_AIR,inAirFlag);
 			}
 		}
+		gravCache.keySet().retainAll(space);
 	}
 
 	@Override
 	public boolean activate()
 	{
+		if(!super.activate())
+			return false;
 		if(serviceClient==null)
 		{
 			name="THSpace"+Thread.currentThread().getThreadGroup().getName().charAt(0);

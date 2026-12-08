@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.CharClasses;
 import com.planet_ink.coffee_mud.core.interfaces.*;
 import com.planet_ink.coffee_mud.core.*;
+import com.planet_ink.coffee_mud.core.CMSecurity.DisFlag;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -18,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -141,6 +142,7 @@ public class Scholar extends StdCharClass
 		CMLib.ableMapper().addCharAbilityMapping(ID(),1,"Studying",true);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),2,"Labeling",true);
+		CMLib.ableMapper().addCharAbilityMapping(ID(),2,"Skill_Diary",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),3,"PaperMaking",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),3,"Skill_CombatLog",false);
@@ -200,6 +202,7 @@ public class Scholar extends StdCharClass
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Recollecting",true);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Skill_HonoraryDegreeThief",false, CMParms.parseSemicolons("Studying",true));
+		CMLib.ableMapper().addCharAbilityMapping(ID(),18,"Skill_ScrollFamiliarity",false);
 
 		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"ScrollScribing",false);
 		CMLib.ableMapper().addCharAbilityMapping(ID(),19,"Skill_Chantcraft",false);
@@ -304,8 +307,12 @@ public class Scholar extends StdCharClass
 				{
 					int xpGain=50;
 					final CharClass C = msg.source().charStats().getCurrentClass();
-					if((xpGain=CMLib.leveler().postExperience((MOB)host,"CLASS:"+C.ID(),null,null,xpGain, true))>0)
-						msg.addTrailerMsg(CMClass.getMsg((MOB)host,null,null,CMMsg.MSG_OK_VISUAL,CMLib.lang().L("^HYou have discovered a new place of books and gain @x1 experience.^?",""+xpGain),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+					if(((xpGain=CMLib.leveler().postExperience((MOB)host,"CLASS:"+C.ID(),null,null,xpGain, true))>0)
+					&&(!CMSecurity.isDisabled(DisFlag.SHOWXPGAINS)))
+					{
+						msg.addTrailerMsg(CMClass.getMsg((MOB)host,null,null,CMMsg.MSG_OK_VISUAL,
+								CMLib.lang().L("^HYou have discovered a new place of books and gain @x1 experience.^?",CMLib.leveler().getXPAmountTerm(xpGain)),CMMsg.NO_EFFECT,null,CMMsg.NO_EFFECT,null));
+					}
 				}
 			}
 		}
@@ -452,7 +459,7 @@ public class Scholar extends StdCharClass
 			&&(CMLib.dice().rollPercentage()<25)
 			&&((A=msg.source().fetchAbility(msg.tool().ID()))!=null)
 			&&(((MOB)myHost).fetchAbility(msg.tool().ID())!=null)
-			&&(((MOB)myHost).getGroupMembers(new TreeSet<MOB>()).contains(msg.source())))
+			&&(((MOB)myHost).getGroupMembers(new XTreeSet<MOB>()).contains(msg.source())))
 			{
 				final Ability A1=(Ability)msg.tool();
 				if((A1!=null)&&(A1.isSavable()))

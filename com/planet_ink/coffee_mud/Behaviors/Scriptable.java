@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2001-2024 Bo Zimmerman
+   Copyright 2001-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -43,7 +43,13 @@ public class Scriptable extends StdBehavior implements ScriptingEngine
 	@Override
 	protected int canImproveCode()
 	{
-		return Behavior.CAN_MOBS|Behavior.CAN_ITEMS|Behavior.CAN_ROOMS;
+		return Behavior.CAN_MOBS|Behavior.CAN_ITEMS|Behavior.CAN_ROOMS|Behavior.CAN_EXITS|Behavior.CAN_AREAS;
+	}
+
+	@Override
+	public String parmsFormat()
+	{
+		return "([STRING(prompt=Script or LOAD=file/colh=Script).. ])";
 	}
 
 	protected ScriptingEngine engine = null;
@@ -93,6 +99,13 @@ public class Scriptable extends StdBehavior implements ScriptingEngine
 	{
 		engine().stepQuest(hostObj, mob, quest);
 		return false;
+	}
+
+	@Override
+	public void preApproveScripts()
+	{
+		if(engine() != null)
+			engine().preApproveScripts();
 	}
 
 	@Override
@@ -210,9 +223,9 @@ public class Scriptable extends StdBehavior implements ScriptingEngine
 	}
 
 	@Override
-	public String execute(final MPContext ctx, final SubScript script)
+	public String execute(final MPContext ctx)
 	{
-		return engine().execute(ctx, script);
+		return engine().execute(ctx);
 	}
 
 	@Override
@@ -246,13 +259,13 @@ public class Scriptable extends StdBehavior implements ScriptingEngine
 	public boolean tick(final Tickable ticking, final int tickID)
 	{
 		super.tick(ticking,tickID);
-		if(!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if(!CMProps.isState(CMProps.HostState.RUNNING))
 			return false;
 		return engine().tick(ticking, tickID);
 	}
 
 	@Override
-	public void dequeResponses(Object[] objects)
+	public void dequeResponses(final Object[] objects)
 	{
 		engine().dequeResponses(null);
 	}

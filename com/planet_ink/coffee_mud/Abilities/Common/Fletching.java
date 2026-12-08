@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -259,7 +259,7 @@ public class Fletching extends EnhancedCraftingSkill implements ItemCraftor, Men
 		if(super.checkInfo(mob, commands))
 			return true;
 
-		final String woodName=(supportedResourceString().indexOf("METAL")>=0)?"Metal":"Wood";
+		final String woodName=(supportedResourceString().indexOf("METAL")>=0)?L("Metal"):L("Wood");
 		final PairVector<EnhancedExpertise,Integer> enhancedTypes=enhancedTypes(mob,commands);
 		int recipeLevel = 1;
 		randomRecipeFix(mob,addRecipes(mob,loadRecipes()),commands,autoGenerate);
@@ -301,7 +301,9 @@ public class Fletching extends EnhancedCraftingSkill implements ItemCraftor, Men
 				CMLib.lister().fixColWidth(5,mob.session())
 			};
 			for(int r=0;r<toggleTop;r++)
-				buf.append((r>0?" ":"")+CMStrings.padRight(L("Item"),cols[0])+" "+CMStrings.padRight(L("Lvl"),cols[1])+" "+CMStrings.padRight(L(woodName),cols[2]));
+				buf.append((r>0?" ":"")+CMStrings.padRight(L("Item"),cols[0])+" "
+									    +CMStrings.padRight(L("Lvl"),cols[1])+" "
+									    +CMStrings.padRight(woodName,cols[2]));
 			buf.append("^N\n\r");
 			final List<List<String>> listRecipes=((mask.length()==0) || mask.equalsIgnoreCase("all")) ? recipes : super.matchingRecipes(recipes, mask, true);
 			for(int r=0;r<listRecipes.size();r++)
@@ -397,7 +399,7 @@ public class Fletching extends EnhancedCraftingSkill implements ItemCraftor, Men
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,commandWord());
+				commonFaiL(mob,commands,"You don't know how to make a '@x1'.  Try \"@x2 list\" for a list.",recipeName,commandWord());
 				return false;
 			}
 
@@ -441,7 +443,7 @@ public class Fletching extends EnhancedCraftingSkill implements ItemCraftor, Men
 					}
 					if((fire==null)||(!mob.location().isContent(fire)))
 					{
-						commonTelL(mob,"You'll need to build a fire first.");
+						commonFaiL(mob,commands,"You'll need to build a fire first.");
 						return false;
 					}
 				}
@@ -464,7 +466,7 @@ public class Fletching extends EnhancedCraftingSkill implements ItemCraftor, Men
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as a @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);

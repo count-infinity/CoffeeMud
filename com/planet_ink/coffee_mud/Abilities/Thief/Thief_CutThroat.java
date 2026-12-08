@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2014-2024 Bo Zimmerman
+   Copyright 2014-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -134,7 +134,11 @@ public class Thief_CutThroat extends ThiefSkill
 				if(((MOB)msg.target()).phyStats().level()>=CMProps.getIntVar(CMProps.Int.INJBLEEDMINLEVEL))
 					A2.invoke(msg.source(),(MOB)msg.target(),true,0);
 				if((msg.trailerMsgs()==null)||(msg.trailerMsgs().size()==0))
-					msg.addTrailerMsg(CMClass.getMsg(msg.source(), msg.target(), msg.tool(), CMMsg.MSG_OK_ACTION, L("<S-NAME> cut(s) <T-YOUPOSS> throat with <O-NAME>! Blood starts running...")));
+				{
+					final String bloodStr = (CMLib.flags().isGolem(affected))?"":L("Blood starts running...");
+					msg.addTrailerMsg(CMClass.getMsg(msg.source(), msg.target(), msg.tool(), CMMsg.MSG_OK_ACTION,
+							L("<S-NAME> cut(s) <T-YOUPOSS> throat with <O-NAME>! ")+bloodStr));
+				}
 			}
 		}
 	}
@@ -183,12 +187,17 @@ public class Thief_CutThroat extends ThiefSkill
 		}
 		if(lastMOB.equals(target+""))
 		{
-			failureTell(mob,target,auto,L("@x1 is watching <S-HIS-HER> neck too closely to do that again.",target.name(mob)));
+			failureTell(mob,target,auto,L("@x1 is watching <S-HIS-HER> neck too closely to do that again.",target.name(mob)), commands);
 			return false;
 		}
 		if(mob.isInCombat())
 		{
 			mob.tell(L("You are too busy to focus on cutting someone`s throat right now."));
+			return false;
+		}
+		if(target.charStats().getBodyPart(Race.BODY_NECK) == 0)
+		{
+			mob.tell(L("@x1 has no neck. :/",target.name(mob)));
 			return false;
 		}
 
@@ -214,7 +223,8 @@ public class Thief_CutThroat extends ThiefSkill
 
 		boolean success=proficiencyCheck(mob,0,auto);
 
-		final CMMsg msg=CMClass.getMsg(mob,target,this,(auto?CMMsg.MSG_OK_ACTION:CMMsg.MSG_THIEF_ACT),auto?"":L("<S-NAME> attempt(s) to cut <T-YOUPOSS> throat!"));
+		final CMMsg msg=CMClass.getMsg(mob,target,this,(auto?CMMsg.MSG_OK_ACTION:CMMsg.MSG_THIEF_ACT),
+				auto?"":L("<S-NAME> attempt(s) to cut <T-YOUPOSS> throat!"));
 		if(mob.location().okMessage(mob,msg))
 		{
 			mob.location().send(mob,msg);

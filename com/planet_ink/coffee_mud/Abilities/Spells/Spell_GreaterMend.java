@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2021-2024 Bo Zimmerman
+   Copyright 2021-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -87,8 +87,8 @@ public class Spell_GreaterMend extends Spell
 		if(success)
 		{
 			final CMMsg msg=CMClass.getMsg(mob,target,this,verbalCastCode(mob,target,auto),
-									(auto?"<T-NAME> begins to shimmer!"
-										 :"^S<S-NAME> incant(s) greatly at <T-NAMESELF>!^?"));
+									(auto?L("<T-NAME> begins to shimmer!")
+										 :L("^S<S-NAME> incant(s) greatly at <T-NAMESELF>!^?")));
 			if(mob.location().okMessage(mob,msg))
 			{
 				mob.location().send(mob,msg);

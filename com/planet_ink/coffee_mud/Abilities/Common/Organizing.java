@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2017-2024 Bo Zimmerman
+   Copyright 2017-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -91,12 +91,6 @@ public class Organizing extends CommonSkill
 	}
 
 	@Override
-	public String getBrand(final Item buildingI)
-	{
-		return super.getBrand(buildingI);
-	}
-
-	@Override
 	public void unInvoke()
 	{
 		if(canBeUninvoked())
@@ -146,8 +140,8 @@ public class Organizing extends CommonSkill
 								switch(orgaT)
 								{
 								case CRAFTER:
-									final String brand1=me.getBrand(o1);
-									final String brand2=me.getBrand(o2);
+									final String brand1=CMLib.ableParms().getCraftingBrand(o1);
+									final String brand2=CMLib.ableParms().getCraftingBrand(o2);
 									result = brand1.compareTo(brand2);
 									break;
 								case LEVEL:
@@ -278,7 +272,7 @@ public class Organizing extends CommonSkill
 			if((CMLib.law().getLandTitle(mob.location())!=null)
 			&&(!CMLib.law().doesHavePriviledgesHere(mob,mob.location())))
 			{
-				commonTelL(mob,"You need the owners permission to organize stuff here.");
+				commonFaiL(mob,commands,"You need the owners permission to organize stuff here.");
 				return false;
 			}
 		}
@@ -287,14 +281,14 @@ public class Organizing extends CommonSkill
 			final Physical I=super.getAnyTarget(mob, commands, givenTarget, Wearable.FILTER_ANY, false);
 			if((!(I instanceof ItemPossessor)) && (!(I instanceof Container)))
 			{
-				commonTelL(mob,"You cannot organize the contents of '@x1'.",str);
+				commonFaiL(mob,commands,"You cannot organize the contents of '@x1'.",str);
 				return false;
 			}
 			if(I instanceof MOB)
 			{
 				if(!mob.getGroupMembers(new HashSet<MOB>()).contains(I))
 				{
-					commonTelL(mob,"You aren't allowed to organize stuff for @x1.",I.Name());
+					commonFaiL(mob,commands,"You aren't allowed to organize stuff for @x1.",I.Name());
 					return false;
 				}
 			}
@@ -304,7 +298,7 @@ public class Organizing extends CommonSkill
 				if((CMLib.law().getLandTitle(mob.location())!=null)
 				&&(!CMLib.law().doesHavePriviledgesHere(mob,mob.location())))
 				{
-					commonTelL(mob,"You need the owners permission to organize stuff here.");
+					commonFaiL(mob,commands,"You need the owners permission to organize stuff here.");
 					return false;
 				}
 			}

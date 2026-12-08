@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -54,7 +54,9 @@ public class Chant_LocateAnimals extends Chant
 		return Ability.ACODE_CHANT|Ability.DOMAIN_ANIMALAFFINITY;
 	}
 
-	protected String displayText=L("(Locating Animals)");
+	private static final String DEFAULT_DISPLAY_TEXT=CMLib.lang().L("(Locating Animals)");
+
+	protected String displayText=DEFAULT_DISPLAY_TEXT;
 
 	@Override
 	public int abstractQuality()
@@ -70,6 +72,17 @@ public class Chant_LocateAnimals extends Chant
 
 	protected List<Room> theTrail=null;
 	public int nextDirection=-2;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		if(parentA instanceof Chant_LocateAnimals)
+		{
+			Chant_LocateAnimals A=(Chant_LocateAnimals)parentA;
+			theTrail = (A.theTrail == null) ? null : new XVector<Room>(A.theTrail);
+		}
+	}
 
 	@Override
 	public long flags()
@@ -141,7 +154,7 @@ public class Chant_LocateAnimals extends Chant
 		for(int i=0;i<room.numInhabitants();i++)
 		{
 			final MOB mob=room.fetchInhabitant(i);
-			if(CMLib.flags().isAnimalIntelligence(mob)
+			if(CMLib.flags().isAnAnimal(mob)
 			&&(CMLib.flags().isSeeable(mob)))
 				return mob;
 		}

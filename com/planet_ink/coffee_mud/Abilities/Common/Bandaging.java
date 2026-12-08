@@ -18,7 +18,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2006-2024 Bo Zimmerman
+   Copyright 2006-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -175,7 +175,7 @@ public class Bandaging extends CommonSkill implements MendingSkill
 		&&(target.fetchEffect("Hamstring")==null)
 		&&(target.fetchEffect("Injury")==null))
 		{
-			super.commonTelL(mob,target,null,"<T-NAME> <T-IS-ARE> not bleeding, broken or injured!");
+			super.commonFaiL(mob,commands,target,null,"<T-NAME> <T-IS-ARE> not bleeding, broken or injured!");
 			return false;
 		}
 		if(!super.invoke(mob,commands,givenTarget,auto,asLevel))

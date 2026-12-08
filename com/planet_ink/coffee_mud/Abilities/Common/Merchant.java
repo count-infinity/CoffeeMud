@@ -1,5 +1,6 @@
 package com.planet_ink.coffee_mud.Abilities.Common;
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.interfaces.ShopKeeper.ViewType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -13,6 +14,7 @@ import com.planet_ink.coffee_mud.Common.interfaces.TimeClock.TimePeriod;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ShoppingLibrary.BuySellFlag;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
@@ -20,7 +22,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -40,6 +42,25 @@ public class Merchant extends CommonSkill implements ShopKeeper
 	public String ID()
 	{
 		return "Merchant";
+	}
+
+	/**
+	 * The stored text is the shop definition written by
+	 * DefaultCoffeeShop.makeXML(), but buildShopFromXML() also still
+	 * accepts the older ISELL=/IIMSK=/IBUDJ= style parm string (see
+	 * resources/help/arc_properties.ini:200-205), so both shapes have to
+	 * be legal.  An [XML] branch would validate the first shape far more
+	 * strictly, but a format cannot offer it as an alternative here: the
+	 * matcher gives up on the whole format as soon as one branch matches a
+	 * prefix of the text, so a single free-form field is the only shape
+	 * that accepts both.
+	 *
+	 * @return the miscText format
+	 */
+	@Override
+	public String miscTextFormat()
+	{
+		return "([STRINGORNULL(prompt=Shop XML or parms/colh=Shop).. ])";
 	}
 
 	private final static String	localizedName	= CMLib.lang().L("Marketeering");
@@ -97,7 +118,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 	@Override
 	public int classificationCode()
 	{
-		return Ability.ACODE_COMMON_SKILL | Ability.DOMAIN_INFLUENTIAL;
+		return Ability.ACODE_COMMON_SKILL | Ability.DOMAIN_ECONOMIC;
 	}
 
 	protected CoffeeShop			shop				= ((CoffeeShop) CMClass.getCommon("DefaultCoffeeShop")).build(this);
@@ -118,6 +139,12 @@ public class Merchant extends CommonSkill implements ShopKeeper
 		displayText="";
 
 		isAutoInvoked();
+	}
+
+	@Override
+	public CoffeeShop getShop(final MOB mob)
+	{
+		return getShop();
 	}
 
 	@Override
@@ -469,7 +496,8 @@ public class Merchant extends CommonSkill implements ShopKeeper
 						return false;
 					final double budgetRemaining=CMLib.beanCounter().getTotalAbsoluteValue(merchantM,CMLib.beanCounter().getCurrency(merchantM));
 					final double budgetMax=budgetRemaining*100;
-					if(CMLib.coffeeShops().pawnEvaluation(merchantM,msg.source(),msg.tool(),this,budgetRemaining,budgetMax,msg.targetMinor()==CMMsg.TYP_SELL))
+					final BuySellFlag flag = (msg.targetMinor()==CMMsg.TYP_SELL)?BuySellFlag.RETAIL:BuySellFlag.INFO;
+					if(CMLib.coffeeShops().pawnEvaluation(merchantM,msg.source(),msg.tool(),this,budgetRemaining,budgetMax,flag))
 						return super.okMessage(myHost,msg);
 					return false;
 				}
@@ -484,7 +512,8 @@ public class Merchant extends CommonSkill implements ShopKeeper
 						return false;
 					if((msg.targetMinor()==CMMsg.TYP_BUY)&&(msg.tool()!=null)&&(!msg.tool().okMessage(myHost,msg)))
 						return false;
-					if(CMLib.coffeeShops().sellEvaluation(merchantM,msg.source(),msg.tool(),this,msg.targetMinor()==CMMsg.TYP_BUY))
+					final BuySellFlag buyFlag = (msg.targetMinor()==CMMsg.TYP_BUY)?BuySellFlag.RETAIL:BuySellFlag.INFO;
+					if(CMLib.coffeeShops().sellEvaluation(merchantM,msg.source(),msg.tool(),this,buyFlag))
 						return super.okMessage(myHost,msg);
 					return false;
 				}
@@ -594,9 +623,12 @@ public class Merchant extends CommonSkill implements ShopKeeper
 				super.executeMsg(myHost,msg);
 				if(isActive(merchantM) && merchantM.isMonster())
 				{
-					final double pawnPrice = CMLib.coffeeShops().pawningPrice(merchantM,mob,msg.tool(),this, getShop()).absoluteGoldPrice;
-					final String currencyPriceStr = CMLib.beanCounter().nameCurrencyShort(merchantM,pawnPrice);
-					CMLib.commands().postSay(merchantM,mob,L("I'll give you @x1 for @x2.", currencyPriceStr,msg.tool().name()),true,false);
+					final Cost pawnPrice = CMLib.coffeeShops().pawningPrice(merchantM,mob,msg.tool(),this);
+					if(pawnPrice.type()==CostType.GOLD)
+					{
+						final String currencyPriceStr = CMLib.beanCounter().nameCurrencyShort(merchantM,pawnPrice.priceD());
+						CMLib.commands().postSay(merchantM,mob,L("I'll give you @x1 for @x2.", currencyPriceStr,msg.tool().name()),true,false);
+					}
 				}
 				break;
 			case CMMsg.TYP_VIEW:
@@ -605,14 +637,16 @@ public class Merchant extends CommonSkill implements ShopKeeper
 				&& isActive(merchantM)
 				&&(getShop().doIHaveThisInStock(msg.tool().Name(),mob)))
 				{
-					CMLib.commands().postSay(merchantM,msg.source(),L("Interested in @x1? Here is some information for you:\n\rLevel @x2\n\rDescription: @x3",msg.tool().name(),""+((Physical)msg.tool()).phyStats().level(),msg.tool().description()),true,false);
+					CMLib.commands().postSay(merchantM,msg.source(),
+							L("Interested in @x1? Here is some information for you:\n\rLevel @x2\n\rDescription: @x3",
+									msg.tool().name(),""+((Physical)msg.tool()).phyStats().level(),msg.tool().description()),true,false);
 				}
 				break;
 			case CMMsg.TYP_SELL: // sell TO -- this is a shopkeeper purchasing from a player
 			{
 				super.executeMsg(myHost,msg);
 				if(isActive(merchantM))
-					CMLib.coffeeShops().transactPawn(merchantM,msg.source(),this,msg.tool());
+					CMLib.coffeeShops().transactPawn(merchantM,msg.source(),this,msg.tool(), getShop(), BuySellFlag.RETAIL);
 				break;
 			}
 			case CMMsg.TYP_BUY:
@@ -626,7 +660,10 @@ public class Merchant extends CommonSkill implements ShopKeeper
 					{
 						final Environmental item=getShop().getStock("$"+msg.tool().Name()+"$",mobFor);
 						if(item!=null)
-							CMLib.coffeeShops().transactMoneyOnly(merchantM,msg.source(),this,item,!merchantM.isMonster());
+						{
+							final BuySellFlag flag = !merchantM.isMonster() ? BuySellFlag.RETAIL : BuySellFlag.INFO;
+							CMLib.coffeeShops().transactMoneyOnly(merchantM,msg.source(),this,item,flag);
+						}
 
 						final List<Environmental> products=getShop().removeSellableProduct("$"+msg.tool().Name()+"$",mobFor);
 						if(products.size()==0)
@@ -660,7 +697,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 				{
 					final Vector<Environmental> inventory=new XVector<Environmental>(getShop().getStoreInventory());
 					final String forMask=CMLib.coffeeShops().getListForMask(msg.targetMessage());
-					final String s=CMLib.coffeeShops().getListInventory(merchantM,mob,inventory,0,this,forMask);
+					final String s=CMLib.coffeeShops().composeFormattedListInventory(merchantM,mob,inventory,0,this,forMask);
 					if(s.length()>0)
 						mob.tell(s);
 				}
@@ -699,7 +736,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 	{
 		if(E instanceof Item)
 		{
-			if(!CMLib.law().mayOwnThisItem(mob, (Item)E))
+			if(!CMLib.law().mayOwnThisItem(mob, E))
 			{
 				commonTelL(mob,"@x1 is a stolen item!",((Item)E).name(mob));
 				return false;
@@ -789,7 +826,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 			Environmental E=getShop().removeStock(itemName,mob);
 			if(E==null)
 			{
-				commonTelL(mob,"'@x1' is not on the list.",itemName);
+				commonFaiL(mob,commands,"'@x1' is not on the list.",itemName);
 				return false;
 			}
 			final String iname=E.name();
@@ -867,7 +904,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 			if(((E instanceof Container)&&(((Container)E).getContents().size()>0))
 			||(!canSell(mob, E)))
 			{
-				commonTelL(mob,E,null,"You may not put <T-NAME> up for sale.");
+				commonFaiL(mob,commands,E,null,"You may not put <T-NAME> up for sale.");
 				return false;
 			}
 			if(target==null)
@@ -882,13 +919,13 @@ public class Merchant extends CommonSkill implements ShopKeeper
 
 		if(itemsV.size()==0)
 		{
-			commonTelL(mob,"You don't seem to be carrying '@x1'.",itemName);
+			commonFaiL(mob,commands,"You don't seem to be carrying '@x1'.",itemName);
 			return false;
 		}
 
-		if((getShop().numberInStock(target)<=0)&&(val<=0))
+		if((getShop().numberInStock(mob, target)<=0)&&(val<=0))
 		{
-			commonTelL(mob,"You failed to specify a price for '@x1'.",itemName);
+			commonFaiL(mob,commands,"You failed to specify a price for '@x1'.",itemName);
 			return false;
 		}
 
@@ -897,7 +934,7 @@ public class Merchant extends CommonSkill implements ShopKeeper
 
 		if(!proficiencyCheck(mob,0,auto))
 		{
-			commonTelL(mob,target,null,"You fail to put <T-NAME> up for sale.");
+			commonFaiL(mob,commands,target,null,"You fail to put <T-NAME> up for sale.");
 			return false;
 		}
 

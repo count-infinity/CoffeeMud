@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2003-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -52,7 +52,7 @@ public class Dance extends StdAbility
 	@Override
 	public String displayText()
 	{
-		return L("("+danceOf()+")");
+		return "("+danceOf()+")"; // danceOf is name, and name is localized
 	}
 
 	@Override
@@ -99,6 +99,13 @@ public class Dance extends StdAbility
 	protected volatile int	danceDepth		= 0;
 
 	protected volatile Pair<Double,Integer> bonusCache = null;
+
+	@Override
+	protected void cloneFix(final Ability parentA)
+	{
+		super.cloneFix(parentA);
+		// not needed because sharing collection with parent OK
+	}
 
 	@Override
 	public void setAffectedOne(final Physical P)
@@ -477,6 +484,18 @@ public class Dance extends StdAbility
 			return false;
 		}
 
+
+		if((mob.fetchAbility(ID())!=null)
+		&&(mob.fetchAbility("Dance_Stop")==null))
+		{
+			final Ability A = CMClass.getAbility("Dance_Stop");
+			A.setProficiency(100);
+			A.setSavable(false);
+			A.setProficiency(proficiency);
+			A.setMiscText("");
+			mob.addAbility(A);
+		}
+
 		if(skipStandardDanceInvoke())
 			return true;
 
@@ -527,10 +546,17 @@ public class Dance extends StdAbility
 
 						// malicious dances must not affect the invoker!
 						int affectType=CMMsg.MSG_CAST_SOMANTIC_SPELL;
+						int taffectType=CMMsg.MASK_MAGIC|CMMsg.MASK_EYES|CMMsg.TYP_CAST_SPELL;
 						if((castingQuality(mob,follower)==Ability.QUALITY_MALICIOUS)&&(follower!=mob))
+						{
 							affectType=affectType|CMMsg.MASK_MALICIOUS;
+							taffectType=taffectType|CMMsg.MASK_MALICIOUS;
+						}
 						if(auto)
+						{
 							affectType=affectType|CMMsg.MASK_ALWAYS;
+							taffectType=taffectType|CMMsg.MASK_ALWAYS;
+						}
 
 						final Dance effectD = (Dance)follower.fetchEffect(this.ID());
 						if(effectD!=null)
@@ -539,7 +565,7 @@ public class Dance extends StdAbility
 						if((R2!=null)
 						&&(CMLib.flags().canBeSeenBy(invoker,follower)))
 						{
-							CMMsg msg2=CMClass.getMsg(mob,follower,this,affectType,null);
+							CMMsg msg2=CMClass.getMsg(mob,follower,this,affectType,null,taffectType,null,affectType,null);
 							final CMMsg msg3=msg2;
 							if((mindAttack())&&(follower!=mob))
 								msg2=CMClass.getMsg(mob,follower,this,CMMsg.MSK_CAST_MALICIOUS_SOMANTIC|CMMsg.TYP_MIND|(auto?CMMsg.MASK_ALWAYS:0),null);
@@ -557,6 +583,7 @@ public class Dance extends StdAbility
 											follower.addEffect((Ability)newOne.copyOf());
 										else
 											follower.addEffect(newOne);
+										gmcpAddNotify(follower);
 									}
 								}
 							}

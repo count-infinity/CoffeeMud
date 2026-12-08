@@ -4,10 +4,8 @@ import java.io.Serializable;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import javax.naming.OperationNotSupportedException;
-
 /*
-   Copyright 2022-2024 Bo Zimmerman
+   Copyright 2022-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -36,6 +34,12 @@ public class FilteredListWrapper<T> implements List<T>
 	private final Filterer<T>	filter;
 	private final List<T>		list;
 
+	/**
+	 * Construct a new FilteredListWrapper
+	 *
+	 * @param list the list to wrap
+	 * @param filter the filter to use
+	 */
 	public FilteredListWrapper(final List<T> list, final Filterer<T> filter)
 	{
 		super();
@@ -90,7 +94,7 @@ public class FilteredListWrapper<T> implements List<T>
 	{
 		final Object[] os = toArray();
 		if(os.length>a.length)
-			a = (F[])new Object[os.length];
+			a = (F[])java.lang.reflect.Array.newInstance(a.getClass().getComponentType(), os.length);
 		for(int i=0;i<os.length;i++)
 			a[i] = (F)os[i];
 		return a;
@@ -133,13 +137,37 @@ public class FilteredListWrapper<T> implements List<T>
 	@Override
 	public boolean addAll(final Collection<? extends T> c)
 	{
-		return list.addAll(c);
+		boolean changed = false;
+		if(c != null)
+		{
+			for (final T t : c)
+			{
+				if (filter.passesFilter(t))
+				{
+					list.add(t);
+					changed = true;
+				}
+			}
+		}
+		return changed;
 	}
 
 	@Override
-	public boolean addAll(final int index, final Collection<? extends T> c)
+	public boolean addAll(int index, final Collection<? extends T> c)
 	{
-		return list.addAll(index, c);
+		boolean changed = false;
+		if(c != null)
+		{
+			for (final T t : c)
+			{
+				if (filter.passesFilter(t))
+				{
+					list.add(index++,t);
+					changed= true;
+				}
+			}
+		}
+		return changed;
 	}
 
 	@Override
@@ -163,13 +191,14 @@ public class FilteredListWrapper<T> implements List<T>
 	@Override
 	public T get(final int index)
 	{
-		final T t = list.get(index);
-		if(!filter.passesFilter(t))
+		T t = list.get(index);
+		while(!filter.passesFilter(t))
 		{
 			list.remove(index);
 			if(index < size())
-				return get(index);
-			return null;
+				t=get(index);
+			else
+				return null;
 		}
 		return t;
 	}

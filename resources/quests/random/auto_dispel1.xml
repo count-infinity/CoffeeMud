@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<!-- ----------------------------------------------------------------------------
-Copyright 2020-2024 Bo Zimmerman
+<!-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Copyright 2020-2026 Bo Zimmerman
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -13,7 +13,7 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
---------------------------------------------------------------------------------
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 See guides/RandomAreas.html for information about documents of this type.
 
@@ -38,11 +38,12 @@ settable vars:
 
 <QUEST ID="auto_dispel1" QUEST_TEMPLATE_ID="auto_dispel1">
 	<QUEST_ID DEFINE="quest_id">${h:quest_template}_R$[100000000?999999999]</QUEST_ID>
-	<QUEST_NAME SELECT="Any-1">
+	<QUEST_NAME SELECT="Pick-1">
 		<QUEST_NAME>You need $num_targets ${p:target_name} in ${C:target_area_name} $reason_verbed</QUEST_NAME>
 		<QUEST_NAME>You want $num_targets ${p:target_name} in ${C:target_area_name} $reason_verbed</QUEST_NAME>
 		<QUEST_NAME>You must $reason_verb $num_targets ${p:target_name} in ${C:target_area_name}</QUEST_NAME>
 		<QUEST_NAME>${C:reason_verb} $num_targets ${p:target_name} in ${C:target_area_name}</QUEST_NAME>
+		<QUEST_NAME PICKWEIGHT="99" CONDITION="$deityname!=''">$deityname needs $num_targets ${p:target_name} in ${C:target_area_name} $reason_verbed</QUEST_NAME>
 	</QUEST_NAME>
 	<QUEST_CRITERIA  SELECT="Pick-1">
 		<QUEST_CRITERIA CONDITION="$target_min_arealevel = ''">+SYSOP +LEVELS -&lt;$[$target_level - $level_span] -&gt;$[$target_level + $level_span]</QUEST_CRITERIA>
@@ -106,6 +107,7 @@ settable vars:
 		<STRING>${c:reason_verb} ${p:target_name} for goodness sake!</STRING>
 		<STRING>${c:reason_verb} ${p:target_name}, quickly!</STRING>
 		<STRING>You want ${p:target_name} $reason_verbed!</STRING>
+		<STRING CONDITION="$deityname!=''">${c:deityname} needs ${p:target_name} $reason_verbed!</STRING>
 	</STRING>
 
 	<STRING ID="quest_instructionstring" SELECT="ALL">
@@ -117,16 +119,17 @@ settable vars:
 		<STRING ACTION="APPEND" CONDITION="$do_drop_item = 'YES' AND $quest_drop_loc != 'ROOM'">
 			If you need help, ${p:quest_drop_item_name} are being carried nearby.
 		</STRING>
+		<STRING ACTION="APPEND" CONDITION="$deityname!=''" PICKWEIGHT="99">Do this in the name of ${c:deityname}.</STRING>
 	</STRING>
 
 	<STRING ID="do_drop_item" define="do_drop_item" SELECT="PICK-1">
-		<STRING PICKWEIGHT=50>YES</STRING>
-		<STRING PICKWEIGHT=20>NO</STRING>
+		<STRING PICKWEIGHT="50">YES</STRING>
+		<STRING PICKWEIGHT="20">NO</STRING>
 	</STRING>
 
 	<STRING ID="quest_drop_loc" define="quest_drop_loc" SELECT="PICK-1">
-		<STRING PICKWEIGHT=50>ROOM</STRING>
-		<STRING PICKWEIGHT=50>MOB</STRING>
+		<STRING PICKWEIGHT="50">ROOM</STRING>
+		<STRING PICKWEIGHT="50">MOB</STRING>
 	</STRING>
 
 	<STRING ID="quest_drop_chance" define="quest_drop_chance" SELECT="ANY-1">
@@ -372,8 +375,8 @@ settable vars:
 	</STRING>
 
 	<STRING ID="quest_point_awarded" DEFINE="quest_point_awarded" SELECT="Pick-1">
-		<STRING PICKWEIGHT=2>NO</STRING>
-		<STRING PICKWEIGHT=1>YES</STRING>
+		<STRING PICKWEIGHT="2">NO</STRING>
+		<STRING PICKWEIGHT="1">YES</STRING>
 	</STRING>
 
 	<STRING ID="gold_amount_awarded" DEFINE="gold_amount_awarded" SELECT="any-1">
@@ -388,7 +391,7 @@ settable vars:
 		<STRING>${SELECT:mean\level FROM $target_area\npcs WHERE name = $target_name}</STRING>
 	</STRING>
 	
-	<STRING ID="level_range" SELECT="any-1" DEFINE="level_range" MERGE=true>
+	<STRING ID="level_range" SELECT="any-1" DEFINE="level_range" merge="true">
 		<STRING>$target_level</STRING>
 	</STRING>
 	
@@ -419,11 +422,11 @@ settable vars:
 	</STRING>
 	
 	<OBJECT ID="target_area" SELECT="Pick-1" DEFINE="target_area">
-		<OBJECT pickweight=55555 condition="$targetarea_name != ''">SELECT: ANY\. FROM areas where NAME=$targetarea_name</OBJECT> 
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel = ''">
+		<OBJECT pickweight="55555" condition="$targetarea_name != ''">SELECT: ANY\. FROM areas where NAME=$targetarea_name</OBJECT> 
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel = ''">
 			SELECT: ANY\. FROM areas WHERE (SELECT:count\. from area\npcs WHERE name\count &gt; $num_targets  and . LIKE '+ISHOME') &gt; 0
 		</OBJECT>
-		<OBJECT pickweight=1 condition="$targetarea_name = '' and $target_min_arealevel != ''">
+		<OBJECT pickweight="1" condition="$targetarea_name = '' and $target_min_arealevel != ''">
 			SELECT: ANY\. FROM areas WHERE MED_LEVEL &gt;= $target_min_arealevel and MED_LEVEL &lt;= $target_max_arealevel 
 				and (SELECT:count\. from area\npcs WHERE name\count &gt; $num_targets  and . LIKE '+ISHOME') &gt; 0
 		</OBJECT>

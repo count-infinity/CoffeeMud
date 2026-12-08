@@ -16,10 +16,11 @@ import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
+import java.io.IOException;
 import java.util.*;
 
 /*
-   Copyright 2003-2024 Bo Zimmerman
+   Copyright 2004-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -67,10 +68,20 @@ public class Channel extends StdCommand
 			final boolean systemMsg=((Boolean)args[0]).booleanValue();
 			final String channelName=(String)args[1];
 			final String message=(String)args[2];
-			CMLib.channels().createAndSendChannelMessage(mob,channelName,message,systemMsg);
+			CMLib.channels().createAndSendChannelMessage(mob,channelName,message,systemMsg,false);
 			return Boolean.TRUE;
 		}
 		return Boolean.FALSE;
+	}
+
+	protected String reTimeAgo(final String str, final String timeAgo)
+	{
+		if((str == null)||(str.length()==0))
+			return null;
+		final int x = str.lastIndexOf("^</CHANNEL^>");
+		if(x<0)
+			return str+timeAgo;
+		return str.substring(0,x) + timeAgo+str.substring(x);
 	}
 
 	public boolean showBacklogMsg(final MOB mob, final long now, final int channelInt, final boolean areareq, final ChannelsLibrary.ChannelMsg msg)
@@ -85,12 +96,9 @@ public class Channel extends StdCommand
 		}
 
 		final String timeAgo = "^.^N ("+CMLib.time().date2SmartEllapsedTime(elapsedTime,false)+" ago)";
-		if((modMsg.sourceMessage()!=null)&&(modMsg.sourceMessage().length()>0))
-			modMsg.setSourceMessage(modMsg.sourceMessage()+timeAgo);
-		if((modMsg.targetMessage()!=null)&&(modMsg.targetMessage().length()>0))
-			modMsg.setTargetMessage(modMsg.targetMessage()+timeAgo);
-		if((modMsg.othersMessage()!=null)&&(modMsg.othersMessage().length()>0))
-			modMsg.setOthersMessage(modMsg.othersMessage()+timeAgo);
+		modMsg.setSourceMessage(reTimeAgo(modMsg.sourceMessage(),timeAgo));
+		modMsg.setTargetMessage(reTimeAgo(modMsg.targetMessage(),timeAgo));
+		modMsg.setOthersMessage(reTimeAgo(modMsg.othersMessage(),timeAgo));
 		if(CMath.bset(modMsg.sourceCode(),CMMsg.MASK_CHANNEL))
 			modMsg.setSourceCode(CMMsg.MASK_CHANNEL|(CMMsg.TYP_CHANNEL+channelInt));
 		if(CMath.bset(modMsg.targetCode(),CMMsg.MASK_CHANNEL))
@@ -110,8 +118,27 @@ public class Channel extends StdCommand
 
 		if((pstats!=null)&&(CMath.isSet(pstats.getChannelMask(),channelInt)))
 		{
+			final Command C = CMClass.getCommand("NoChannel");
+			if(C!=null)
+			{
+				for(final Enumeration<ScriptingEngine> e=mob.scripts();e.hasMoreElements();)
+				{
+					final ScriptingEngine engine = e.nextElement();
+					if(engine.getScript().startsWith("#"+channelName.toUpperCase()+C))
+					{
+						mob.delScript(engine);
+						break;
+					}
+				}
+			}
 			pstats.setChannelMask(pstats.getChannelMask()&(pstats.getChannelMask()-channelNum));
 			mob.tell(L("@x1 has been turned on.  Use `NO@x2` to turn it off again.",channelName,channelName.toUpperCase()));
+			return false;
+		}
+		else
+		if((commands.size()>0)&&(CMParms.combine(commands,0).equalsIgnoreCase("on")))
+		{
+			mob.tell(L("@x1 is already turned on.",channelName));
 			return false;
 		}
 
@@ -128,13 +155,14 @@ public class Channel extends StdCommand
 			return false;
 		}
 
+		final int DEF_BACKLOG_COUNT = 5;
 		if(commands.size()==0)
 		{
-			int size = CMLib.channels().getChannelQue(channelInt, 0, 5, mob).size();
-			if(size>0)
+			int size = CMLib.channels().getChannelQue(channelInt, 0, DEF_BACKLOG_COUNT, mob).size();
+			if((size>0)&&(!mob.isMonster()))
 			{
-				if(size>5)
-					size=5;
+				if(size>DEF_BACKLOG_COUNT)
+					size=DEF_BACKLOG_COUNT;
 				mob.tell(L("@x1 what?  Here's the last @x2 message(s):\n\r",channelName,""+size));
 				commands.add("LAST");
 				commands.add(Integer.toString(size));
@@ -163,34 +191,53 @@ public class Channel extends StdCommand
 			}
 		}
 
-		if((commands.size()==1)
-		&&("last".startsWith(commands.get(0))||"list".startsWith(commands.get(0))))
+		if(commands.size()==1)
 		{
-			commands.set(0, "last");
-			commands.add("10");
-		}
-
-		if((commands.size()==1)
-		&&("undo".startsWith(commands.get(0))||"delete".startsWith(commands.get(0))))
-		{
-			final List<ChannelsLibrary.ChannelMsg> que=CMLib.channels().getChannelQue(channelInt, 0, 1, mob);
-			if(que.size()>0)
+			if("last".startsWith(commands.get(0))||"list".startsWith(commands.get(0)))
 			{
-				final ChannelsLibrary.ChannelMsg chanMsg =que.get(que.size()-1);
-				final CMMsg msg=chanMsg.msg();
-				if((msg!=null)
-				&&(msg.source()!=null)
-				&&(msg.source().Name().equals(mob.Name())))
+				commands.set(0, "last");
+				commands.add("10");
+			}
+			else
+			if("off".equals(commands.get(0)))
+			{
+				final Command C = CMClass.getCommand("NoChannel");
+				if(C!=null)
 				{
-					CMLib.database().delBackLogEntry(channelName, chanMsg.sentTimeMillis());
-					mob.tell(L("Previous message deleted."));
-					return true;
+					commands.clear();
+					commands.add("NO"+channelName.toUpperCase().trim());
+					try
+					{
+						return C.execute(mob, commands, 0);
+					}
+					catch (final IOException e)
+					{
+						return false;
+					}
 				}
 			}
-			if(commands.get(0).length()>=4)
+			else
+			if(("undo".startsWith(commands.get(0))||"delete".startsWith(commands.get(0))))
 			{
-				mob.tell(L("You may not delete the last message."));
-				return true;
+				final List<ChannelsLibrary.ChannelMsg> que=CMLib.channels().getChannelQue(channelInt, 0, 1, mob);
+				if(que.size()>0)
+				{
+					final ChannelsLibrary.ChannelMsg chanMsg =que.get(que.size()-1);
+					final CMMsg msg=chanMsg.msg();
+					if((msg!=null)
+					&&(msg.source()!=null)
+					&&(msg.source().Name().equals(mob.Name())))
+					{
+						CMLib.database().delBackLogEntry(channelName, chanMsg.sentTimeMillis());
+						mob.tell(L("Previous message deleted."));
+						return true;
+					}
+				}
+				if(commands.get(0).length()>=4)
+				{
+					mob.tell(L("You may not delete the last message."));
+					return true;
+				}
 			}
 		}
 
@@ -316,7 +363,7 @@ public class Channel extends StdCommand
 			return false;
 		}
 		else
-			CMLib.channels().createAndSendChannelMessage(mob,channelName,CMParms.combine(commands,0),systemMsg);
+			CMLib.channels().createAndSendChannelMessage(mob,channelName,CMParms.combine(commands,0),systemMsg,false);
 		return false;
 	}
 

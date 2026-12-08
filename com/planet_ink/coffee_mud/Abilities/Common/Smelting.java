@@ -23,7 +23,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2002-2024 Bo Zimmerman
+   Copyright 2002-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -90,6 +90,14 @@ public class Smelting extends EnhancedCraftingSkill implements ItemCraftor, Mend
 	protected static final int	RCP_FINALRSC	= 6;
 	protected static final int	RCP_SUBTYPE		= 7;
 	protected static final int	RCP_SPELL		= 8;
+	protected boolean fireRequired = true;
+
+	@Override
+	protected boolean isFireRequired()
+	{
+		return fireRequired;
+	}
+
 
 	@Override
 	public boolean tick(final Tickable ticking, final int tickID)
@@ -362,7 +370,7 @@ public class Smelting extends EnhancedCraftingSkill implements ItemCraftor, Mend
 			}
 			if(foundRecipe==null)
 			{
-				commonTelL(mob,"You don't know how to smelt '@x1'.  Try \"@x2 list\" for a list.",recipeName,triggerStrings()[0].toLowerCase());
+				commonFaiL(mob,commands,"You don't know how to smelt '@x1'.  Try \"@x2 list\" for a list.",recipeName,triggerStrings()[0].toLowerCase());
 				return false;
 			}
 			final String realRecipeName=replacePercent(foundRecipe.get(RCP_FINALNAME),"");
@@ -413,7 +421,7 @@ public class Smelting extends EnhancedCraftingSkill implements ItemCraftor, Mend
 			final Item buildingI=this.buildingI;
 			if(buildingI==null)
 			{
-				commonTelL(mob,"There's no such thing as @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
+				commonFaiL(mob,commands,"There's no such thing as @x1!!!",foundRecipe.get(RCP_CLASSTYPE));
 				return false;
 			}
 			duration=getDuration(CMath.s_int(foundRecipe.get(RCP_TICKS)),mob,CMath.s_int(foundRecipe.get(RCP_LEVEL)),4);

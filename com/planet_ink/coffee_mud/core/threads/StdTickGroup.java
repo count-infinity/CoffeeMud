@@ -20,7 +20,7 @@ import java.net.*;
 import java.util.*;
 
 /*
-   Copyright 2013-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -157,6 +157,13 @@ public class StdTickGroup implements TickableGroup, Cloneable
 	public long getMilliTotal()
 	{
 		return milliTotal;
+	}
+
+	@Override
+	public void resetTotals()
+	{
+		milliTotal = 1;
+		tickTotal = 1;
 	}
 
 	@Override
@@ -333,7 +340,7 @@ public class StdTickGroup implements TickableGroup, Cloneable
 			currentThread=Thread.currentThread();
 			lastClient=null;
 			final boolean allSuspended=CMLib.threads().isAllSuspended();
-			if((CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+			if((CMProps.isState(CMProps.HostState.RUNNING))
 			&&(!allSuspended))
 			{
 				for(final Iterator<TickClient> i=tickers();i.hasNext();)

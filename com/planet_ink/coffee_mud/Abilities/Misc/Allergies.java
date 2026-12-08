@@ -19,7 +19,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -106,6 +106,12 @@ public class Allergies extends StdAbility implements HealthCondition
 		if(list.size()==0)
 			return "";
 		return "Suffers from allergies to "+CMLib.english().toEnglishStringList(list)+".";
+	}
+
+	@Override
+	public String miscTextFormat()
+	{
+		return "([RESOURCE_OR_RACE(prompt=Allergen/colh=Allergen)]...)";
 	}
 
 	@Override

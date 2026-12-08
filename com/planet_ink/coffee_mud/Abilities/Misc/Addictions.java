@@ -20,7 +20,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
-   Copyright 2005-2024 Bo Zimmerman
+   Copyright 2005-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -114,6 +114,15 @@ public class Addictions extends StdAbility
 
 
 	@Override
+	public String miscTextFormat()
+	{
+		return "((effect:[ABILITY_ID(prompt=Ability/colh=Addiction)])/"
+				+ "[RESOURCE_OR_KEYWORD(prompt=Substance/colh=Addiction)]"
+				+ "(;(effect:[ABILITY_ID(prompt=Ability/colh=Addiction)])/"
+				+ "[RESOURCE_OR_KEYWORD(prompt=Substance/colh=Addiction)]))...";
+	}
+
+	@Override
 	public void setMiscText(final String newMiscText)
 	{
 		super.setMiscText(newMiscText);
@@ -140,6 +149,9 @@ public class Addictions extends StdAbility
 				{
 					final MOB mob=(MOB)ticking;
 					final String name;
+					if(addictedStr.startsWith("effect:name:"))
+						name =addictedStr.toLowerCase().substring(12);
+					else
 					if(addictedStr.startsWith("effect:"))
 					{
 						final Ability A=CMClass.getAbilityPrototype(addictedStr.substring(7));
@@ -215,6 +227,23 @@ public class Addictions extends StdAbility
 					final Environmental content=contents.get(0);
 					for(final String addictedStr : lastFix.keySet())
 					{
+						if(addictedStr.startsWith("effect:name:"))
+						{
+							if(content instanceof Physical)
+							{
+								final String name = addictedStr.substring(12);
+								for(final Enumeration<Ability> e = ((Physical)content).effects();e.hasMoreElements();)
+								{
+									final Ability A = e.nextElement();
+									if(A.Name().equals(name))
+									{
+										puffCredit.put(addictedStr, (Item)msg.target());
+										break;
+									}
+								}
+							}
+						}
+						else
 						if(addictedStr.startsWith("effect:"))
 						{
 							if(content instanceof Physical)
@@ -238,6 +267,23 @@ public class Addictions extends StdAbility
 		final String name = E.name();
 		for(final String addictedStr : lastFix.keySet())
 		{
+			if(addictedStr.startsWith("effect:name:"))
+			{
+				if(E instanceof Physical)
+				{
+					final String ename = addictedStr.substring(12);
+					for(final Enumeration<Ability> e = ((Physical)E).effects();e.hasMoreElements();)
+					{
+						final Ability A = e.nextElement();
+						if(A.Name().equals(ename))
+						{
+							lastFix.get(addictedStr)[0] = System.currentTimeMillis();
+							break;
+						}
+					}
+				}
+			}
+			else
 			if(addictedStr.startsWith("effect:"))
 			{
 				if(E instanceof Physical)
@@ -310,14 +356,9 @@ public class Addictions extends StdAbility
 			if(target != null)
 			{
 				addiction=target.Name().toUpperCase();
-				if(addiction.toUpperCase().startsWith("A POUND OF "))
+				addiction = CMLib.english().removeArticleLead(addiction);
+				if(addiction.toUpperCase().startsWith(L("POUND OF ")))
 					addiction=addiction.substring(11);
-				if(addiction.toUpperCase().startsWith("A "))
-					addiction=addiction.substring(2);
-				if(addiction.toUpperCase().startsWith("AN "))
-					addiction=addiction.substring(3);
-				if(addiction.toUpperCase().startsWith("SOME "))
-					addiction=addiction.substring(5);
 			}
 			else
 				addiction=text();

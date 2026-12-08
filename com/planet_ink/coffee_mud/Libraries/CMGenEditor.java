@@ -10,9 +10,16 @@ import com.planet_ink.coffee_mud.core.CMSecurity.SecGroup;
 import com.planet_ink.coffee_mud.core.collections.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.AbilityMapper.SecretFlag;
+import com.planet_ink.coffee_mud.Libraries.interfaces.AutoAwardsLibrary.AutoProperties;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary.Disposition;
+import com.planet_ink.coffee_mud.Libraries.interfaces.CMFlagLibrary.Senses;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
 import com.planet_ink.coffee_mud.Libraries.interfaces.GenericEditor.CMEval;
+import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.MsgMkrCallback;
+import com.planet_ink.coffee_mud.Libraries.interfaces.JournalsLibrary.MsgMkrResolution;
 import com.planet_ink.coffee_mud.Libraries.interfaces.ListingLibrary.ListStringer;
 import com.planet_ink.coffee_mud.Libraries.interfaces.MoneyLibrary.MoneyDenomination;
+import com.planet_ink.coffee_mud.Libraries.interfaces.ProtocolLibrary.InProto;
 import com.planet_ink.coffee_mud.Abilities.interfaces.*;
 import com.planet_ink.coffee_mud.Abilities.interfaces.PlanarAbility.PlanarVar;
 import com.planet_ink.coffee_mud.Areas.interfaces.*;
@@ -20,6 +27,7 @@ import com.planet_ink.coffee_mud.Behaviors.interfaces.*;
 import com.planet_ink.coffee_mud.CharClasses.interfaces.*;
 import com.planet_ink.coffee_mud.Commands.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.*;
+import com.planet_ink.coffee_mud.Common.interfaces.AbilityComponent.CompConnector;
 import com.planet_ink.coffee_mud.Common.interfaces.Clan.MemberRecord;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerAccount.AccountFlag;
 import com.planet_ink.coffee_mud.Common.interfaces.PlayerStats.PlayerFlag;
@@ -34,12 +42,13 @@ import com.planet_ink.coffee_mud.MOBS.interfaces.*;
 import com.planet_ink.coffee_mud.Races.interfaces.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.regex.*;
 
 /*
-   Copyright 2008-2024 Bo Zimmerman
+   Copyright 2008-2026 Bo Zimmerman
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -62,6 +71,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	}
 
 	private final long maxLength=Long.MAX_VALUE;
+
 	// showNumber should always be a valid number no less than 1
 	// showFlag should be a valid number for editing, or -1 for skipping
 
@@ -172,6 +182,37 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	public void promptStatStr(final MOB mob, final Modifiable E, final String help, final int showNumber, final int showFlag, final String fieldDisplayStr, final String field, final boolean emptyOK) throws IOException
 	{
 		E.setStat(field, prompt(mob, E.getStat(field), showNumber, showFlag, fieldDisplayStr, emptyOK, false, help, null, null));
+	}
+
+	public void promptStatMsg(final MOB mob, final Modifiable E, final int showNumber, final int showFlag,
+							  final String fieldDisplayStr, final String field,
+							  final Filterer<String> filter, final String filterErr) throws IOException
+	{
+		final String oldVal = E.getStat(field);
+		if((mob==null)||(mob.session() == null))
+			return;
+		final Session sess=mob.session();
+		if((showFlag>0)&&(showFlag!=showNumber))
+			return;
+		final String showVal=CMStrings.limit(CMStrings.removeCRLF(oldVal),50)+"...";
+		final String numStr = (showNumber == 0)?"   ":(showNumber+". ");
+		mob.tell(numStr+field+": '"+showVal+"'.");
+		if((showFlag!=showNumber)&&(showFlag>-999))
+			return;
+
+		final List<String> vbuf = CMParms.parseAny(oldVal, '\n', false);
+		MsgMkrResolution res = CMLib.journals().makeMessage(mob, fieldDisplayStr, vbuf, false);
+		while((res == MsgMkrResolution.SAVEFILE) && (!sess.isStopped()))
+		{
+			final String newMsgTxt = CMParms.combineWith(vbuf, "\n");
+			if((filter == null)||(filter.passesFilter(newMsgTxt)))
+			{
+				E.setStat(field, newMsgTxt);
+				return;
+			}
+			else
+				res = CMLib.journals().makeMessage(mob, fieldDisplayStr, vbuf, false);
+		}
 	}
 
 	public void promptRawStatStr(final MOB mob, final Modifiable E, final String help, final int showNumber, final int showFlag, final String fieldDisplayStr, final String field, final boolean emptyOK) throws IOException
@@ -477,7 +518,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		{
 			if((showFlag==showNumber)||(showFlag<=-999))
 			{
-				sess.sendGMCPEvent("Siplet.Input", "{\"title\":\""+MiniJSON.toJSONString(fieldDisp)+"\",\"text\":\""+MiniJSON.toJSONString(oldVal)+"\"}");
+				sess.sendInlineCommand(InProto.GMCP,
+						"Siplet.Input", "{\"title\":\""+MiniJSON.toJSONString(fieldDisp)+"\",\"text\":\""+MiniJSON.toJSONString(oldVal)+"\"}");
 				sess.safeRawPrintln(numStr+fieldDisp+": '"+showVal+"'.");
 			}
 			else
@@ -488,7 +530,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return oldVal;
 		String newName="?";
-		final boolean mcp =sess.isAllowedMcp("dns-org-mud-moo-simpleedit", (float)1.0);
+		final boolean mcp =sess.isInlineAllowed(InProto.MCP, "dns-org-mud-moo-simpleedit", (float)1.0);
 		final String promptStr=L("Enter a new value@x1@x2@x3\n\r:",(emptyOK?" (or NULL)":""),(mcp?" (or \\#$#)":""),(help!=null?" (?)":""));
 		while(newName.equals("?")&&(mob.session()!=null)&&(!sess.isStopped()))
 		{
@@ -496,8 +538,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(mcp && newName.equals("\\#$#"))
 			{
 				final int tag=Math.abs(new Random(System.currentTimeMillis()).nextInt());
-				sess.sendMcpCommand("dns-org-mud-moo-simpleedit-content",
-						" reference: #64.name name: Data type: string content*: \"\" _data-tag: "+tag);
+				sess.sendInlineCommand(InProto.MCP,
+						"dns-org-mud-moo-simpleedit-content", " reference: #64.name name: Data type: string content*: \"\" _data-tag: "+tag);
 				final List<String> strs = Resources.getFileLineVector(new StringBuffer(oldVal));
 				for(final String s : strs)
 					sess.rawPrintln("#$#* "+tag+" content: "+s);
@@ -877,10 +919,57 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		return newVal;
 	}
 
+	protected void promptStatPairsList(final MOB mob, final Modifiable me, final int showNumber, final int showFlag, final String fieldDisplayStr, final String stat)
+		throws IOException
+	{
+		if((showFlag>0)&&(showFlag!=showNumber))
+			return;
+		String keyList = me.getStat(stat);
+		int num = CMParms.parseAny(keyList, '\n', true).size();
+		mob.tell(showNumber+". "+fieldDisplayStr+": '"+num+"'.");
+		if((showFlag!=showNumber)&&(showFlag>-999))
+			return;
+		boolean changed = false;
+		while((mob.session()!=null)&&(!mob.session().isStopped()))
+		{
+			keyList = me.getStat(stat);
+			num=1;
+			final List<String> keys = CMParms.parseAny(keyList, '\n',true);
+			for(final String key : keys)
+				mob.tell("  "+key + " = '" + me.getStat(stat+(num++)) + "'");
+			final String choice=mob.session().prompt(L("Enter a new choice to add/remove (?):"),"").trim();
+			if(choice.length()==0)
+				return;
+			else
+			{
+				final int foundIndex = keys.indexOf(choice);
+				if(foundIndex <0)
+				{
+					final String value=mob.session().prompt(L("Enter a new value for '@x1':",choice),"");
+					if(value.length()>0)
+					{
+						me.setStat(stat+num, choice);
+						me.setStat(stat+num, value);
+						changed = true;
+						mob.tell(L("Added."));
+					}
+				}
+				else
+				{
+					changed = true;
+					me.setStat(stat+foundIndex, "");
+					mob.tell(L("Removed."));
+				}
+			}
+		}
+		if(!changed)
+			mob.tell(L("(no change)"));
+	}
+
 	@Override
 	public void genName(final MOB mob, final Environmental E, final int showNumber, final int showFlag) throws IOException
 	{
-		final String newName=prompt(mob,E.Name(),showNumber,showFlag,"Name",false,false);
+		final String newName=prompt(mob,E.Name(),showNumber,showFlag,L("Name"),false,false);
 		if(newName.equals(E.Name()))
 			return;
 		if((mob.session()==null)
@@ -943,8 +1032,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			cataP.destroy();
 			mob.tell(L("You have modified the following fields: \n\r@x1",detailedDiff.toString()));
-			final String message = "This object is cataloged.  Enter U to update the cataloged version, or D to detach this object from the catalog, or C to Cancel (u/d/C)?";
-			final String choice = mob.session().choose(message, L("UDC"), L("C"));
+			final String message = L("This object is cataloged.  Enter U to update the cataloged version, or D to detach this object from the catalog, or C to Cancel (u/d/C)?");
+			final String choice = mob.session().choose(message, ("UDC"), ("C"));
 			if(choice.equalsIgnoreCase("C"))
 			{
 				P.setMiscText(origCataP.text());
@@ -977,8 +1066,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genImage(final MOB mob, final Environmental E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setImage(prompt(mob, E.rawImage(), showNumber, showFlag, "MXP Image filename", true, false,
-				"This is the path/filename of your MXP image file for this object."));
+		E.setImage(prompt(mob, E.rawImage(), showNumber, showFlag, L("MXP Image filename"), true, false,
+				L("This is the path/filename of your MXP image file for this object.")));
 	}
 
 	protected void genCorpseData(final MOB mob, final DeadBody I, final int showNumber, final int showFlag)
@@ -1034,7 +1123,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genAuthor(final MOB mob, final Area A, final int showNumber, final int showFlag) throws IOException
 	{
-		A.setAuthorID(prompt(mob, A.getAuthorID(), showNumber, showFlag, "Author", true, false, "Area Author's Name"));
+		A.setAuthorID(prompt(mob, A.getAuthorID(), showNumber, showFlag, L("Author"), true, false, L("Area Author's Name")));
 	}
 
 	protected void genPanelType(final MOB mob, final ElecPanel S, final int showNumber, final int showFlag)
@@ -1152,19 +1241,27 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			report.append("3. Day Hour: "+TC.getDawnToDusk()[TimeClock.TimeOfDay.DAY.ordinal()]+"\n\r");
 			report.append("4. Dusk Hour: "+TC.getDawnToDusk()[TimeClock.TimeOfDay.DUSK.ordinal()]+"\n\r");
 			report.append("5. Night Hour: "+TC.getDawnToDusk()[TimeClock.TimeOfDay.NIGHT.ordinal()]+"\n\r");
-			report.append("6. Weekdays: "+CMParms.toListString(TC.getWeekNames())+"\n\r");
-			report.append("7. Months: "+CMParms.toListString(TC.getMonthNames())+"\n\r");
-			report.append("8. Year Title(s): "+CMParms.toListString(TC.getYearNames()));
+			report.append("6. Days/Month: "+TC.getDaysInMonth()+"\n\r");
+			report.append("7. Weekdays: "+CMParms.toListString(TC.getWeekNames())+"\n\r");
+			report.append("8. Months: "+CMParms.toListString(TC.getMonthNames())+"\n\r");
+			report.append("9. Year Title(s): "+CMParms.toListString(TC.getYearNames()));
 			mob.tell(report.toString());
-			newName=mob.session().prompt(L("Enter one to change:"),"");
+			newName=mob.session().prompt(L("Enter one to change (or global):"),"");
 			if(newName.length()==0)
 				break;
+			if(newName.equalsIgnoreCase("global"))
+			{
+				A.setTimeObj((TimeClock)CMLib.time().globalClock().copyOf());
+				CMLib.database().DBDeleteAreaData(A.Name(),"TIMECLOCK");
+				continue;
+			}
+
 			final int which=CMath.s_int(newName);
 
-			if((which<0)||(which>8))
+			if((which<0)||(which>9))
 				mob.tell(L("Invalid: @x1",""+which));
 			else
-			if(which<=5)
+			if(which<=6)
 			{
 				newName="";
 				final String newNum=mob.session().prompt(L("Enter a new number:"),"");
@@ -1207,6 +1304,9 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					else
 						TC.getDawnToDusk()[TimeClock.TimeOfDay.NIGHT.ordinal()]=val;
 					break;
+				case 6:
+					TC.setDaysInMonth(val);
+					break;
 				}
 			}
 			else
@@ -1218,13 +1318,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				else
 				switch(which)
 				{
-				case 6:
-					TC.setDaysInWeek(CMParms.toStringArray(CMParms.parseCommas(newNum,true)));
-					break;
 				case 7:
-					TC.setMonthsInYear(CMParms.toStringArray(CMParms.parseCommas(newNum,true)));
+					TC.setWeekNames(CMParms.toStringArray(CMParms.parseCommas(newNum,true)));
 					break;
 				case 8:
+					TC.setMonthsInYear(CMParms.toStringArray(CMParms.parseCommas(newNum,true)));
+					break;
+				case 9:
 					TC.setYearNames(CMParms.toStringArray(CMParms.parseCommas(newNum,true)));
 					break;
 				}
@@ -1556,13 +1656,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	@Override
 	public void genDescription(final MOB mob, final Environmental E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setDescription(prompt(mob, E.description(), showNumber, showFlag, "Description", true, true, null));
+		E.setDescription(prompt(mob, E.description(), showNumber, showFlag, L("Description"), true, true, null));
 	}
 
 	protected void genNotes(final MOB mob, final MOB M, final int showNumber, final int showFlag) throws IOException
 	{
 		if(M.playerStats()!=null)
-		M.playerStats().setNotes(prompt(mob,M.playerStats().getNotes(),showNumber,showFlag,"Private notes",true,false,null));
+		M.playerStats().setNotes(prompt(mob,M.playerStats().getNotes(),showNumber,showFlag,L("Private notes"),true,false,null));
 	}
 
 	protected void genPassword(final MOB mob, final MOB M, final int showNumber, final int showFlag)
@@ -1587,14 +1687,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	{
 		if(A==null)
 			return;
-		A.setEmail(prompt(mob,A.getEmail(),showNumber,showFlag,"Email",true,false,null));
+		A.setEmail(prompt(mob,A.getEmail(),showNumber,showFlag,L("Email"),true,false,null));
 	}
 
 	protected void genBirthday(final MOB mob, final PlayerStats A, final int showNumber, final int showFlag) throws IOException
 	{
 		if(A==null)
 			return;
-		A.setStat("BIRTHDAY",prompt(mob,A.getStat("BIRTHDAY"),showNumber,showFlag,"Birthday (m,d,y)",true,false,null));
+		A.setStat("BIRTHDAY",prompt(mob,A.getStat("BIRTHDAY"),showNumber,showFlag,L("Birthday (d,m,y)"),true,false,null));
 	}
 
 	@Override
@@ -1640,19 +1740,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
 		String newName;
-		mob.session().safeRawPrintln(L("Enter new 'put' string (ENTER='"+E.putString(CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'put' string (ENTER='@x1')",E.putString(CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setPutString(newName);
 		else
 			mob.tell(L("(no change)"));
-		mob.session().safeRawPrintln(L("Enter new 'mount' string (ENTER='"+E.mountString(0,CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'mount' string (ENTER='@x1')",E.mountString(0,CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setMountString(newName);
 		else
 			mob.tell(L("(no change)"));
-		mob.session().safeRawPrintln(L("Enter new 'dismount' string (ENTER='"+E.dismountString(CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'dismount' string (ENTER='@x1')",E.dismountString(CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setDismountString(newName);
@@ -1674,19 +1774,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
 		String newName;
-		mob.session().safeRawPrintln(L("Enter new 'state' string (ENTER='"+E.stateString(CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'state' string (ENTER='@x1')",E.stateString(CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setStateString(newName);
 		else
 			mob.tell(L("(no change)"));
-		mob.session().safeRawPrintln(L("Enter new 'state subject' string (ENTER='"+E.stateStringSubject(CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'state subject' string (ENTER='@x1')",E.stateStringSubject(CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setStateStringSubject(newName);
 		else
 			mob.tell(L("(no change)"));
-		mob.session().safeRawPrintln(L("Enter new 'ride verb' string (ENTER='"+E.rideString(CMClass.sampleMOB())+"')"));
+		mob.session().safeRawPrintln(L("Enter new 'ride verb' string (ENTER='@x1')",E.rideString(CMClass.sampleMOB())));
 		newName=mob.session().prompt(":","");
 		if(newName.length()>0)
 			E.setRideString(newName);
@@ -2023,7 +2123,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genDrinkType(final MOB mob, final LiquidHolder E, final int showNumber, final int showFlag) throws IOException
 	{
-		mob.session().println(L("@x1. Current liquid type: @x2",""+showNumber,RawMaterial.CODES.NAME(E.liquidType())));
+		mob.session().println(L("@x1. Current liquid type: @x2",""+showNumber,
+				RawMaterial.CODES.NAME(E.liquidType())));
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
 		boolean q=false;
@@ -2075,7 +2176,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(newName.equalsIgnoreCase("?"))
 			{
 				if(emptyOK)
-					mob.tell("\n\rNULL=No ability.\n\r");
+					mob.tell(L("\n\rNULL=No ability.\n\r"));
 				mob.tell(CMLib.lister().build3ColTable(mob,CMClass.abilities(),-1).toString());
 			}
 			else
@@ -2330,9 +2431,9 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			final String[] recipes = E.getRecipeCodeLines();
 			str=new StringBuilder("");
 			for(int i=1;i<=recipes.length;i++)
-				str.append(i+") "+CMStrings.replaceAll(recipes[i-1],"\t",",")).append("\n");
+				str.append(i+") "+CMStrings.replaceAll(recipes[i-1],"\t",",")).append("\n\r");
 			if(recipes.length<E.getTotalRecipePages())
-				str.append(L("(@x1) ADD NEW RECIPE",""+(recipes.length+1))).append("\n");
+				str.append(L("(@x1) ADD NEW RECIPE",""+(recipes.length+1))).append("\n\r");
 			if(mob.session()!=null)
 				mob.session().rawPrint(str.toString());
 			final String newName=mob.session().prompt(L("Enter a number to add/edit/remove\n\r:"),"");
@@ -2418,14 +2519,15 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			mob.session().println(L("    D) Non-Locatable : @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_UNLOCATABLE)>0)?"true":"false")));
 			mob.session().println(L("    E) Blend Display : @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_ALWAYSCOMPRESSED)>0)?"true":"false")));
 			mob.session().println(L("    F) Semi-Hidden   : @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_HIDDENINPLAINSIGHT)>0)?"true":"false")));
+			mob.session().println(L("    G) Corpse Drop   : @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_CORPSEDROP)>0)?"true":"false")));
 			if(I instanceof Container)
-				mob.session().println(L("    G) Contents Acces: @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_INSIDEACCESSIBLE)>0)?"true":"false")));
+				mob.session().println(L("    H) Contents Acces: @x1",(((I.basePhyStats().sensesMask()&PhyStats.SENSE_INSIDEACCESSIBLE)>0)?"true":"false")));
 			else
 			if(I instanceof Weapon)
-				mob.session().println(L("    G) Is Two-Handed : @x1",""+I.rawLogicalAnd()));
+				mob.session().println(L("    H) Is Two-Handed : @x1",""+I.rawLogicalAnd()));
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
-			c=mob.session().choose(L("Enter one to change, or ENTER when done:"),L("ABCDEFG\n"),"\n").toUpperCase();
+			c=mob.session().choose(L("Enter one to change, or ENTER when done:"),L("ABCDEFGH\n"),"\n").toUpperCase();
 			switch(Character.toUpperCase(c.charAt(0)))
 			{
 			case 'A':
@@ -2462,6 +2564,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				break;
 			}
 			case 'G':
+			{
+				if((I.basePhyStats().sensesMask()&PhyStats.SENSE_CORPSEDROP)>0)
+					I.basePhyStats().setSensesMask(I.basePhyStats().sensesMask()-PhyStats.SENSE_CORPSEDROP);
+				else
+					I.basePhyStats().setSensesMask(I.basePhyStats().sensesMask()|PhyStats.SENSE_CORPSEDROP);
+				break;
+			}
+			case 'H':
 			{
 				if(I instanceof Container)
 				{
@@ -2543,11 +2653,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			String letters="";
 			for (final int mask : disps)
 			{
-				for(int num=0;num<PhyStats.IS_DESCS.length;num++)
+				for(int num=0;num<Disposition.values().length;num++)
 				{
-					if(mask==CMath.pow(2,num))
+					final Disposition d = Disposition.values()[num];
+					if(mask==d.getMask())
 					{
-						mob.session().println("    "+letter+") "+CMStrings.padRight(PhyStats.IS_DESCS[num],20)+":"+((E.disposition()&mask)!=0));
+						mob.session().println("    "+letter+") "+CMStrings.padRight(d.getIsDesc(),20)+":"+((E.disposition()&mask)!=0));
 						letters+=letter;
 						break;
 					}
@@ -2574,11 +2685,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		{
 			prompt=CMStrings.padRight(prompt,35);
 			if(val)
-				prompt+="(Y/n): ";
+				prompt+=L("(Y/n): ");
 			else
-				prompt+="(y/N): ";
+				prompt+=L("(y/N): ");
 
-			return mob.session().confirm(prompt,val?L("Y"):L("N"));
+			return mob.session().confirm(prompt,val?("Y"):("N"));
 		}
 		catch(final IOException e)
 		{
@@ -2867,12 +2978,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			String letters="";
 			for (final int mask : senses)
 			{
-				for(int num=0;num<PhyStats.CAN_SEE_DESCS.length;num++)
+				for(final Senses s : Senses.values())
 				{
-					if(mask==CMath.pow(2,num))
+					if(mask==s.getMask())
 					{
 						letters+=letter;
-						mob.session().println("    "+letter+") "+CMStrings.padRight(PhyStats.CAN_SEE_DESCS[num],20)+":"+((E.sensesMask()&mask)!=0));
+						mob.session().println("    "+letter+") "+CMStrings.padRight(s.getDesc(),20)+":"+((E.sensesMask()&mask)!=0));
 						break;
 					}
 				}
@@ -3007,7 +3118,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	{
 		if(P.basePhyStats().level()<0)
 			P.basePhyStats().setLevel(1);
-		P.basePhyStats().setLevel(prompt(mob,P.basePhyStats().level(),showNumber,showFlag,"Level"));
+		P.basePhyStats().setLevel(prompt(mob,P.basePhyStats().level(),showNumber,showFlag,L("Level")));
 	}
 
 	protected void genRejuv(final MOB mob, final Physical P, final int showNumber, final int showFlag)
@@ -3059,19 +3170,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	protected void genUses(final MOB mob, final Item I, final int showNumber, final int showFlag) throws IOException
 	{
 		if(I instanceof Ammunition)
-			I.setUsesRemaining(prompt(mob,((Ammunition)I).ammunitionRemaining(),showNumber,showFlag,"Ammo Remaining"));
+			I.setUsesRemaining(prompt(mob,((Ammunition)I).ammunitionRemaining(),showNumber,showFlag,L("Ammo Remaining")));
 		else
-			I.setUsesRemaining(prompt(mob,I.usesRemaining(),showNumber,showFlag,"Uses Remaining"));
+			I.setUsesRemaining(prompt(mob,I.usesRemaining(),showNumber,showFlag,L("Uses Remaining")));
 	}
 
 	protected void genMaxCharges(final MOB mob, final Wand W, final int showNumber, final int showFlag) throws IOException
 	{
-		W.setMaxCharges(prompt(mob,W.getMaxCharges(),showNumber,showFlag,"Maximum Uses"));
+		W.setMaxCharges(prompt(mob,W.getMaxCharges(),showNumber,showFlag,L("Maximum Uses")));
 	}
 
 	protected void genCondition(final MOB mob, final Item I, final int showNumber, final int showFlag) throws IOException
 	{
-		I.setUsesRemaining(prompt(mob,I.usesRemaining(),showNumber,showFlag,"Condition"));
+		I.setUsesRemaining(prompt(mob,I.usesRemaining(),showNumber,showFlag,L("Condition")));
 	}
 
 	@Override
@@ -3156,7 +3267,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genMiscSet(mob,E,showFlag);
 		else
 		{
-			E.setMiscText(prompt(mob, E.text(), showNumber, showFlag, "Misc Text", true, false));
+			E.setMiscText(prompt(mob, E.text(), showNumber, showFlag, L("Misc Text"), true, false));
 		}
 	}
 
@@ -3195,6 +3306,9 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	{
 		if(P instanceof Electronics)
 			genAbility(mob,P,showNumber,showFlag,"Technical Level");
+		else
+		if(P instanceof AutoBundler)
+			genAbility(mob,P,showNumber,showFlag,"Bundle Size (-1)");
 		else
 			genAbility(mob,P,showNumber,showFlag,"Magical Ability");
 	}
@@ -3286,19 +3400,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	protected void genHitPoints(final MOB mob, final MOB M, final int showNumber, final int showFlag) throws IOException
 	{
 		if(M.isMonster())
-			M.basePhyStats().setAbility(prompt(mob,M.basePhyStats().ability(),showNumber,showFlag,"Hit Points Bonus Modifier","Hit points = (level*level) + (random*level*THIS)"));
+			M.basePhyStats().setAbility(prompt(mob,M.basePhyStats().ability(),showNumber,showFlag,L("Hit Points Bonus Modifier"),L("Hit points = (level*level) + (random*level*THIS)")));
 		else
-			M.basePhyStats().setAbility(prompt(mob,M.basePhyStats().ability(),showNumber,showFlag,"Ability -- unused"));
+			M.basePhyStats().setAbility(prompt(mob,M.basePhyStats().ability(),showNumber,showFlag,L("Ability -- unused")));
 	}
 
 	protected void genValue(final MOB mob, final Item I, final int showNumber, final int showFlag) throws IOException
 	{
-		I.setBaseValue(prompt(mob,I.baseGoldValue(),showNumber,showFlag,"Base Value"));
+		I.setBaseValue(prompt(mob,I.baseGoldValue(),showNumber,showFlag,L("Base Value")));
 	}
 
 	protected void genWeight(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
 	{
-		P.basePhyStats().setWeight(prompt(mob,P.basePhyStats().weight(),showNumber,showFlag,"Weight"));
+		P.basePhyStats().setWeight(prompt(mob,P.basePhyStats().weight(),showNumber,showFlag,L("Weight")));
 	}
 
 	protected void genClanItem(final MOB mob, final ClanItem I, final int showNumber, final int showFlag)
@@ -3344,12 +3458,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genHeight(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
 	{
-		P.basePhyStats().setHeight(prompt(mob, P.basePhyStats().height(), showNumber, showFlag, "Height"));
+		P.basePhyStats().setHeight(prompt(mob, P.basePhyStats().height(), showNumber, showFlag, L("Height")));
 	}
 
 	protected void genSize(final MOB mob, final Armor A, final int showNumber, final int showFlag) throws IOException
 	{
-		A.basePhyStats().setHeight(prompt(mob, A.basePhyStats().height(), showNumber, showFlag, "Size"));
+		A.basePhyStats().setHeight(prompt(mob, A.basePhyStats().height(), showNumber, showFlag, L("Size")));
 	}
 
 	@Override
@@ -3385,9 +3499,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		mob.tell(L("@x1. Trains: @x2, Pracs: @x3, Quest Pts: @x4",""+showNumber,""+me.getTrains(), ""+me.getPractices(), ""+me.getQuestPoint()));
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
-		me.setTrains(CMath.s_int(mob.session().prompt(L("*. Training Sessions ("+me.getTrains()+"): ",""+me.getTrains())),me.getTrains()));
-		me.setPractices(CMath.s_int(mob.session().prompt(L("*. Practice Points ("+me.getPractices()+"): ",""+me.getPractices())),me.getPractices()));
-		me.setQuestPoint(CMath.s_int(mob.session().prompt(L("*. Quest Points ("+me.getQuestPoint()+"): ",""+me.getQuestPoint())),me.getQuestPoint()));
+		me.setTrains(CMath.s_int(mob.session().prompt(
+				L("*. Training Sessions (@x1): ",""+me.getTrains())),me.getTrains()));
+		me.setPractices(CMath.s_int(mob.session().prompt(
+				L("*. Practice Points (@x1): ",""+me.getPractices())),me.getPractices()));
+		me.setQuestPoint(CMath.s_int(mob.session().prompt(
+				L("*. Quest Points (@x1): ",""+me.getQuestPoint())),me.getQuestPoint()));
 	}
 
 	protected void genLayer(final MOB mob, final Armor E, final int showNumber, final int showFlag) throws IOException
@@ -3403,37 +3520,37 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genCapacity(final MOB mob, final Container E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setCapacity(prompt(mob, E.capacity(), showNumber, showFlag, "Capacity"));
+		E.setCapacity(prompt(mob, E.capacity(), showNumber, showFlag, L("Capacity")));
 	}
 
 	protected void genAttack(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
 	{
-		P.basePhyStats().setAttackAdjustment(prompt(mob, P.basePhyStats().attackAdjustment(), showNumber, showFlag, "Attack Adjustment"));
+		P.basePhyStats().setAttackAdjustment(prompt(mob, P.basePhyStats().attackAdjustment(), showNumber, showFlag, L("Attack Adjustment")));
 	}
 
 	protected void genDamage(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
 	{
-		P.basePhyStats().setDamage(prompt(mob, P.basePhyStats().damage(), showNumber, showFlag, "Damage"));
+		P.basePhyStats().setDamage(prompt(mob, P.basePhyStats().damage(), showNumber, showFlag, L("Damage")));
 	}
 
 	protected void genBankerCoinInterest(final MOB mob, final Banker M, final int showNumber, final int showFlag) throws IOException
 	{
-		M.setCoinInterest(prompt(mob, M.getCoinInterest(), showNumber, showFlag, "Coin Interest [% per real day]"));
+		M.setCoinInterest(prompt(mob, M.getCoinInterest(), showNumber, showFlag, L("Coin Interest [% per real day]")));
 	}
 
 	protected void genBankerItemInterest(final MOB mob, final Banker M, final int showNumber, final int showFlag) throws IOException
 	{
-		M.setItemInterest(prompt(mob, M.getItemInterest(), showNumber, showFlag, "Item Interest [% per real day]"));
+		M.setItemInterest(prompt(mob, M.getItemInterest(), showNumber, showFlag, L("Item Interest [% per real day]")));
 	}
 
 	protected void genBankerChain(final MOB mob, final Banker M, final int showNumber, final int showFlag) throws IOException
 	{
-		M.setBankChain(prompt(mob, M.bankChain(), showNumber, showFlag, "Bank Chain", false, false));
+		M.setBankChain(prompt(mob, M.bankChain(), showNumber, showFlag, L("Bank Chain"), false, false));
 	}
 
 	protected void genBankerLoanInterest(final MOB mob, final Banker M, final int showNumber, final int showFlag) throws IOException
 	{
-		M.setLoanInterest(prompt(mob, M.getLoanInterest(), showNumber, showFlag, "Loan Interest [% per mud month]"));
+		M.setLoanInterest(prompt(mob, M.getLoanInterest(), showNumber, showFlag, L("Loan Interest [% per mud month]")));
 	}
 
 	protected void genSpeed(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
@@ -3441,18 +3558,18 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		if(P instanceof SpaceObject)
 		{
 			if(P instanceof Weapon)
-				P.basePhyStats().setSpeed(prompt(mob, P.basePhyStats().speed(), showNumber, showFlag, "Max Speed (% of Light)"));
+				P.basePhyStats().setSpeed(prompt(mob, P.basePhyStats().speed(), showNumber, showFlag, L("Max Speed (% of Light)")));
 		}
 		else
-			P.basePhyStats().setSpeed(prompt(mob, P.basePhyStats().speed(), showNumber, showFlag, "Actions/Attacks per tick"));
+			P.basePhyStats().setSpeed(prompt(mob, P.basePhyStats().speed(), showNumber, showFlag, L("Actions/Attacks per tick")));
 	}
 
 	protected void genArmor(final MOB mob, final Physical P, final int showNumber, final int showFlag) throws IOException
 	{
 		if(P instanceof MOB)
-			P.basePhyStats().setArmor(prompt(mob,P.basePhyStats().armor(),showNumber,showFlag,"Armor (lower-better)"));
+			P.basePhyStats().setArmor(prompt(mob,P.basePhyStats().armor(),showNumber,showFlag,L("Armor (lower-better)")));
 		else
-			P.basePhyStats().setArmor(prompt(mob,P.basePhyStats().armor(),showNumber,showFlag,"Armor (higher-better)"));
+			P.basePhyStats().setArmor(prompt(mob,P.basePhyStats().armor(),showNumber,showFlag,L("Armor (higher-better)")));
 	}
 
 	protected void genMoney(final MOB mob, final MOB M, final int showNumber, final int showFlag) throws IOException
@@ -3463,7 +3580,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			CMLib.beanCounter().subtractMoney(M,d);
 			M.setMoney((int)Math.round(d));
 		}
-		CMLib.beanCounter().setMoney(M,prompt(mob,M.getMoney(),showNumber,showFlag,"Money"));
+		CMLib.beanCounter().setMoney(M,prompt(mob,M.getMoney(),showNumber,showFlag,L("Money")));
 	}
 
 	protected void genWeaponAmmo(final MOB mob, final Weapon W, final int showNumber, final int showFlag)
@@ -4060,22 +4177,22 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genSecretIdentity(final MOB mob, final Item E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setSecretIdentity(prompt(mob, E.rawSecretIdentity(), showNumber, showFlag, "Secret Identity", true, false));
+		E.setSecretIdentity(prompt(mob, E.rawSecretIdentity(), showNumber, showFlag, L("Secret Identity"), true, false));
 	}
 
 	protected void genMaterialSubType(final MOB mob, final RawMaterial E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setSubType(prompt(mob, E.getSubType(), showNumber, showFlag, "Rsc Sub-Type", true, false).toUpperCase().trim());
+		E.setSubType(prompt(mob, E.getSubType(), showNumber, showFlag, L("Rsc Sub-Type"), true, false).toUpperCase().trim());
 	}
 
 	protected void genNourishment(final MOB mob, final Food E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setNourishment(prompt(mob, E.nourishment(), showNumber, showFlag, "Nourishment/Eat"));
+		E.setNourishment(prompt(mob, E.nourishment(), showNumber, showFlag, L("Nourishment/Eat")));
 	}
 
 	protected void genBiteSize(final MOB mob, final Food E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setBite(prompt(mob, E.bite(), showNumber, showFlag, "Bite/Eat (0=all)"));
+		E.setBite(prompt(mob, E.bite(), showNumber, showFlag, L("Bite/Eat (0=all)")));
 	}
 
 	protected void genRace(final MOB mob, final MOB M, final int showNumber, final int showFlag)
@@ -4157,8 +4274,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 									classLevels.append(";"+L2);
 								}
 							}
-							M.baseCharStats().setMyClasses(charClasses.toString());
-							M.baseCharStats().setMyLevels(classLevels.toString());
+							M.baseCharStats().setAllClassInfo(charClasses.toString(), classLevels.toString());
 						}
 					}
 					else
@@ -4213,8 +4329,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	{
 		if((showFlag>0)&&(showFlag!=showNumber))
 			return;
-		String behave="NO";
-		while((mob.session()!=null)&&(!mob.session().isStopped())&&(behave.length()>0))
+		String tattName="NO";
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(tattName.length()>0))
 		{
 			String tattoostr="";
 			for(final Enumeration<Tattoo> e=M.tattoos();e.hasMoreElements();)
@@ -4226,10 +4342,10 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			mob.tell(L("@x1. Tattoos: '@x2'.",""+showNumber,tattoostr));
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
-			behave=mob.session().prompt(L("Enter a tattoo to add/remove\n\r:"),"");
-			if(behave.length()>0)
+			tattName=mob.session().prompt(L("Enter a tattoo to add/remove\n\r:"),"");
+			if(tattName.length()>0)
 			{
-				final Tattoo pT=((Tattoo)CMClass.getCommon("DefaultTattoo")).parse(behave);
+				final Tattoo pT=((Tattoo)CMClass.getCommon("DefaultTattoo")).parse(tattName);
 				final Tattoo T=M.findTattoo(pT.getTattooName());
 				if(T!=null)
 				{
@@ -4238,8 +4354,45 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				}
 				else
 				{
-					mob.tell(L("@x1 added.",behave.trim().toUpperCase()));
+					mob.tell(L("@x1 added.",tattName.trim().toUpperCase()));
 					M.addTattoo(pT);
+				}
+			}
+			else
+				mob.tell(L("(no change)"));
+		}
+	}
+
+	protected void genTags(final MOB mob, final Taggable M, final int showNumber, final int showFlag)
+			throws IOException
+	{
+		if((showFlag>0)&&(showFlag!=showNumber))
+			return;
+		String tagName="NO";
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(tagName.length()>0))
+		{
+			String tagList="";
+			for(final Enumeration<String> e=M.tags();e.hasMoreElements();)
+				tagList+=e.nextElement()+", ";
+			if(tagList.length()>0)
+				tagList=tagList.substring(0,tagList.length()-2);
+			if((tagList.length()>60)&&((showFlag!=showNumber)&&(showFlag>-999)))
+				tagList=tagList.substring(0,60)+"...";
+			mob.tell(L("@x1. Tags: '@x2'.",""+showNumber,tagList));
+			if((showFlag!=showNumber)&&(showFlag>-999))
+				return;
+			tagName=mob.session().prompt(L("Enter a tag to add/remove\n\r:"),"");
+			if(tagName.length()>0)
+			{
+				if(M.hasTag(tagName))
+				{
+					mob.tell(L("@x1 removed.",tagName));
+					M.delTag(tagName);
+				}
+				else
+				{
+					mob.tell(L("@x1 added.",tagName));
+					M.addTag(tagName);
 				}
 			}
 			else
@@ -4271,6 +4424,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						behaviorstr+="  "+(b+1)+") "+B+"\n\r";
 				}
 			}
+			if((showFlag!=showNumber)&&(showFlag>-999))
+				behaviorstr = CMStrings.ellipse(behaviorstr, 50);
 			if(behaviorstr.length()>0)
 				behaviorstr=behaviorstr.substring(0,behaviorstr.length()-2);
 			mob.tell(L("@x1. Titles: '@x2'.",""+showNumber,behaviorstr));
@@ -4520,19 +4675,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 									chosenOne=B;
 								}
 							}
-							String parms="?";
-							while(parms.equals("?"))
-							{
-								parms=chosenOne.getParms();
-								parms=mob.session().prompt(L("Enter any behavior parameters (?)\n\r:@x1",parms));
-								if(parms.equals("?"))
-								{
-									final String s2=CMLib.help().getHelpText(chosenOne.ID(),mob,true);
-									if(s2!=null)
-										mob.tell(s2.toString());
-									else mob.tell(L("no help!"));
-								}
-							}
+							final String parms=this.genBehaviorParms(mob.session(), chosenOne, null);
 							chosenOne.setParms(parms.trim());
 							if(!alreadyHasIt)
 							{
@@ -4554,6 +4697,158 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		}
 	}
 
+	@Override
+	public void genAffectsList(final MOB mob, final PairList<String,String> ables, final int showNumber, final int showFlag)
+		throws IOException
+	{
+		if((showFlag>0)&&(showFlag!=showNumber))
+			return;
+		String behave="NO";
+		final ListStringer baseStringer = CMLib.lister().getListStringer();
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(behave.length()>0))
+		{
+			String affectstr="";
+			for(int b=0;b<ables.size();b++)
+			{
+				final Pair<String,String> A=ables.get(b);
+				affectstr+=A.first;
+				if(A.second.trim().length()>0)
+					affectstr+="("+A.second.trim()+"), ";
+				else
+					affectstr+=", ";
+			}
+			if(affectstr.length()>0)
+				affectstr=affectstr.substring(0,affectstr.length()-2);
+			mob.tell(L("@x1. Effects: '@x2'.",""+showNumber,affectstr));
+			if((showFlag!=showNumber)&&(showFlag>-999))
+				return;
+			behave=mob.session().prompt(L("Enter an effect to add/remove (?)\n\r:"),"");
+			if(behave.length()>0)
+			{
+				if(behave.equalsIgnoreCase("?"))
+				{
+					final ListingLibrary.ListStringer stringer=new ListingLibrary.ListStringer()
+					{
+						@Override
+						public String stringify(final Object o)
+						{
+							String s=baseStringer.stringify(o);
+							if((s!=null)&&(s.length()>0)&&(o instanceof Ability))
+								s="^X"+s+"^N";
+							return s;
+						}
+					};
+					mob.tell(CMLib.lister().build3ColTable(mob,CMClass.abilities(),null,stringer).toString());
+				}
+				else
+				{
+					Pair<String,String> pickedOne=null;
+					for(int a=0;a<ables.size();a++)
+					{
+						final Pair<String,String> A=ables.get(a);
+						if(A.first.equalsIgnoreCase(behave))
+							pickedOne=A;
+					}
+					if(pickedOne!=null)
+					{
+						mob.tell(L("@x1 removed.",pickedOne.first));
+						ables.remove(pickedOne);
+					}
+					else
+					{
+						Ability chosenOne=CMClass.getAbility(behave);
+						if((chosenOne!=null)
+						&&((chosenOne.classificationCode()&Ability.ALL_DOMAINS)==Ability.DOMAIN_ARCHON)
+						&&(mob.fetchAbility(chosenOne.ID())==null))
+							chosenOne=null;
+						if(chosenOne!=null)
+						{
+							String parms=this.genAbilityParms(mob.session(), chosenOne, null);
+							mob.tell(L("@x1 added.",chosenOne.ID()));
+							ables.add(new Pair<String,String>(chosenOne.ID(),parms.trim()));
+						}
+						else
+						{
+							mob.tell(L("'@x1' is not recognized.  Try '?'.",behave));
+						}
+					}
+				}
+			}
+			else
+				mob.tell(L("(no change)"));
+		}
+	}
+	
+	
+	protected String genABParms(final Session S, final String aname, final String aid, final String format, 
+								String defaultText) throws IOException
+	{
+		if(S==null)
+			return defaultText;
+		if((format.length()==0) || (format == CMParms.FORMAT_UNDEFINED))
+			return defaultText;
+		String parms = defaultText;
+		String s = "?";
+		String lastErr = "";
+		while(!S.isStopped() && s.equals("?") && (format.length()>0) && (format != CMParms.FORMAT_UNDEFINED))
+		{
+			s=S.prompt(L("@x1 parameters (?/?e)\n\r:@x2",aname,parms));
+			if(s.equalsIgnoreCase("?e"))
+			{
+				parms = CMLib.ableParms().parmsEditor(S.mob(), aname, format, parms);
+				s = "?";
+			}
+			else
+			if(s.equals("?"))
+			{
+				final String s2=CMLib.help().getHelpText(aid,S.mob(),true);
+				if(s2!=null)
+					S.println(s2.toString());
+					
+				else
+					S.println(L("No help entry"));
+				S.println(L("Format: @x1", format));
+				S.println(L("Enter ?e to use the editor."));
+			}
+			else
+			if(s.equalsIgnoreCase("null"))
+				parms="";
+			else
+			if(s.length()>0)
+			{
+				parms=s;
+				final String isInvalid = CMLib.ableParms().testParmsFormat(format, s);
+				if(isInvalid != null)
+				{
+					if(lastErr.equals(s))
+						break;
+					lastErr = s; // only loop on same text once
+					s = "?"; // force re-loop
+					S.println("^R" + L("Invalid parameters: @x1",isInvalid) + "^?  ^N" + L("Use @x1 for more information, or enter again to force.","^H?^?") + "^N");
+				}
+			}
+		}
+		return parms;
+	}
+
+	protected String genAbilityParms(final Session S, final Ability A, String defaultText) throws IOException
+	{
+		if(A==null)
+			return "";
+		if(defaultText == null)
+			defaultText = A.text();
+		return this.genABParms(S,A.Name(),A.ID(),A.miscTextFormat(),defaultText);
+	}
+
+	protected String genBehaviorParms(final Session S, final Behavior B, String defaultText) throws IOException
+	{
+		if(B==null)
+			return "";
+		if(defaultText == null)
+			defaultText = B.getParms();
+		return this.genABParms(S,B.name(),B.ID(),B.parmsFormat(),defaultText);
+	}
+	
 	@Override
 	public void genAffects(final MOB mob, final Physical P, final int showNumber, final int showFlag)
 		throws IOException
@@ -4579,7 +4874,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(affectstr.length()>0)
 				affectstr=affectstr.substring(0,affectstr.length()-2);
-			mob.tell(L("@x1. Effects: '@x2'.",""+showNumber,affectstr));
+			if(mob.session()!=null)
+			{
+				mob.session().rawPrint(L("@x1. Effects: '",""+showNumber));
+				mob.session().rawPrint(affectstr);
+				mob.session().rawPrintln("'.");
+			}
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
 			behave=mob.session().prompt(L("Enter an effect to add/remove (?)\n\r:"),"");
@@ -4622,28 +4922,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						&&(mob.fetchAbility(chosenOne.ID())==null))
 							chosenOne=null;
 						if(chosenOne!=null)
-						{
-							String parms="";
-							String s="?";
-							while(s.equals("?"))
-							{
-								parms=chosenOne.text();
-								s=mob.session().prompt(L("Enter any effect parameters (?)\n\r:@x1",parms));
-								if(s.equals("?"))
-								{
-									final String s2=CMLib.help().getHelpText(chosenOne.ID(),mob,true);
-									if(s2!=null)
-										mob.tell(s2.toString());
-									else
-										mob.tell(L("no help!"));
-								}
-								else
-								if(s.equalsIgnoreCase("null"))
-									parms="";
-								else
-								if(s.length()>0)
-									parms=s;
-							}
+						{ 
+							final String parms=genAbilityParms(mob.session(),chosenOne,chosenOne.text());
 							chosenOne.setMiscText(parms.trim());
 							mob.tell(L("@x1 added.",chosenOne.ID()));
 							P.addNonUninvokableEffect(chosenOne);
@@ -4669,7 +4949,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
 		boolean q=false;
-		final String sel="LWACBTEDG";
+		final String sel="LWACBTEDGH";
 		while(!q)
 		{
 			final String newType=mob.session().choose(L("Enter a new value (?)\n\r:"),sel+"?","");
@@ -4695,7 +4975,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genRideableRideCapacity(final MOB mob, final Rideable E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setRiderCapacity(prompt(mob, E.riderCapacity(), showNumber, showFlag, "Number of MOBs held"));
+		E.setRiderCapacity(prompt(mob, E.riderCapacity(), showNumber, showFlag, L("Rider capacity")));
 	}
 
 	protected void genShopkeeperType(final MOB mob, final ShopKeeper M, final int showNumber, final int showFlag)
@@ -4804,9 +5084,9 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			{
 				final Environmental E2=i.next();
 				if(E2.isGeneric())
-					inventorystr+=E2.name()+" ("+shop.numberInStock(E2)+"), ";
+					inventorystr+=E2.name()+" ("+shop.numberInStock(mob, E2)+"), ";
 				else
-					inventorystr+=CMClass.classID(E2)+" ("+shop.numberInStock(E2)+"), ";
+					inventorystr+=CMClass.classID(E2)+" ("+shop.numberInStock(mob, E2)+"), ";
 			}
 			if(inventorystr.length()>0)
 				inventorystr=inventorystr.substring(0,inventorystr.length()-2);
@@ -4943,7 +5223,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genEconomicsPrejudice(final MOB mob, final Economics E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setPrejudiceFactors(prompt(mob, E.getRawPrejudiceFactors(), showNumber, showFlag, "Prejudice", true, false));
+		E.setPrejudiceFactors(prompt(mob, E.getRawPrejudiceFactors(), showNumber, showFlag, L("Prejudice"), true, false));
 	}
 
 	protected void genEconomicsPriceFactors(final MOB mob, final Economics E, final int showNumber, final int showFlag)
@@ -5070,22 +5350,22 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genEconomicsBudget(final MOB mob, final Economics E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setBudget(prompt(mob, E.getRawBbudget(), showNumber, showFlag, "Budget", true, false));
+		E.setBudget(prompt(mob, E.getRawBbudget(), showNumber, showFlag, L("Budget"), true, false));
 	}
 
 	protected void genEconomicsDevaluationRate(final MOB mob, final Economics E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setDevalueRate(prompt(mob, E.getRawDevalueRate(), showNumber, showFlag, "Devaluation rate(s)", true, false));
+		E.setDevalueRate(prompt(mob, E.getRawDevalueRate(), showNumber, showFlag, L("Devaluation rate(s)"), true, false));
 	}
 
 	protected void genEconomicsInventoryReset(final MOB mob, final Economics E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setInvResetRate(prompt(mob, E.getRawInvResetRate(), showNumber, showFlag, "Inventory reset rate [ticks]"));
+		E.setInvResetRate(prompt(mob, E.getRawInvResetRate(), showNumber, showFlag, L("Inventory reset rate [ticks]")));
 	}
 
 	protected void genEconomicsIgnoreMask(final MOB mob, final Economics E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setIgnoreMask(prompt(mob, E.getRawIgnoreMask(), showNumber, showFlag, "Ignore Mask", true, false));
+		E.setIgnoreMask(prompt(mob, E.getRawIgnoreMask(), showNumber, showFlag, L("Ignore Mask"), true, false));
 	}
 
 	protected void genItemXML(final MOB mob, final ItemCollection me, final String key, final int showNumber, final int showFlag, final String desc)
@@ -5107,7 +5387,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(inventorystr.length()>0)
 				inventorystr=inventorystr.substring(0,inventorystr.length()-2);
-			mob.tell(L("@x1. "+desc+": '@x2'.",""+showNumber,inventorystr));
+			mob.tell(CMStrings.replaceVariables("@x1. "+desc+": '@x2'.",""+showNumber,inventorystr));
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
 			itemstr=mob.session().prompt(L("Enter something to add/remove (?)\n\r:"),"");
@@ -5146,7 +5426,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 							item=(Item)item.copyOf();
 							if(item !=null)
 							{
-								((Physical)item).recoverPhyStats();
+								item.recoverPhyStats();
 								me.addItem(item);
 							}
 						}
@@ -5175,7 +5455,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			{
 				final Ability A=M.fetchAbility(a);
 				if((A!=null)&&(A.isSavable()))
-					abilitiestr+=A.ID()+", ";
+				{
+					abilitiestr+=A.ID();
+					if(A.text().length()>0)
+						abilitiestr+="(), ";
+					else
+						abilitiestr+=", ";
+				}
 			}
 			if(abilitiestr.length()>0)
 				abilitiestr=abilitiestr.substring(0,abilitiestr.length()-2);
@@ -5191,6 +5477,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					mob.tell(CMLib.lister().build3ColTable(mob,CMClass.abilities(),-1).toString());
 				else
 				{
+					String parms = null;
+					final int x = behave.indexOf('(');
+					if((x>0)&&(behave.endsWith(")")))
+					{
+						parms = behave.substring(x+1,behave.length()-1);
+						behave = behave.substring(0,x);
+					}
 					Ability chosenOne=null;
 					for(int a=0;a<M.numAbilities();a++)
 					{
@@ -5214,6 +5507,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 							chosenOne=null;
 						if(chosenOne!=null)
 						{
+							parms = genAbilityParms(mob.session(),chosenOne,parms);
 							final boolean alreadyHasIt=(M.fetchAbility(chosenOne.ID())!=null);
 							if(!alreadyHasIt)
 								mob.tell(L("@x1 added.",chosenOne.ID()));
@@ -5223,6 +5517,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 							{
 								chosenOne=(Ability)chosenOne.copyOf();
 								M.addAbility(chosenOne);
+								if(parms != null)
+									chosenOne.setMiscText(parms);
 								chosenOne.setProficiency(75);
 								chosenOne.autoInvocation(M, false);
 							}
@@ -5240,7 +5536,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	}
 
 	@Override
-	public void spellsOrBehavs(final MOB mob, final List<CMObject> V, final int showNumber, final int showFlag, final boolean inParms) throws IOException
+	public void spellsOrBehavs(final MOB mob, final List<CMObject> V, final int showNumber, final int showFlag, final boolean inParms, final String fieldDisplayStr) throws IOException
 	{
 		if((showFlag>0)&&(showFlag!=showNumber))
 			return;
@@ -5266,7 +5562,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(affectstr.length()>0)
 				affectstr=affectstr.substring(0,affectstr.length()-2);
-			mob.tell(L("@x1. Effects: '@x2'.",""+showNumber,affectstr));
+			mob.tell(L("@x1. @x2: '@x3'.",""+showNumber,fieldDisplayStr,affectstr));
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
 			behave=mob.session().prompt(L("Enter a spell/behavior to add/remove (?)\n\r:"),"");
@@ -5304,30 +5600,17 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						{
 							if(inParms)
 							{
-								String parms="?";
-								while(parms.equals("?"))
-								{
-									parms=(chosenOne instanceof Ability)?(((Ability)chosenOne).text()):((Behavior)chosenOne).getParms();
-									final String s=mob.session().prompt(L("Enter any parameters (?)\n\r:@x1",parms));
-									if(s.equals("?"))
-									{
-										final String s2=CMLib.help().getHelpText(chosenOne.ID(),mob,true);
-										if(s2!=null)
-											mob.tell(s2.toString());
-										else
-											mob.tell(L("no help!"));
-									}
-									else
-									if(s.equalsIgnoreCase("null"))
-										parms="";
-									else
-									if(s.length()>0)
-										parms=s;
-								}
 								if(chosenOne instanceof Ability)
+								{
+									final String parms = genAbilityParms(mob.session(),(Ability)chosenOne,null);
 									((Ability)chosenOne).setMiscText(parms.trim());
+								}
 								else
+								if(chosenOne instanceof Behavior)
+								{
+									final String parms = genBehaviorParms(mob.session(),(Behavior)chosenOne,null);
 									((Behavior)chosenOne).setParms(parms.trim());
+								}
 							}
 							mob.tell(L("@x1 added.",chosenOne.ID()));
 							V.add(chosenOne);
@@ -5345,7 +5628,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 	}
 
 	@Override
-	public void spellsOrBehaviors(final MOB mob, final List<CMObject> V, final int showNumber, final int showFlag, final boolean inParms) throws IOException
+	public void spellsOrBehaviors(final MOB mob, final List<CMObject> V, final int showNumber, final int showFlag, final boolean inParms, final String fieldDisplayStr) throws IOException
 	{
 		if((showFlag>0)&&(showFlag!=showNumber))
 			return;
@@ -5383,7 +5666,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(affectstr.length()>0)
 				affectstr=affectstr.substring(0,affectstr.length()-2);
-			mob.tell(L("@x1. Effects/Behavs: '@x2'.",""+showNumber,affectstr));
+			mob.tell(L("@x1. @x2: '@x3'.",""+showNumber,fieldDisplayStr,affectstr));
 			if((showFlag!=showNumber)&&(showFlag>-999))
 				return;
 			behave=mob.session().prompt(L("Enter a spell/behavior to add/remove (?)\n\r:"),"");
@@ -5419,43 +5702,17 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						{
 							if(inParms)
 							{
-								String parms="?";
-								while(parms.equals("?"))
-								{
-									String oldParm;
-									if(chosenOne instanceof Ability)
-									{
-										oldParm=((Ability)chosenOne).text();
-										parms=mob.session().prompt(L("Enter any effect parameters (?)\n\r:@x1",oldParm));
-									}
-									else
-									if(chosenOne instanceof Behavior)
-									{
-										oldParm=((Behavior)chosenOne).getParms();
-										parms=mob.session().prompt(L("Enter any behavior parameters (?)\n\r:@x1",oldParm));
-									}
-									else
-										oldParm="";
-									if (parms.equals("?"))
-									{
-										final String s2 = CMLib.help().getHelpText(chosenOne.ID(), mob, true);
-										if (s2 != null)
-											mob.tell(s2.toString());
-										else
-											mob.tell(L("no help!"));
-									}
-									else
-									if(parms.equalsIgnoreCase("null"))
-										parms="";
-									else
-									if(parms.length()==0)
-										parms=oldParm;
-								}
 								if(chosenOne instanceof Ability)
+								{
+									final String parms = genAbilityParms(mob.session(),(Ability)chosenOne,null);
 									((Ability)chosenOne).setMiscText(parms.trim());
+								}
 								else
 								if(chosenOne instanceof Behavior)
+								{
+									final String parms = genBehaviorParms(mob.session(),(Behavior)chosenOne,null);
 									((Behavior)chosenOne).setParms(parms.trim());
+								}
 							}
 							mob.tell(L("@x1 added.",chosenOne.ID()));
 							V.add(chosenOne);
@@ -5637,7 +5894,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genDeityClericReq(final MOB mob, final Deity E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setClericRequirements(prompt(mob, E.getClericRequirements(), showNumber, showFlag, "Cleric Requirements", false, false));
+		E.setClericRequirements(prompt(mob, E.getClericRequirements(), showNumber, showFlag, L("Cleric Requirements"), false, false));
 	}
 
 	protected void genDeityClericRitual(final MOB mob, final Deity E, final int showNumber, final int showFlag) throws IOException
@@ -5647,7 +5904,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genDeityWorshipReq(final MOB mob, final Deity E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setWorshipRequirements(prompt(mob, E.getWorshipRequirements(), showNumber, showFlag, "Worshiper Requirements",false,false));
+		E.setWorshipRequirements(prompt(mob, E.getWorshipRequirements(), showNumber, showFlag, L("Worshiper Requirements"),false,false));
 	}
 
 	protected void genDeityWorshipRitual(final MOB mob, final Deity E, final int showNumber, final int showFlag) throws IOException
@@ -5714,7 +5971,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 								if((A!=null)&&(A.ID().equals(chosenOne.ID())))
 									alreadyHasIt=true;
 							}
-							final String arg=mob.session().prompt(L("Enter any arguments: "),"");
+							final String arg=genAbilityParms(mob.session(),(Ability)chosenOne,null);
 							final boolean clericOnly=mob.session().confirm(L("Is this for clerics only (y/N)?"),"N");
 							if(!alreadyHasIt)
 								mob.tell(L("@x1 added.",chosenOne.ID()));
@@ -5796,7 +6053,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 								if((A!=null)&&(A.ID().equals(chosenOne.ID())))
 									alreadyHasIt=true;
 							}
-							final String arg=mob.session().prompt(L("Enter any arguments: "),"");
+							final String arg=genAbilityParms(mob.session(),(Ability)chosenOne,null);
 							final boolean clericOnly=mob.session().confirm(L("Is this for clerics only (y/N)?"),"N");
 							if(!alreadyHasIt)
 								mob.tell(L("@x1 added.",chosenOne.ID()));
@@ -5878,7 +6135,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 								if((A!=null)&&(A.ID().equals(chosenOne.ID())))
 									alreadyHasIt=true;
 							}
-							final String arg=mob.session().prompt(L("Enter any arguments: "),"");
+							final String arg=genAbilityParms(mob.session(),(Ability)chosenOne,null);
 							if(!alreadyHasIt)
 								mob.tell(L("@x1 added.",chosenOne.ID()));
 							else
@@ -5933,25 +6190,25 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			mob.tell(buf.toString());
 			return;
 		}
-		A.setPlayerLevel(prompt(mob,A.getPlayerLevel(),showNumber,showFlag,"New Player Level"));
+		A.setPlayerLevel(prompt(mob,A.getPlayerLevel(),showNumber,showFlag,L("New Player Level")));
 	}
 
 	protected void genGridLocaleX(final MOB mob, final GridZones E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setXGridSize(prompt(mob,E.xGridSize(),showNumber,showFlag,"Size (X)"));
+		E.setXGridSize(prompt(mob,E.xGridSize(),showNumber,showFlag,L("Size (X)")));
 	}
 
 	protected void genGridLocaleY(final MOB mob, final GridZones E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setYGridSize(prompt(mob,E.yGridSize(),showNumber,showFlag,"Size (Y)"));
+		E.setYGridSize(prompt(mob,E.yGridSize(),showNumber,showFlag,L("Size (Y)")));
 	}
 
 	protected void genLocationCoords(final MOB mob, final LocationRoom E, final int showNumber, final int showFlag) throws IOException
 	{
 		final double[] newDir=new double[2];
-		newDir[0]=Math.toRadians(prompt(mob,Math.toDegrees(E.getDirectionFromCore()[0]),showNumber,showFlag,"Horiz. Dir From Core","This is a horizontal direction in degrees from 0 to 360.",0,360));
-		newDir[1]=Math.toRadians(prompt(mob,Math.toDegrees(E.getDirectionFromCore()[1]),showNumber,showFlag,"Vert. Dir From Core","This is a vertical direction in degrees from 0 to 360.",0,360));
-		E.setDirectionFromCore(newDir);
+		newDir[0]=Math.toRadians(prompt(mob,Math.toDegrees(E.getDirectionFromCore().xyd()),showNumber,showFlag,L("Horiz. Dir From Core"),L("This is a horizontal direction in degrees from 0 to 360."),0,360));
+		newDir[1]=Math.toRadians(prompt(mob,Math.toDegrees(E.getDirectionFromCore().zd()),showNumber,showFlag,L("Vert. Dir From Core"),L("This is a vertical direction in degrees from 0 to 360."),0,360));
+		E.setDirectionFromCore(new Dir3D(newDir));
 	}
 
 	public void genSpaceGate(final MOB mob, final SpaceObject.SpaceGateway E, final int showNumber, final int showFlag) throws IOException
@@ -5961,7 +6218,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		final StringBuilder buf=new StringBuilder();
 		buf.append(showNumber+". ");
 		final String targetName = E.knownTarget() == null ? "NONE" : E.knownTarget().Name();
-		final String targetLoc = E.knownTarget() == null ? "N/A" : CMLib.english().coordDescShort(E.knownTarget().coordinates());
+		final String targetLoc = E.knownTarget() == null ? "N/A" : CMLib.english().coordDescShort(E.knownTarget().coordinates().toLongs());
 		buf.append(L("Target: @x1  (Coords in space: @x2)",targetName,targetLoc));
 		if((showFlag!=showNumber)&&(showFlag>-999))
 			return;
@@ -6007,12 +6264,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		{
 			final StringBuilder buf=new StringBuilder();
 			buf.append(showNumber+". ");
-			buf.append(L("Radius: @x1, Coords in space: @x2\n\r",CMLib.english().sizeDescShort(E.radius()),CMLib.english().coordDescShort(E.coordinates())));
+			buf.append(L("Radius: @x1, Coords in space: @x2\n\r",CMLib.english().sizeDescShort(E.radius()),
+																CMLib.english().coordDescShort(E.coordinates().toLongs())));
 			buf.append(L("@x1. Moving: ",CMStrings.SPACES.substring(0,(""+showNumber).length())));
 			if(E.speed()<=0)
 				buf.append("no");
 			else
-				buf.append(CMLib.english().speedDescShort(E.speed())+", Direction: "+CMLib.english().directionDescShort(E.direction()));
+				buf.append(CMLib.english().speedDescShort(E.speed())+", Direction: "+CMLib.english().directionDescShort(E.direction().toDoubles()));
 			mob.tell(buf.toString());
 			return;
 		}
@@ -6024,7 +6282,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				mob.tell(L("(unchanged)"));
 				break;
 			}
-			final Long newValue=CMLib.english().parseSpaceDistance(val);
+			final BigDecimal newValue=CMLib.english().parseSpaceDistance(val);
 			if((newValue==null)||(newValue.longValue()<0))
 				mob.tell(L("Unknown radius: '@x1', valid units include: @x2.",val,SpaceObject.Distance.getFullList()));
 			else
@@ -6040,7 +6298,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		final String coordHelp2=L("Valid distance units include: @x1.",SpaceObject.Distance.getFullList());
 		while((mob!=null)&&(mob.session()!=null)&&(!mob.session().isStopped()))
 		{
-			String val=mob.session().prompt(L("@x1. Coordinates in Space (ENTER=@x2): ",""+showNumber,(CMLib.english().coordDescShort(E.coordinates()))));
+			String val=mob.session().prompt(L("@x1. Coordinates in Space (ENTER=@x2): ",""+showNumber,(CMLib.english().coordDescShort(E.coordinates().toLongs()))));
 			if((val==null)||(val.trim().length()==0))
 			{
 				mob.tell(L("(unchanged)"));
@@ -6052,7 +6310,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				final List<String> tokens=CMParms.parseSpaces(val,true);
 				final int x=utokens.indexOf("FROM");
 				final int y=utokens.indexOf("TOWARD");
-				double[] direction;
+				Dir3D direction;
 				if(y>0)
 				{
 					final List<String> degreeStr=CMParms.parseCommas(CMParms.combine(tokens,y+1),true);
@@ -6066,16 +6324,16 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						continue;
 					}
 					final double[] degreesDbl=CMParms.toDoubleArray(degreeStr);
-					direction=new double[]{Math.toRadians(degreesDbl[0]),Math.toRadians(degreesDbl[1])};
+					direction=new Dir3D(new double[]{Math.toRadians(degreesDbl[0]),Math.toRadians(degreesDbl[1])});
 					while(tokens.size()>=y)
 						tokens.remove(tokens.size()-1);
 				}
 				else
-					direction=new double[]{Math.toRadians(CMLib.dice().roll(1, 360, -1)),Math.toRadians(CMLib.dice().roll(1,180,-1))};
+					direction=new Dir3D(new double[]{Math.toRadians(CMLib.dice().roll(1, 360, -1)),Math.toRadians(CMLib.dice().roll(1,180,-1))});
 
 				final String distStr=CMParms.combine(tokens,0,x);
 				final String objName=CMParms.combine(tokens,x+1);
-				final Long dist=CMLib.english().parseSpaceDistance(distStr);
+				final BigDecimal dist=CMLib.english().parseSpaceDistance(distStr);
 				if(dist==null)
 				{
 					mob.tell(L("Unknown distance:")+" '"+distStr+"'. "+coordHelp2);
@@ -6093,7 +6351,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					mob.tell(L("Unknown relative space object")+" '"+objName+"'.\n\r"+coordHelp2);
 					continue;
 				}
-				val=CMParms.toListString(CMLib.space().getLocation(O.coordinates(), direction, dist.longValue()));
+				val=CMParms.toListString(CMLib.space().getLocation(O.coordinates(), direction, dist.longValue()).toLongs());
 			}
 
 			final List<String> valsL=CMParms.parseCommas(val,true);
@@ -6102,10 +6360,10 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			else
 			{
 				boolean fail=true;
-				final Long[] valL=new Long[3];
+				final BigDecimal[] valL=new BigDecimal[3];
 				for(int i=0;i<3;i++)
 				{
-					final Long newValue=CMLib.english().parseSpaceDistance(valsL.get(i));
+					final BigDecimal newValue=CMLib.english().parseSpaceDistance(valsL.get(i));
 					if(newValue==null)
 					{
 						mob.tell(L("Unknown coord: '@x1'. @x2",valsL.get(i),coordHelp2));
@@ -6120,10 +6378,10 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				}
 				if(!fail)
 				{
-					E.setCoords(new long[]{valL[0].longValue(),valL[1].longValue(),valL[2].longValue()});
-					E.coordinates()[0] = E.coordinates()[0] % SpaceObject.Distance.GalaxyRadius.dm;
-					E.coordinates()[1] = E.coordinates()[1] % SpaceObject.Distance.GalaxyRadius.dm;
-					E.coordinates()[2] = E.coordinates()[2] % SpaceObject.Distance.GalaxyRadius.dm;
+					E.setCoords(new Coord3D(valL));
+					E.coordinates().x(E.coordinates().x().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
+					E.coordinates().y(E.coordinates().y().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
+					E.coordinates().z(E.coordinates().z().longValue() % SpaceObject.Distance.GalaxyRadius.dm);
 					break;
 				}
 			}
@@ -6141,7 +6399,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				val=val.substring(0,val.length()-4);
 			if(val.trim().toLowerCase().endsWith("/second"))
 				val=val.substring(0,val.length()-7);
-			final Long newValue=CMLib.english().parseSpaceDistance(val);
+			final BigDecimal newValue=CMLib.english().parseSpaceDistance(val);
 			if((newValue==null)||(newValue.longValue()<0))
 				mob.tell(L("Unknown speed/sec: '@x1', valid units include: @x2.",val,SpaceObject.Distance.getAbbrList()));
 			else
@@ -6152,7 +6410,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		}
 		while((mob!=null)&&(mob.session()!=null)&&(!mob.session().isStopped())&&(E.speed()>0))
 		{
-			String val=mob.session().prompt(L("@x1. Direction in Space (ENTER=@x2): ",""+showNumber,(CMLib.english().directionDescShort(E.direction()))));
+			String val=mob.session().prompt(L("@x1. Direction in Space (ENTER=@x2): ",""+showNumber,
+					(CMLib.english().directionDescShort(E.direction().toDoubles()))));
 			if((val==null)||(val.trim().length()==0))
 			{
 				mob.tell(L("(unchanged)"));
@@ -6170,7 +6429,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				mob.tell(L("Invalid direction in degrees: '@x1', you might need to include 'mark' in the direction.",val));
 			else
 			{
-				E.setDirection(new double[]{Math.toRadians(CMath.s_double(val.substring(0,x).trim())),Math.toRadians(CMath.s_double(val.substring(x+6).trim()))});
+				E.setDirection(new Dir3D(new double[]{Math.toRadians(CMath.s_double(val.substring(0,x).trim())),
+						Math.toRadians(CMath.s_double(val.substring(x+6).trim()))}));
 				break;
 			}
 		}
@@ -6268,12 +6528,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genThirstQuenched(final MOB mob, final Drink E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setThirstQuenched(prompt(mob, E.thirstQuenched(), showNumber, showFlag, "Quenched/Drink"));
+		E.setThirstQuenched(prompt(mob, E.thirstQuenched(), showNumber, showFlag, L("Quenched/Drink")));
 	}
 
 	protected void genDrinkHeld(final MOB mob, final LiquidHolder E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setLiquidHeld(prompt(mob,E.liquidHeld(),showNumber,showFlag,"Amount of Drink Held"));
+		E.setLiquidHeld(prompt(mob,E.liquidHeld(),showNumber,showFlag,L("Amount of Drink Held")));
 		E.setLiquidRemaining(E.liquidHeld());
 	}
 
@@ -6342,7 +6602,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 
 	protected void genClanAccept(final MOB mob, final Clan E, final int showNumber, final int showFlag) throws IOException
 	{
-		E.setAcceptanceSettings(prompt(mob, E.getAcceptanceSettings(), showNumber, showFlag, "Clan Qualifications", false, false, CMLib.masking().maskHelp("\n", "disallow")));
+		E.setAcceptanceSettings(prompt(mob, E.getAcceptanceSettings(), showNumber, showFlag, L("Clan Qualifications"), false, false, CMLib.masking().maskHelp("\n", "disallow")));
 	}
 
 	protected void genWeaponRestr(final MOB mob, final CharClass E, final int showNumber, final int showFlag, final String fieldDisplayStr, final String FieldNum, final String field)
@@ -6661,7 +6921,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					}
 				}
 				str=new StringBuilder(str.toString().substring(0,str.length()-2)+". ");
-				str.append("To create a new category, put the word 'new' in front of it. ");
+				str.append(L("To create a new category, put the word 'new' in front of it. "));
 				mob.tell(str.toString());
 			}
 			else
@@ -6669,6 +6929,52 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		}
 		else
 			mob.tell(L("(no change)"));
+	}
+
+	protected String modifyCodedSpellList(final MOB mob, final String oldVal, final int[] showNumber, final int showFlag) throws java.io.IOException
+	{
+		final List<CMObject> spells=CMLib.coffeeMaker().getCodedSpellsOrBehaviors(oldVal);
+		final StringBuffer rawCheck = new StringBuffer("");
+		for(int s=0;s<spells.size();s++)
+		{
+			rawCheck.append(spells.get(s).ID()).append(";");
+			if(spells.get(s) instanceof Ability)
+				rawCheck.append(((Ability)spells.get(s)).text()).append(";");
+			else
+			if(spells.get(s) instanceof Behavior)
+				rawCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
+		}
+		boolean okToProceed = true;
+		++showNumber[0];
+		String newVal = null;
+		while(okToProceed)
+		{
+			okToProceed = false;
+			spellsOrBehavs(mob,spells,showNumber[0],showFlag,true,L("Effects"));
+			final StringBuffer sameCheck = new StringBuffer("");
+			for(int s=0;s<spells.size();s++)
+			{
+				sameCheck.append(spells.get(s).ID()).append(';');
+				if(spells.get(s) instanceof Ability)
+					sameCheck.append(((Ability)spells.get(s)).text()).append(";");
+				else
+				if(spells.get(s) instanceof Behavior)
+					sameCheck.append(((Behavior)spells.get(s)).getParms()).append(";");
+			}
+			if(sameCheck.toString().equals(rawCheck.toString()))
+				return oldVal;
+			try
+			{
+				newVal = CMLib.coffeeMaker().packCodedSpellsOrBehaviors(spells);
+			}
+			catch(final CMException e)
+			{
+				mob.tell(e.getMessage());
+				okToProceed = true;
+				break;
+			}
+		}
+		return (newVal==null)?oldVal:newVal.toString();
 	}
 
 	protected void genRaceBuddy(final MOB mob, final Race E, final int showNumber, final int showFlag, final String prompt, final String flag)
@@ -7750,7 +8056,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(delI!=null)
 			{
 				iV.remove(delI);
-				mob.tell(delI.name()+" deleted.");
+				mob.tell(L("@x1 deleted.",delI.name()));
 			}
 			else
 			{
@@ -7758,13 +8064,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				if(addI instanceof Weapon)
 				{
 					iV.add((Item)addI.copyOf());
-					mob.tell(addI.name()+" added.");
+					mob.tell(L("@x1 added.",addI.name()));
 				}
 				else
 				if(addI != null)
-					mob.tell("Item in inventory is not a weapon: '"+newName+"'");
+					mob.tell(L("Item in inventory is not a weapon: '@x1'",newName));
 				else
-					mob.tell("Item not found in the list, or in inventory: '"+newName+"'");
+					mob.tell(L("Item not found in the list, or in inventory: '@x1'",newName));
 			}
 			parts.setLength(0);
 			for(final Item I : iV)
@@ -7968,7 +8274,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 							str.append("true;");
 						final String prof=mob.session().prompt(L("Enter the (perm) proficiency level (100): "),"100");
 						str.append((""+CMath.s_int(prof))+";");
-						final String parm=mob.session().prompt(L("Enter any default parameters: "),"");
+						final String parm=genAbilityParms(mob.session(),A,null);
 						str.append(""+parm+";");
 						String roles="";
 						if((CMParms.contains(E.getStatCodes(),"GETRABLEROLE"))&&(E instanceof ClanGovernment))
@@ -8122,7 +8428,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						final StringBuilder str=new StringBuilder(A.ID()+"~");
 						final String level=mob.session().prompt(L("Enter the @x1 level to gain this effect (1): ",levelName),"1");
 						str.append((""+CMath.s_int(level))+"~");
-						final String prof=mob.session().prompt(L("Enter any parameters: "),"");
+						final String prof=this.genAbilityParms(mob.session(), A, null);
 						str.append(""+prof+"~");
 						String roles="";
 						if((CMParms.contains(E.getStatCodes(),"GETREFFROLE"))&&(E instanceof ClanGovernment))
@@ -8622,8 +8928,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				final Ability A=CMClass.getAbility(E.getStat("GETCABLE"+v));
 				if(A!=null)
 				{
-					parts.append("("+A.ID()+"/"+E.getStat("GETCABLEPROF"+v)+"), ");
+					final boolean auto=CMath.s_bool(E.getStat("GETCABLEGAIN"+v));
+					if(auto)
+						parts.append(A.ID()+"/"+E.getStat("GETCABLEPROF"+v)+", ");
+					else
+						parts.append("("+A.ID()+"/"+E.getStat("GETCABLEPROF"+v)+"), ");
 					ables.addElement(A);
+
 					data.addElement(A.ID()+";"+
 							E.getStat("GETCABLEPROF"+v)+";"+
 							E.getStat("GETCABLELVL"+v)+";"+
@@ -8730,19 +9041,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		{
 			int showNumber=0;
 
-			promptStatInt(mob,me,++showNumber,showFlag,"Number of Class Names: ","NUMNAME");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Number of Class Names: "),"NUMNAME");
 			final int numNames=CMath.s_int(me.getStat("NUMNAME"));
 			if(numNames<=1)
-				promptStatStr(mob,me,++showNumber,showFlag,"Class Name","NAME0");
+				promptStatStr(mob,me,++showNumber,showFlag,L("Class Name"),"NAME0");
 			else
 			for(int i=0;i<numNames;i++)
 			{
-				promptStatStr(mob,me,++showNumber,showFlag,"Class Name #"+i+": ","NAME"+i);
+				promptStatStr(mob,me,++showNumber,showFlag,L("Class Name #@x1: ",""+i),"NAME"+i);
 				if(i>0)
 				while(!mob.session().isStopped())
 				{
 					final int oldNameLevel=CMath.s_int(me.getStat("NAMELEVEL"+i));
-					promptStatInt(mob,me,++showNumber,showFlag,"Class Name #"+i+" class level: ","NAMELEVEL"+i);
+					promptStatInt(mob,me,++showNumber,showFlag,L("Class Name #@x1 class level: ",""+i),"NAMELEVEL"+i);
 					final int previousNameLevel=CMath.s_int(me.getStat("NAMELEVEL"+(i-1)));
 					final int newNameLevel=CMath.s_int(me.getStat("NAMELEVEL"+i));
 					if((oldNameLevel!=newNameLevel)&&(newNameLevel<(previousNameLevel+1)))
@@ -8755,26 +9066,26 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						break;
 				}
 			}
-			promptStatInt(mob,me,"Use -1 to disable a class Level Cap",++showNumber,showFlag,"Level Cap (?)","LEVELCAP");
-			promptStatStr(mob,me,++showNumber,showFlag,"Base Class","BASE");
+			promptStatInt(mob,me,L("Use -1 to disable a class Level Cap"),++showNumber,showFlag,L("Level Cap (?)"),"LEVELCAP");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Base Class"),"BASE");
 			genClassAvailability(mob,me,++showNumber,showFlag);
-			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,"HP/Level Formula","HITPOINTSFORMULA",false);
-			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,"Mana/Level Formula","MANAFORMULA",false);
-			promptStatInt(mob,me,++showNumber,showFlag,"Prac/Level","LVLPRAC");
-			promptStatInt(mob,me,++showNumber,showFlag,"Attack/Level","LVLATT");
+			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,L("HP/Level Formula"),"HITPOINTSFORMULA",false);
+			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,L("Mana/Level Formula"),"MANAFORMULA",false);
+			promptStatInt(mob,me,++showNumber,showFlag,L("Prac/Level"),"LVLPRAC");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Attack/Level"),"LVLATT");
 			genAttackAttribute(mob,me,++showNumber,showFlag,"Attack Attribute","ATTATT");
-			promptStatInt(mob,me,++showNumber,showFlag,"Practices/1stLvl","FSTPRAC");
-			promptStatInt(mob,me,++showNumber,showFlag,"Trains/1stLvl","FSTTRAN");
-			promptStatInt(mob,me,++showNumber,showFlag,"Levels/Dmg Pt","LVLDAM");
-			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,"Move/Level Formula","MOVEMENTFORMULA",false);
+			promptStatInt(mob,me,++showNumber,showFlag,L("Practices/1stLvl"),"FSTPRAC");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Trains/1stLvl"),"FSTTRAN");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Levels/Dmg Pt"),"LVLDAM");
+			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,L("Move/Level Formula"),"MOVEMENTFORMULA",false);
 			genArmorCode(mob,me,++showNumber,showFlag,"Armor Restr.","ARMOR");
 
 			final int armorMinorCode=CMath.s_int(me.getStat("ARMORMINOR"));
-			final boolean newSpells=prompt(mob,armorMinorCode>0,++showNumber,showFlag,"Armor restricts only spells");
+			final boolean newSpells=prompt(mob,armorMinorCode>0,++showNumber,showFlag,L("Armor restricts only spells"));
 			me.setStat("ARMORMINOR",""+(newSpells?CMMsg.TYP_CAST_SPELL:-1));
 
-			promptStatStr(mob,me,++showNumber,showFlag,"Limitations","STRLMT");
-			promptStatStr(mob,me,++showNumber,showFlag,"Bonuses","STRBON");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Limitations"),"STRLMT");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Bonuses"),"STRBON");
 			genQualifications(mob,me,++showNumber,showFlag,"Qualifications","QUAL");
 			genMinimumStatQualifications(mob, me,++showNumber,showFlag);
 			genClassRaceQuals(mob, me,++showNumber,showFlag,"Required Races", "RACQUAL");
@@ -8787,24 +9098,24 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genWeaponRestr(mob,me,++showNumber,showFlag,"Weapon Restr.","NUMWEP","GETWEP");
 			genWeaponMaterials(mob,me,++showNumber,showFlag,"Weapon Materials","NUMWMAT","GETWMAT");
 			genOutfit(mob,me,++showNumber,showFlag);
-			promptStatStr(mob,me,++showNumber,showFlag,"Starting Money","MONEY");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Starting Money"),"MONEY");
 			genClassBuddy(mob,me,++showNumber,showFlag,"Stat-Modifying Class","STATCLASS");
 			genClassBuddy(mob,me,++showNumber,showFlag,"Special Events Class","EVENTCLASS");
-			promptStatChoices(mob,me,null,++showNumber,showFlag,"Sub Class Switch Rule","SUBRUL", CMParms.toStringArray(CharClass.SubClassRule.values()));
-			promptStatInt(mob,me,++showNumber,showFlag,"Max Non-Crafting Skills","MAXNCS");
-			promptStatInt(mob,me,++showNumber,showFlag,"Max Crafting Skills","MAXCRS");
-			promptStatInt(mob,me,++showNumber,showFlag,"Max All-Common Skills","MAXCMS");
-			promptStatInt(mob,me,++showNumber,showFlag,"Max Languages","MAXLGS");
+			promptStatChoices(mob,me,null,++showNumber,showFlag,L("Sub Class Switch Rule"),"SUBRUL", CMParms.toStringArray(CharClass.SubClassRule.values()));
+			promptStatInt(mob,me,++showNumber,showFlag,L("Max Non-Crafting Skills"),"MAXNCS");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Max Crafting Skills"),"MAXCRS");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Max All-Common Skills"),"MAXCMS");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Max Languages"),"MAXLGS");
 			genClassAbilities(mob,me,++showNumber,showFlag);
-			promptStatInt(mob,me,++showNumber,showFlag,"Number of Security Code Sets: ","NUMSSET");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Number of Security Code Sets: "),"NUMSSET");
 			final int numGroups=CMath.s_int(me.getStat("NUMSSET"));
 			for(int i=0;i<numGroups;i++)
 			{
-				promptStatStr(mob,me,++showNumber,showFlag,"Security Codes in Set #"+i,"SSET"+i);
+				promptStatStr(mob,me,++showNumber,showFlag,L("Security Codes in Set #@x1",""+i),"SSET"+i);
 				while(!mob.session().isStopped())
 				{
 					final int oldGroupLevel=CMath.s_int(me.getStat("SSETLEVEL"+i));
-					promptStatInt(mob,me,++showNumber,showFlag,"Class Level for Security Set #"+i+": ","SSETLEVEL"+i);
+					promptStatInt(mob,me,++showNumber,showFlag,L("Class Level for Security Set #@x1: ",""+i),"SSETLEVEL"+i);
 					final int previousGroupLevel=CMath.s_int(me.getStat("SSETLEVEL"+(i-1)));
 					final int newGroupLevel=CMath.s_int(me.getStat("SSETLEVEL"+i));
 					if((oldGroupLevel!=newGroupLevel)
@@ -8849,19 +9160,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
 		{
 			int showNumber=0;
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Simple ID","ID",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Name","NAME",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Name (Plural)","PLURALNAME",false);
-			promptStatInt(mob, me,++showNumber, showFlag,"Rank (low=better)", "RANK");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Simple ID"),"ID",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Name"),"NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Name (Plural)"),"PLURALNAME",false);
+			promptStatInt(mob, me,++showNumber, showFlag,L("Rank (low=better)"), "RANK");
 			if((me.getRank()<0)||(me.getRank()>99))
 				me.setRank(0);
-			promptStatDouble(mob, me,++showNumber, showFlag,"Maximum", "MAX");
+			promptStatDouble(mob, me,++showNumber, showFlag,L("Maximum"), "MAX");
 			if((me.getMax()<0)||(me.getMax()>9999))
 				me.setMax(Integer.MAX_VALUE);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Position Mask","INNERMASK",false);
-			promptStatBool(mob, me,++showNumber, showFlag,"Is Shown", "ISPUBLIC");
-			promptStatCommaChoices(mob, me,CMParms.toListString(Clan.Function.values()),++showNumber, showFlag,"Powers", "FUNCTIONS",Clan.Function.values());
-			promptStatStr(mob,me,L("Format: CR delimited. x1=name,x2=position"),++showNumber,showFlag,"Title Awards","TITLES",true);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Position Mask"),"INNERMASK",false);
+			promptStatBool(mob, me,++showNumber, showFlag,L("Is Shown"), "ISPUBLIC");
+			promptStatCommaChoices(mob, me,CMParms.toListString(Clan.Function.values()),++showNumber, showFlag,L("Powers"), "FUNCTIONS",Clan.Function.values());
+			promptStatStr(mob,me,L("Format: CR delimited. x1=name,x2=position"),++showNumber,showFlag,L("Title Awards"),"TITLES",true);
 
 			if (showFlag < -900)
 			{
@@ -8919,7 +9230,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				else
 				if(mob.session()!=null)
 				{
-					final String choice=mob.session().choose(L("Edit or Delete position @x1 (E/D/)?",editMe.getID()), L("ED"), "");
+					final String choice=mob.session().choose(L("Edit or Delete position @x1 (E/D/)?",editMe.getID()), ("ED"), "");
 					if(choice.equalsIgnoreCase("E"))
 						modifyClanPosition(mob,editMe,showFlag);
 					else
@@ -8946,47 +9257,47 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
 		{
 			int showNumber=0;
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Type Name","NAME",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Category","CATEGORY",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Short Desc","SHORTDESC",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Long Desc","LONGDESC",60);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Member Mask","REQUIREDMASK",true);
-			promptStatBool(mob, me,++showNumber, showFlag,"Is Public", "ISPUBLIC");
-			promptStatBool(mob, me,++showNumber, showFlag,"Is Family", "ISFAMILYONLY");
-			promptStatBool(mob, me,++showNumber, showFlag,"Is Rivalrous", "ISRIVALROUS");
-			promptStatStr(mob, me,null,++showNumber, showFlag,"Minimum Members", "OVERRIDEMINMEMBERS",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Type Name"),"NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Category"),"CATEGORY",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Short Desc"),"SHORTDESC",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Long Desc"),"LONGDESC",60);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Member Mask"),"REQUIREDMASK",true);
+			promptStatBool(mob, me,++showNumber, showFlag,L("Is Public"), "ISPUBLIC");
+			promptStatBool(mob, me,++showNumber, showFlag,L("Is Family"), "ISFAMILYONLY");
+			promptStatBool(mob, me,++showNumber, showFlag,L("Is Rivalrous"), "ISRIVALROUS");
+			promptStatStr(mob, me,null,++showNumber, showFlag,L("Minimum Members"), "OVERRIDEMINMEMBERS",true);
 			if((me.getOverrideMinMembers()!=null)&&((me.getOverrideMinMembers().intValue()<0)||(me.getOverrideMinMembers().intValue()>999)))
 				me.setOverrideMinMembers(null);
 
 			++showNumber;
 			clanGovernmentPositions(mob,me,++showNumber,showFlag);
-			promptStatStr(mob,me,"Use @x1 for the clan level.\n\r"+CMLib.help().getHelpText("FORMULA", mob, true),++showNumber,showFlag,"XP Per Level Formula","XPLEVELFORMULA",true);
-			promptStatBool(mob, me,++showNumber, showFlag,"Conquest Enabled", "CONQUESTENABLED");
+			promptStatStr(mob,me,L("Use @x1 for the clan level.\n\r@x1",CMLib.help().getHelpText("FORMULA", mob, true)),++showNumber,showFlag,L("XP Per Level Formula"),"XPLEVELFORMULA",true);
+			promptStatBool(mob, me,++showNumber, showFlag,L("Conquest Enabled"), "CONQUESTENABLED");
 			if(CMath.s_bool(me.getStat("CONQUESTENABLED")))
 			{
-				promptStatBool(mob, me,++showNumber, showFlag,"Clan Item Loyalty", "CONQUESTITEMLOYALTY");
-				promptStatBool(mob, me,++showNumber, showFlag,"Conq. by Worship", "CONQUESTDEITYBASIS");
+				promptStatBool(mob, me,++showNumber, showFlag,L("Clan Item Loyalty"), "CONQUESTITEMLOYALTY");
+				promptStatBool(mob, me,++showNumber, showFlag,L("Conq. by Worship"), "CONQUESTDEITYBASIS");
 			}
-			promptStatCommaChoices(mob, me,CMParms.toListString(Clan.Function.values()),++showNumber, showFlag,"Vote Approved", "VOTEFUNCS",Clan.Function.values());
+			promptStatCommaChoices(mob, me,CMParms.toListString(Clan.Function.values()),++showNumber, showFlag,L("Vote Approved"), "VOTEFUNCS",Clan.Function.values());
 			if(me.getStat("VOTEFUNCS").length()>0)
 			{
-				promptStatInt(mob, me,++showNumber, showFlag,"Max Vote Days", "MAXVOTEDAYS");
+				promptStatInt(mob, me,++showNumber, showFlag,L("Max Vote Days"), "MAXVOTEDAYS");
 				if((me.getMaxVoteDays()<0)||(me.getMaxVoteDays()>999999))
 					me.setMaxVoteDays(10);
-				promptStatInt(mob, me,++showNumber, showFlag,"Vote Quorum (Pct%)", "VOTEQUORUMPCT");
+				promptStatInt(mob, me,++showNumber, showFlag,L("Vote Quorum (Pct%)"), "VOTEQUORUMPCT");
 				if((me.getVoteQuorumPct()<0)||(me.getVoteQuorumPct()>100))
 					me.setVoteQuorumPct(100);
 			}
-			promptStatChoices(mob,me,CMParms.toListString(Clan.AutoPromoteFlag.values()),++showNumber,showFlag,"Auto-Promotion","AUTOPROMOTEBY",Clan.AutoPromoteFlag.values());
-			promptStatChoices(mob,me,CMParms.toListString(me.getPositions()),++showNumber,showFlag,"Apply Position","AUTOROLE",me.getPositions());
-			promptStatChoices(mob,me,CMParms.toListString(me.getPositions()),++showNumber,showFlag,"Accept Position","ACCEPTPOS",me.getPositions());
-			promptStatStr(mob,me,CMLib.help().getHelpText("SCRIPTABLE", mob, true).toString(),++showNumber,showFlag,"Entry Scriptable","ENTRYSCRIPT",true);
-			promptStatStr(mob,me,CMLib.help().getHelpText("SCRIPTABLE", mob, true).toString(),++showNumber,showFlag,"Exit Scriptable","EXITSCRIPT",true);
-			promptStatStr(mob,me,L("Format: VAR1=\"VALUE\" VAR2=\"VALUE\""),++showNumber,showFlag,"Misc Settings","MISCVARS",true);
-			promptStatStr(mob,me,L("Format: CR delimited. x1=name,x2=position"),++showNumber,showFlag,"Title Awards","TITLES",true);
+			promptStatChoices(mob,me,CMParms.toListString(Clan.AutoPromoteFlag.values()),++showNumber,showFlag,L("Auto-Promotion"),"AUTOPROMOTEBY",Clan.AutoPromoteFlag.values());
+			promptStatChoices(mob,me,CMParms.toListString(me.getPositions()),++showNumber,showFlag,L("Apply Position"),"AUTOROLE",me.getPositions());
+			promptStatChoices(mob,me,CMParms.toListString(me.getPositions()),++showNumber,showFlag,L("Accept Position"),"ACCEPTPOS",me.getPositions());
+			promptStatStr(mob,me,CMLib.help().getHelpText("SCRIPTABLE", mob, true).toString(),++showNumber,showFlag,L("Entry Scriptable"),"ENTRYSCRIPT",true);
+			promptStatStr(mob,me,CMLib.help().getHelpText("SCRIPTABLE", mob, true).toString(),++showNumber,showFlag,L("Exit Scriptable"),"EXITSCRIPT",true);
+			promptStatStr(mob,me,L("Format: VAR1=\"VALUE\" VAR2=\"VALUE\""),++showNumber,showFlag,L("Misc Settings"),"MISCVARS",true);
+			promptStatStr(mob,me,L("Format: CR delimited. x1=name,x2=position"),++showNumber,showFlag,L("Title Awards"),"TITLES",true);
 
-			genDynamicAbilities(mob,me,"Clan & Char","clan",++showNumber,showFlag);
-			genDynamicEffects(mob,me,"Clan","clan",++showNumber,showFlag);
+			genDynamicAbilities(mob,me,L("Clan & Char"),L("clan"),++showNumber,showFlag);
+			genDynamicEffects(mob,me,L("Clan"),L("clan"),++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -9020,43 +9331,110 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			final String varHelp = "You can insert variables into the arguments, such as: @x1=caster level, @x2=target level, @x3=level expertise, "
-					+ "@x4-@x8=x1-x5 expertise, @x9=adjusted caster level.";
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Ability/Skill name","NAME",false);
-			promptStatStr(mob,me,CMParms.toListString(Ability.ACODE.DESCS)+","+CMParms.toListString(Ability.DOMAIN.DESCS),++showNumber,showFlag,"Type, Domain","CLASSIFICATION",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Command Words (comma sep)","TRIGSTR",false);
-			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,"Minimum Range","MINRANGE",false);
-			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,"Maximum Range","MAXRANGE",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Ticks Between Casts","TICKSBETWEENCASTS",false);
-			promptStatStr(mob,me,varHelp,++showNumber,showFlag,"Duration Override (0=NO)","TICKSOVERRIDE",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Affect String","DISPLAY",true);
-			promptStatBool(mob,me,++showNumber,showFlag,"Is Auto-invoking","AUTOINVOKE");
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.FLAG_DESCS),++showNumber,showFlag,"Skill Flags (comma sep)","FLAGS",true);
-			promptStatInt(mob,me,"-1,x,"+Integer.MAX_VALUE+","+Integer.MAX_VALUE+"-(1 to 100)",++showNumber,showFlag,"Override Cost","OVERRIDEMANA");
-			promptStatStr(mob,me,CMParms.toListString(Ability.USAGE_DESCS),++showNumber,showFlag,"Cost Type","USAGEMASK",false);
-			promptStatInt(mob,me,++showNumber,showFlag,"Num. Arguments","NUMARGS");
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,"Can Affect","CANAFFECTMASK",true);
-			promptStatBool(mob,me,++showNumber,showFlag,"Tick/Periodic Affects","TICKAFFECTS");
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,"Can Target","CANTARGETMASK",true);
-			promptStatStr(mob,me,CMParms.toListString(Ability.QUALITY_DESCS),++showNumber,showFlag,"Quality Code","QUALITY",true);
-			promptStatStr(mob,me,"The parameters for this field are LIKE the parameters for this property:\n\r\n\r"+
-					CMLib.help().getHelpText("Prop_HereAdjuster",mob,true).toString() + "\n\r"+varHelp,++showNumber,showFlag,"Affect Adjustments","HERESTATS",true);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Caster Mask","CASTMASK",true);
-			promptStatStr(mob,me,CMLib.help().getHelpText("Scriptable",mob,true).toString(),++showNumber,showFlag,"Scriptable Parm","SCRIPT",true);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Target Mask","TARGETMASK",true);
-			promptRawStatStr(mob,me,null,++showNumber,showFlag,"Fizzle Message","FIZZLEMSG",true);
-			promptRawStatStr(mob,me,null,++showNumber,showFlag,"Auto-Cast Message","AUTOCASTMSG",true);
-			promptRawStatStr(mob,me,null,++showNumber,showFlag,"Normal-Cast Message","CASTMSG",true);
-			promptRawStatStr(mob,me,null,++showNumber,showFlag,"Post-Cast Message","POSTCASTMSG",true);
-			promptRawStatStr(mob,me,null,++showNumber,showFlag,"Uninvoke Message","UNINVOKEMSG",true);
-			promptStatStr(mob,me,CMParms.toListString(CMMsg.TYPE_DESCS),++showNumber,showFlag,"Attack-Type","ATTACKCODE",true);
-			promptStatStr(mob,me,"The ability ID of a silent effect",++showNumber,showFlag,"Quiet effect ID","MOCKABILITY",true);
-			promptStatStr(mob,me,"The parameters for this field are LIKE the parameters for this property:\n\r\n\r"+
-					CMLib.help().getHelpText("Prop_HereSpellCast",mob,true).toString(),++showNumber,showFlag,"Public effects","POSTCASTAFFECT",true);
-			promptStatStr(mob,me,"The parameters for this field are LIKE the parameters for this property:\n\r\n\r"+
-					CMLib.help().getHelpText("Prop_HereSpellCast",mob,true).toString(),++showNumber,showFlag,"Extra castings","POSTCASTABILITY",true);
-			promptStatStr(mob,me,"Enter a damage or healing formula. Use +-*/()?. "+varHelp+" Formula evaluates >0 for damage, <0 for healing. Requires Can Target!",++showNumber,showFlag,"Damage/Healing Formula","POSTCASTDAMAGE",true);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			final String varHelp = L("You can insert variables into the arguments, such as: @x1=caster level, @x2=target level, @x3=level expertise, "
+					+ "@x4-@x8=x1-x5 expertise, @x9=adjusted caster level.");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Ability/Skill name"),"NAME",false);
+			promptStatStr(mob,me,CMParms.toListString(Ability.ACODE.DESCS)+","+CMParms.toListString(Ability.DOMAIN.DESCS),++showNumber,showFlag,L("Type, Domain"),"CLASSIFICATION",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",false);
+			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,L("Minimum Range"),"MINRANGE",false);
+			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,L("Maximum Range"),"MAXRANGE",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Ticks Between Casts"),"TICKSBETWEENCASTS",false);
+			promptStatStr(mob,me,varHelp,++showNumber,showFlag,L("Duration Override (0=NO)"),"TICKSOVERRIDE",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Affect String"),"DISPLAY",true);
+			promptStatBool(mob,me,++showNumber,showFlag,L("Is Auto-invoking"),"AUTOINVOKE");
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.FLAG_DESCS),++showNumber,showFlag,L("Skill Flags (comma sep)"),"FLAGS",true);
+			promptStatInt(mob,me,L("-1,x,@x1,@x2-(1 to 100)",""+Integer.MAX_VALUE,""+Integer.MAX_VALUE),++showNumber,showFlag,L("Override Cost"),"OVERRIDEMANA");
+			promptStatStr(mob,me,CMParms.toListString(Ability.USAGE_DESCS),++showNumber,showFlag,L("Cost Type"),"USAGEMASK",false);
+			promptStatInt(mob,me,++showNumber,showFlag,L("Num. Arguments"),"NUMARGS");
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,L("Can Affect"),"CANAFFECTMASK",true);
+			promptStatBool(mob,me,++showNumber,showFlag,L("Tick/Periodic Affects"),"TICKAFFECTS");
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,L("Can Target"),"CANTARGETMASK",true);
+			promptStatStr(mob,me,CMParms.toListString(Ability.QUALITY_DESCS),++showNumber,showFlag,L("Quality Code"),"QUALITY",true);
+			promptStatStr(mob,me,L("The parameters for this field are LIKE the parameters for this property:\n\r\n\r@x1\n\r@x2",CMLib.help().getHelpText("Prop_HereAdjuster",mob,true).toString(),varHelp),++showNumber,showFlag,L("Affect Adjustments"),"HERESTATS",true);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Caster Mask"),"CASTMASK",true);
+			promptStatStr(mob,me,CMLib.help().getHelpText("Scriptable",mob,true).toString(),++showNumber,showFlag,L("Scriptable Parm"),"SCRIPT",true);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Target Mask"),"TARGETMASK",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Fizzle Message"),"FIZZLEMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Auto-Cast Message"),"AUTOCASTMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Normal-Cast Message"),"CASTMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Post-Cast Message"),"POSTCASTMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Uninvoke Message"),"UNINVOKEMSG",true);
+			promptStatStr(mob,me,CMParms.toListString(CMMsg.TYPE_DESCS),++showNumber,showFlag,L("Attack-Type"),"ATTACKCODE",true);
+			promptStatStr(mob,me,L("The ability ID of a silent effect"),++showNumber,showFlag,L("Quiet effect ID"),"MOCKABILITY",true);
+			promptStatStr(mob,me,L("The parameters for this field are LIKE the parameters for this property:\n\r\n\r@x1",CMLib.help().getHelpText("Prop_HereSpellCast",mob,true).toString()),++showNumber,showFlag,L("Public effects"),"POSTCASTAFFECT",true);
+			promptStatStr(mob,me,L("The parameters for this field are LIKE the parameters for this property:\n\r\n\r@x1",CMLib.help().getHelpText("Prop_HereSpellCast",mob,true).toString()),++showNumber,showFlag,L("Extra castings"),"POSTCASTABILITY",true);
+			promptStatStr(mob,me,L("Enter a damage or healing formula. Use +-*/()?. @x1 Formula evaluates >0 for damage, <0 for healing. Requires Can Target!",varHelp),++showNumber,showFlag,L("Damage/Healing Formula"),"POSTCASTDAMAGE",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
+
+			if (showFlag < -900)
+			{
+				ok = true;
+				break;
+			}
+			if (showFlag > 0)
+			{
+				showFlag = -1;
+				continue;
+			}
+			showFlag=CMath.s_int(mob.session().prompt(L("Edit which? "),""));
+			if(showFlag<=0)
+			{
+				showFlag=-1;
+				ok=true;
+			}
+		}
+	}
+
+	@Override
+	public void modifyGenTweakAbility(final MOB mob, final Ability me, int showFlag) throws IOException
+	{
+		if(mob.isMonster())
+			return;
+		boolean ok=false;
+		if((showFlag == -1) && (CMProps.getIntVar(CMProps.Int.EDITORTYPE)>0))
+			showFlag=-999;
+		final List<String> choices = new ArrayList<String>(CMClass.numPrototypes(CMObjectType.ABILITY));
+		for (final Enumeration<Ability> a = CMClass.abilities(); a.hasMoreElements();)
+		{
+			final Ability A = a.nextElement();
+			if(((A.classificationCode()&Ability.ALL_ACODES) != Ability.ACODE_PROPERTY)
+			&&((A.classificationCode()&Ability.ALL_ACODES) != Ability.ACODE_LANGUAGE)
+			&&((A.classificationCode()&Ability.ALL_ACODES) != Ability.ACODE_TRAP)
+			&&((A.classificationCode()&Ability.ALL_ACODES) != Ability.ACODE_COMMON_SKILL))
+				choices.add(A.ID());
+		}
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
+		{
+			int showNumber=0;
+			// id is bad to change.. make them delete it.
+			promptStatChoices(mob,me,null,++showNumber,showFlag,L("Base Ability/Skill ID"),"ORIGINAL",choices.toArray());
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Ability/Skill name"),"NAME",true);
+			promptStatStr(mob,me,CMParms.toListString(Ability.ACODE.DESCS)+","+CMParms.toListString(Ability.DOMAIN.DESCS),++showNumber,showFlag,L("Type, Domain"),"CLASSIFICATION",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",true);
+			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,L("Minimum Range"),"MINRANGE",true);
+			promptStatStr(mob,me,CMParms.toListString(Ability.RANGE_CHOICES),++showNumber,showFlag,L("Maximum Range"),"MAXRANGE",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Ticks Between Casts"),"TICKSBETWEENCASTS",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Affect String"),"DISPLAY",true);
+			String newVal = prompt(mob, me.getStat("AUTOINVOKE"), showNumber, showFlag, L("Is Auto-invoking"), true, false, null, null, null);
+			if(newVal.toLowerCase().startsWith("y"))
+				newVal = "true";
+			else
+			if(newVal.length()>0)
+				newVal = ""+CMath.s_bool(newVal);
+			me.setStat("AUTOINVOKE", newVal);
+			newVal = prompt(mob, me.getStat("MAYENCHANT"), showNumber, showFlag, L("Is enchantable"), true, false, null, null, null);
+			if(newVal.toLowerCase().startsWith("y"))
+				newVal = "true";
+			else
+			if(newVal.length()>0)
+				newVal = ""+CMath.s_bool(newVal);
+			me.setStat("MAYENCHANT", newVal);
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.FLAG_DESCS),++showNumber,showFlag,L("Skill Flags (comma sep)"),"FLAGS",true);
+			promptStatInt(mob,me,L("-1,x,@x1,@x2-(1 to 100)",""+Integer.MAX_VALUE,""+Integer.MAX_VALUE),++showNumber,showFlag,L("Override Cost"),"OVERRIDEMANA");
+			promptStatStr(mob,me,CMParms.toListString(Ability.USAGE_DESCS),++showNumber,showFlag,L("Cost Type"),"USAGEMASK",true);
+			promptStatStr(mob,me,CMParms.toListString(Ability.QUALITY_DESCS),++showNumber,showFlag,L("Quality Code"),"QUALITY",true);
+			promptStatPairsList(mob, me, ++showNumber, showFlag, L("Strings"), "STRING");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
 
 			if (showFlag < -900)
 			{
@@ -9090,12 +9468,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Language name","NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Language name"),"NAME",false);
 			if(me.translationLists(me.ID())!=null)
 			{
 				for(int i=0;i<=me.translationLists(me.ID()).size();i++)
 				{
-					promptStatStr(mob,me,null,++showNumber,showFlag,(i+1)+" letter words","WORDS"+(i+1),true);
+					promptStatStr(mob,me,null,++showNumber,showFlag,L("@x1 letter words",""+(i+1)),"WORDS"+(i+1),true);
 				}
 			}
 			++showNumber;
@@ -9174,10 +9552,10 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				}
 			}
 
-			promptStatBool(mob, me, ++showNumber, showFlag, "Is Natural", "NATURALLANG");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Source Verb","VERB",true);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Translation Verb","TRANVERB",true);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			promptStatBool(mob, me, ++showNumber, showFlag, L("Is Natural"), "NATURALLANG");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Source Verb"),"VERB",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Translation Verb"),"TRANVERB",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
 
 			if (showFlag < -900)
 			{
@@ -9211,17 +9589,19 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill name","NAME",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill verb","VERB",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Command Words (comma sep)","TRIGSTR",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Recipe filename","FILENAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill name"),"NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill verb"),"VERB",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Recipe filename"),"FILENAME",false);
 			genRawMaterials(mob, me, ++showNumber, showFlag);
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can mend","CANMEND");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can refit","CANREFIT");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can bundle","CANBUNDLE");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can sit","CANSIT");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"MSP file","SOUND",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can mend"),"CANMEND");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can refit"),"CANREFIT");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can bundle"),"CANBUNDLE");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can sit"),"CANSIT");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Need fire"),"NEEDFIRE");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("No hardness nonus"),"NOHARDBONUS");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("MSP file"),"SOUND",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
 
 			if (showFlag < -900)
 			{
@@ -9255,18 +9635,73 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill name","NAME",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill verb","VERB",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Command Words (comma sep)","TRIGSTR",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Recipe filename","FILENAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill name"),"NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill verb"),"VERB",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Recipe filename"),"FILENAME",false);
 			genRawMaterials(mob, me, ++showNumber, showFlag);
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can mend","CANMEND");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can make doors","CANDOOR");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can re-title","CANTITLE");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can re-desc","CANDESC");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Clan only","CLANONLY");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"MSP file","SOUND",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can mend"),"CANMEND");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can make doors"),"CANDOOR");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can re-title"),"CANTITLE");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can re-desc"),"CANDESC");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Clan only"),"CLANONLY");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("MSP file"),"SOUND",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
+
+			if (showFlag < -900)
+			{
+				ok = true;
+				break;
+			}
+			if (showFlag > 0)
+			{
+				showFlag = -1;
+				continue;
+			}
+			showFlag=CMath.s_int(mob.session().prompt(L("Edit which? "),""));
+			if(showFlag<=0)
+			{
+				showFlag=-1;
+				ok=true;
+			}
+		}
+	}
+
+	@Override
+	public void modifyGenCommand(final MOB mob, final Modifiable me, int showFlag) throws IOException
+	{
+		if(mob.isMonster())
+			return;
+		boolean ok=false;
+		if((showFlag == -1) && (CMProps.getIntVar(CMProps.Int.EDITORTYPE)>0))
+			showFlag=-999;
+		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
+		{
+			int showNumber=0;
+			// id is bad to change.. make them delete it.
+			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"ACCESS",false);
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can be Ordered"),"ORDEROK");
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n", "disallow"),++showNumber,showFlag,
+					L("Security Mask"),"SECMASK",true);
+			promptStatDouble(mob, me, ++showNumber, showFlag, L("Action Cost"), "ACTCOST");
+			promptStatDouble(mob, me, ++showNumber, showFlag, L("Combat Cost"), "CBTCOST");
+			promptStatMsg(mob,me,++showNumber,showFlag,L("Help Text"),"HELP",null,"");
+			promptStatMsg(mob,me,++showNumber,showFlag,L("Help Text"),"SCRIPT",new Filterer<String>() {
+				@Override
+				public boolean passesFilter(final String obj)
+				{
+					final List<String> lines = CMParms.parseAny(obj.toUpperCase(), '\n', true);
+					for(final String l : lines)
+					{
+						final String s = l.trim();
+						if(s.startsWith("FUNCTION_PROG")
+						&&(s.substring(13).trim().startsWith("EXECUTE")))
+							return true;
+					}
+					return false;
+				}
+			},L("Your script must have a FUNCTION_PROG EXECUTE in it."));
 
 			if (showFlag < -900)
 			{
@@ -9302,25 +9737,85 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Trap name","NAME",false);
-			promptStatInt(mob,me,null,++showNumber,showFlag,"Level","BASELEVEL");
-			promptStatBool(mob,me,++showNumber,showFlag,"Is Bomb","ISBOMB");
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,"Can Affect","CANAFFECTMASK",true);
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,"Can Target","CANTARGETMASK",true);
-			promptStatInt(mob,me,null,++showNumber,showFlag,"Reset Ticks","PERMRESET");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Trap name"),"NAME",false);
+			promptStatInt(mob,me,null,++showNumber,showFlag,L("Level"),"BASELEVEL");
+			promptStatBool(mob,me,++showNumber,showFlag,L("Is Bomb"),"ISBOMB");
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,L("Can Affect"),"CANAFFECTMASK",true);
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Ability.CAN_DESCS),++showNumber,showFlag,L("Can Target"),"CANTARGETMASK",true);
+			promptStatInt(mob,me,null,++showNumber,showFlag,L("Reset Ticks"),"PERMRESET");
 			me.setStat("ACOMP",modifyComponents(mob, me.getStat("ACOMP"), ++showNumber, showFlag, "Components"));
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Avoid Msg","AVOIDMSG",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Spring Msg","TRIGMSG",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Avoid Msg"),"AVOIDMSG",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Spring Msg"),"TRIGMSG",false);
 			final String dmgHelp = "@x1=trapLevel, @x2=abilityCode, @x3=invokerLevel, @x4=targetLevel";
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Damage Msg","DAMMSG",true);
-			promptStatStr(mob,me,dmgHelp,++showNumber,showFlag,"Damage Formula","DMGF",true);
-			promptStatStr(mob,me,"0,"+CMParms.toListString(Weapon.TYPE_DESCS),++showNumber,showFlag,"Damage Type","DMGT",false);
-			promptStatStr(mob,me,"0,"+CMParms.toListString(CMMsg.TYPE_DESCS),++showNumber,showFlag,"Dmg Msg Type","DMGM",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Damage Msg"),"DAMMSG",true);
+			promptStatStr(mob,me,dmgHelp,++showNumber,showFlag,L("Damage Formula"),"DMGF",true);
+			promptStatStr(mob,me,"0,"+CMParms.toListString(Weapon.TYPE_DESCS),++showNumber,showFlag,L("Damage Type"),"DMGT",false);
+			promptStatStr(mob,me,"0,"+CMParms.toListString(CMMsg.TYPE_DESCS),++showNumber,showFlag,L("Dmg Msg Type"),"DMGM",false);
 			me.setStat("ABILITY",genAbilityID(mob, me.getStat("ABILITY"), ++showNumber, showFlag, "Ability ID", true));
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Ability Parms","ABILTXT",true);
-			promptStatInt(mob,me,null,++showNumber,showFlag,"A.Tick Override","ABILTIK");
-			promptStatStr(mob,me,CMLib.help().getHelpText("Scriptable",mob,true).toString(),++showNumber,showFlag,"Scriptable Parm","SCRIPT",true);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Ability Parms"),"ABILTXT",true);
+			promptStatInt(mob,me,null,++showNumber,showFlag,L("A.Tick Override"),"ABILTIK");
+			promptStatStr(mob,me,CMLib.help().getHelpText("Scriptable",mob,true).toString(),++showNumber,showFlag,L("Scriptable Parm"),"SCRIPT",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
+			if (showFlag < -900)
+			{
+				ok = true;
+				break;
+			}
+			if (showFlag > 0)
+			{
+				showFlag = -1;
+				continue;
+			}
+			showFlag=CMath.s_int(mob.session().prompt(L("Edit which? "),""));
+			if(showFlag<=0)
+			{
+				showFlag=-1;
+				ok=true;
+			}
+		}
+	}
+
+
+	@Override
+	public void modifyGenPoison(final MOB mob, final Ability me, int showFlag) throws IOException
+	{
+		if(mob.isMonster())
+			return;
+		boolean ok=false;
+		if((showFlag == -1) && (CMProps.getIntVar(CMProps.Int.EDITORTYPE)>0))
+			showFlag=-999;
+
+		final String help = CMLib.help().getHelpText("MATHFORMULA",mob,true).toString()
+							+"\n\r"
+							+ L("For this formula, @x1 is the invoker level, @x2 is invoker expertise, "
+							+ "@x3 is affected level (if different), and @x4 is the 'rank' if applicable.");
+		while((mob.session()!=null)
+		&&(!mob.session().isStopped())
+		&&(!ok))
+		{
+			int showNumber=0;
+			// id is bad to change.. make them delete it.
+			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Poison name"),"NAME",false);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",false);
+			promptRawStatStr(mob,me,help,++showNumber,showFlag,L("Duration Formula"),"TICKS",false);
+			promptRawStatStr(mob,me,help,++showNumber,showFlag,L("Delay Formula"),"DELAY",false);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Start Msg"),"STARTMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Target Tell"),"TARGTELLMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Affect Msg"),"AFFECTMSG",true);
+			promptStatBool(mob, me, ++showNumber, showFlag, L("Affect Target"), "AFFECTTARG");
+			promptStatBool(mob, me, ++showNumber, showFlag, L("Force Peace"), "MAKEPEACE");
+			promptRawStatStr(mob,me,help,++showNumber,showFlag,L("Damage Formula"),"DAMAGE",false);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Mood"),"MOOD",true);
+			final int[] showNumberArray = new int[] {showNumber};
+			me.setStat("EFFECTS",modifyCodedSpellList(mob,me.getStat("EFFECTS"),showNumberArray,showFlag));
+			showNumber = showNumberArray[0];
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Done Msg"),"DONEMSG",true);
+			promptRawStatStr(mob,me,help,++showNumber,showFlag,L("Addiction (0-100) Formula"),"ADDCHANCE",false);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Cast Msg"),"CASTMSG",true);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Cast Fail Msg"),"FAILMSG",true);
+			promptRawStatStr(mob,me,CMLib.help().getHelpText("Prop_HaveAdjuster",mob,true),++showNumber,showFlag,L("Adjustments"),"ADJUSTMENTS",false);
+			promptRawStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
 			if (showFlag < -900)
 			{
 				ok = true;
@@ -9353,27 +9848,27 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			int showNumber=0;
 			// id is bad to change.. make them delete it.
 			//genText(mob,me,null,++showNumber,showFlag,"Enter the class","CLASS");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill name","NAME",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Skill verb","VERB",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Command Words (comma sep)","TRIGSTR",false);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Room Mask","ROOMMASK",true);
-			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Player Mask","PLAYERMASK",true);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill name"),"NAME",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Skill verb"),"VERB",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Command Words (comma sep)"),"TRIGSTR",false);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Room Mask"),"ROOMMASK",true);
+			promptStatStr(mob,me,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,L("Player Mask"),"PLAYERMASK",true);
 			genRawMaterials(mob, me, ++showNumber, showFlag);
-			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,"Yield Formula","YIELDFORMULA",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Start Msg","MSGSTART",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Found Msg","MSGFOUND",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Not Found Msg","MSGNOTFOUND",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Complete Msg","MSGCOMPLETE",false);
+			promptStatStr(mob,me,CMLib.help().getHelpText("MATHFORMULA",mob,true).toString(),++showNumber,showFlag,L("Yield Formula"),"YIELDFORMULA",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Start Msg"),"MSGSTART",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Found Msg"),"MSGFOUND",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Not Found Msg"),"MSGNOTFOUND",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Complete Msg"),"MSGCOMPLETE",false);
 			if(me instanceof ItemCollection)
 				genItemXML(mob,(ItemCollection)me,"ITEMXML",++showNumber,showFlag,"Droppable Items");
-			promptStatInt(mob,me,++showNumber, showFlag,"Min. Ticks", "MINDUR");
-			promptStatInt(mob,me,++showNumber, showFlag,"Base Ticks", "BASEDUR");
-			promptStatInt(mob,me,++showNumber, showFlag,"Found @ Tick", "FINDTICK");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Is Cosmetic Only","ISCOSMETIC");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can sit","CANSIT");
-			promptStatBool(mob,me,null,++showNumber,showFlag,"Can bundle","CANBUNDLE");
-			promptStatStr(mob,me,null,++showNumber,showFlag,"MSP file","SOUND",false);
-			promptStatStr(mob,me,null,++showNumber,showFlag,"Help Text","HELP",true);
+			promptStatInt(mob,me,++showNumber, showFlag,L("Min. Ticks"), "MINDUR");
+			promptStatInt(mob,me,++showNumber, showFlag,L("Base Ticks"), "BASEDUR");
+			promptStatInt(mob,me,++showNumber, showFlag,L("Found @ Tick"), "FINDTICK");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Is Cosmetic Only"),"ISCOSMETIC");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can sit"),"CANSIT");
+			promptStatBool(mob,me,null,++showNumber,showFlag,L("Can bundle"),"CANBUNDLE");
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("MSP file"),"SOUND",false);
+			promptStatStr(mob,me,null,++showNumber,showFlag,L("Help Text"),"HELP",true);
 
 			if (showFlag < -900)
 			{
@@ -9502,34 +9997,42 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		boolean ok=false;
 		if((showFlag == -1) && (CMProps.getIntVar(CMProps.Int.EDITORTYPE)>0))
 			showFlag=-999;
+		else
+		if(showFlag > 0)
+			showFlag=1;
 		final String choices="Your choices are: ";
 		final String allComponents=CMParms.toListString(RawMaterial.Material.values())+","+CMParms.toListString(RawMaterial.CODES.NAMES());
 		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
 		{
 			int showNumber=0;
-			genText(mob,decoded,(new String[]{"&&","||","X"}),choices+" &&, ||, X",++showNumber,showFlag,"Conjunction (X Deletes) (?)","ANDOR");
+			genText(mob,decoded,(new String[]{"&&","||","\"", "X"}),choices+" &&, ||, \", X",++showNumber,showFlag,"Conjunction (X Deletes) (?)","ANDOR");
 			if(decoded.get(0).second.equalsIgnoreCase("X"))
 				return false;
-			final String oldT = (decoded.size()>2)?decoded.getSecond(1):"";
-			genText(mob,decoded,(new String[]{"INVENTORY","HELD","WORN","ONGROUND","NEARBY","TRIGGER"}),
-						choices+" INVENTORY, HELD, WORN, ONGROUND, NEARBY, TRIGGER",++showNumber,showFlag,"Component position (?)","DISPOSITION");
-			final String newT = (decoded.size()>2)?decoded.getSecond(1):"";
-			if((!oldT.equalsIgnoreCase(newT))
-			&&(oldT.equalsIgnoreCase("TRIGGER")||newT.equalsIgnoreCase("TRIGGER")))
+			if(!decoded.get(0).second.equalsIgnoreCase("\""))
 			{
-				CMLib.ableComponents().setAbilityComponentCodedFromCodedPairs(decoded,comp);
-				decoded=CMLib.ableComponents().getAbilityComponentCoded(comp);
+				final String oldT = (decoded.size()>2)?decoded.getSecond(1):"";
+				genText(mob,decoded,(new String[]{"INVENTORY","HELD","WORN","ONGROUND","NEARBY","TRIGGER"}),
+							choices+" INVENTORY, HELD, WORN, ONGROUND, NEARBY, TRIGGER",++showNumber,showFlag,"Component position (?)","DISPOSITION");
+				final String newT = (decoded.size()>2)?decoded.getSecond(1):"";
+				if((!oldT.equalsIgnoreCase(newT))
+				&&(oldT.equalsIgnoreCase("TRIGGER")||newT.equalsIgnoreCase("TRIGGER")))
+				{
+					CMLib.ableComponents().setAbilityComponentCodedFromCodedPairs(decoded,comp);
+					decoded=CMLib.ableComponents().getAbilityComponentCoded(comp);
+				}
+				if(newT.equalsIgnoreCase("TRIGGER"))
+					genText(mob,decoded,null,null,++showNumber,showFlag,"Trigger Ritual","TRIGGER");
+				else
+				{
+					genText(mob,decoded,(new String[]{"KEPT","CONSUMED"}),choices+" KEPT, CONSUMED",++showNumber,showFlag,"Component fate (?)","FATE");
+					genText(mob,decoded,null,null,++showNumber,showFlag,"Amount of component","AMOUNT");
+					genText(mob,decoded,null,allComponents,++showNumber,showFlag,"Type of component (?)","COMPONENTID");
+					genText(mob,decoded,null,allComponents,++showNumber,showFlag,"Component Subtype","SUBTYPE");
+				}
+				genText(mob,decoded,null,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Component applies-to mask (?)","MASK");
 			}
-			if(newT.equalsIgnoreCase("TRIGGER"))
-				genText(mob,decoded,null,null,++showNumber,showFlag,"Trigger Ritual","TRIGGER");
 			else
-			{
-				genText(mob,decoded,(new String[]{"KEPT","CONSUMED"}),choices+" KEPT, CONSUMED",++showNumber,showFlag,"Component fate (?)","FATE");
-				genText(mob,decoded,null,null,++showNumber,showFlag,"Amount of component","AMOUNT");
-				genText(mob,decoded,null,allComponents,++showNumber,showFlag,"Type of component (?)","COMPONENTID");
-				genText(mob,decoded,null,allComponents,++showNumber,showFlag,"Component Subtype","SUBTYPE");
-			}
-			genText(mob,decoded,null,CMLib.masking().maskHelp("\n","disallow"),++showNumber,showFlag,"Component applies-to mask (?)","MASK");
+				genText(mob,decoded,null,null,++showNumber,showFlag,"Description","MASK");
 
 			if (showFlag < -900)
 			{
@@ -9583,21 +10086,24 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			while((mob.session()!=null)&&(!mob.session().isStopped()))
 			{
-				showNumber++;
-				mob.tell(L("@x1. Add new component requirement.",""+showNumber));
-				if((showFlag==showNumber)||(showFlag<=-999))
+				if((codedDV.size()==0)||(codedDV.get(codedDV.size()-1).getConnector()!=CompConnector.MESSAGE))
 				{
-					final AbilityComponent comp = CMLib.ableComponents().createBlankAbilityComponent("");
-					final boolean success=modifyComponent(mob,comp,showFlag);
-					if(!success)
+					showNumber++;
+					mob.tell(L("@x1. Add new component requirement.",""+showNumber));
+					if((showFlag==showNumber)||(showFlag<=-999))
 					{
-						// do nothing
-					}
-					else
-					{
-						codedDV.add(comp);
-						if(showFlag<=-999)
-							continue;
+						final AbilityComponent comp = CMLib.ableComponents().createBlankAbilityComponent("");
+						final boolean success=modifyComponent(mob,comp,showFlag);
+						if(!success)
+						{
+							// do nothing
+						}
+						else
+						{
+							codedDV.add(comp);
+							if(showFlag<=-999)
+								continue;
+						}
 					}
 				}
 				break;
@@ -9767,7 +10273,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				{
 				case ABSORB:
 					this.promptStatStr(mob, modSet, CMLib.help().getHelpText("Prop_AbsorbDamage",mob,true).toString(),
-							++showNumber, showFlag, "MOB Absorptions", var.name(), true);
+							++showNumber, showFlag, L("MOB Absorptions"), var.name(), true);
 					break;
 				case ADJSIZE:
 				{
@@ -9775,18 +10281,18 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					if((showFlag>0)&&(showFlag!=showNumber))
 						break;
 					final String oldVal = modSet.getStat(var.name());
-					mob.tell(showNumber+". MOB Adj Size(s): "+modSet.getStat(oldVal)+".");
+					mob.tell(L("@x1. MOB Adj Size(s): @x2.",""+showNumber,modSet.getStat(oldVal)));
 					if((showFlag!=showNumber)&&(showFlag>-999))
 						break;
 					final String height = CMParms.getParmStr(oldVal,"HEIGHT","");
-					String newHeight = sess.prompt("Height ("+height+"): ");
+					String newHeight = sess.prompt(L("Height (@x1): ",height));
 					if(newHeight.length()==0)
 						newHeight=height;
 					else
 					if(!CMath.isNumber(newHeight))
 						newHeight="";
 					final String weight = CMParms.getParmStr(oldVal,"WEIGHT","");
-					String newWeight = sess.prompt("Weight ("+weight+"): ");
+					String newWeight = sess.prompt(L("Weight (@x1): ",weight));
 					if(newWeight.length()==0)
 						newWeight=weight;
 					else
@@ -9803,69 +10309,69 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				}
 				case ADJSTAT:
 					this.promptStatStr(mob, modSet, CMLib.help().getHelpText("Prop_StatAdjuster",mob,true).toString(),
-							++showNumber, showFlag, "MOB Stat Adj", var.name(), true);
+							++showNumber, showFlag, L("MOB Stat Adj"), var.name(), true);
 					break;
 				case ADJUST:
 					this.promptStatStr(mob, modSet, CMLib.help().getHelpText("Prop_Adjuster",mob,true).toString(),
-							++showNumber, showFlag, "MOB Adjuster", var.name(), true);
+							++showNumber, showFlag, L("MOB Adjuster"), var.name(), true);
 					break;
 				case AEFFECT:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"Area Effects", "(Ability Arg)",' ',null, CMEVAL_INSTANCE, ableBehavs));
+							L("Area Effects"), L("(Ability Arg)"),' ',null, CMEVAL_INSTANCE, ableBehavs));
 					break;
 				case ALIGNMENT:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Alignment",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Alignment"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
 				case AREABLURBS:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"Area Blurbs", "=\"Value\" ",' ',null, null, null));
+							L("Area Blurbs"), L("=\"Value\" "),' ',null, null, null));
 					break;
 				case ATMOSPHERE:
-					this.promptStatChoices(mob, modSet, CMParms.toListString(rawResourceNames), ++showNumber, showFlag, "Atmosphere", var.name(), rawResourceNames);
+					this.promptStatChoices(mob, modSet, CMParms.toListString(rawResourceNames), ++showNumber, showFlag, L("Atmosphere"), var.name(), rawResourceNames);
 					break;
 				case BEHAVAFFID:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"MOB Behavior Conversion", "=NewBehaviorID",' ',null, CMEVAL_INSTANCE, lowerBehavs));
+							L("MOB Behavior Conversion"), L("=NewBehaviorID"),' ',null, CMEVAL_INSTANCE, lowerBehavs));
 					break;
 				case BEHAVE:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"MOB Behaviors", "(Behave Parms)",' ',null, CMEVAL_INSTANCE, behavs));
+							L("MOB Behaviors"), L("(Behave Parms)"),' ',null, CMEVAL_INSTANCE, behavs));
 					break;
 				case BONUSDAMAGESTAT:
-					this.promptStatChoices(mob, modSet, CMParms.toListString(bonusCharStats), ++showNumber, showFlag, "Bonus Damage Stat", var.name(), bonusCharStats);
+					this.promptStatChoices(mob, modSet, CMParms.toListString(bonusCharStats), ++showNumber, showFlag, L("Bonus Damage Stat"), var.name(), bonusCharStats);
 					break;
 				case CATEGORY:
-					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, "Category(s)", null, null, null));
+					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, L("Category(s)"), null, null, null));
 					break;
 				case OPPOSED:
-					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, "Opposed(s)",
+					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, L("Opposed(s)"),
 							CMParms.toListString(planeAble.getAllPlaneKeys()), null, planeAble.getAllPlaneKeys().toArray(new String[0])));
 					break;
 				case DESCRIPTION:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Description",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Description"),var.name(),true);
 					break;
 				case ELITE:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Elite Lvl",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Elite Lvl"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
 				case ENABLE:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"MOB Ability", "(Parms)",' ',null, CMEVAL_INSTANCE, enables));
+							L("MOB Ability"), L("(Parms)"),' ',null, CMEVAL_INSTANCE, enables));
 					break;
 				case FACTIONS:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"MOB Factions", "(Numeric Value)",' ',null, CMEVAL_INSTANCE, factions));
+							L("MOB Factions"), L("(Numeric Value)"),' ',null, CMEVAL_INSTANCE, factions));
 					break;
 				case FATIGUERATE:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Fatigue Rate",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Fatigue Rate"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
 				case HOURS:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Hours/Day",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Hours/Day"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
@@ -9873,50 +10379,50 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					break;
 				case LEVELADJ:
 					this.promptStatStr(mob,modSet,
-							"Number, of formula with @x1 = base areas median level, @x2 = specific mob/item level, @x2 = the plane traveling players level",
-							++showNumber,showFlag,"Level Adjustments",var.name(),true);
+							L("Number, of formula with @x1 = base areas median level, @x2 = specific mob/item level, @x2 = the plane traveling players level"),
+							++showNumber,showFlag,L("Level Adjustments"),var.name(),true);
 					break;
 				case LIKE:
-					this.promptStatChoices(mob, modSet, CMParms.toListString(otherPlaneNames), ++showNumber, showFlag, "Like Plane", var.name(), otherPlaneNames);
+					this.promptStatChoices(mob, modSet, CMParms.toListString(otherPlaneNames), ++showNumber, showFlag, L("Like Plane"), var.name(), otherPlaneNames);
 					break;
 				case MIXRACE:
-					this.promptStatChoices(mob, modSet, CMParms.toListString(otherRaceNames), ++showNumber, showFlag, "Mix Race", var.name(), otherRaceNames);
+					this.promptStatChoices(mob, modSet, CMParms.toListString(otherRaceNames), ++showNumber, showFlag, L("Mix Race"), var.name(), otherRaceNames);
 					break;
 				case MOBCOPY:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"MOB copies",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("MOB copies"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
 				case MOBRESIST:
 					this.promptStatStr(mob, modSet, CMLib.help().getHelpText("Prop_Resistance",mob,true).toString(),
-							++showNumber, showFlag, "MOB Resistances", var.name(), true);
+							++showNumber, showFlag, L("MOB Resistances"), var.name(), true);
 					break;
 				case PREFIX:
-					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, "MOB Prefix(s)", null, null, null));
+					modSet.setStat(var.name(), promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, L("MOB Prefix(s)"), null, null, null));
 					break;
 				case PROMOTIONS:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"Promotions", "(Pct Chance)",',',null, null, null));
+							L("Promotions"), L("(Pct Chance)"),',',null, null, null));
 					break;
 				case RECOVERRATE:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Recover Rate",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Recover Rate"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
 				case REFFECT:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"Room Effects", "(Ability Arg)",' ',null, CMEVAL_INSTANCE, ableBehavs));
+							L("Room Effects"), L("(Ability Arg)"),' ',null, CMEVAL_INSTANCE, ableBehavs));
 					break;
 				case REQWEAPONS:
 					modSet.setStat(var.name(), promptDelimitedList(mob, modSet.getStat(var.name()), ++showNumber, showFlag,
-							"Required Weapons", null,' ',null, CMEVAL_INSTANCE, reqWeapons));
+							L("Required Weapons"), null,' ',null, CMEVAL_INSTANCE, reqWeapons));
 					break;
 				case ROOMADJS:
 				{
 					++showNumber;
 					if((showFlag>0)&&(showFlag!=showNumber))
 						break;
-					mob.tell(showNumber+". Room Description Color: "+modSet.getStat(var.name())+".");
+					mob.tell(L("@x1. Room Description Color: @x2.",""+showNumber,modSet.getStat(var.name())));
 					if((showFlag!=showNumber)&&(showFlag>-999))
 						break;
 					final String varVal=modSet.getStat(var.name());
@@ -9932,13 +10438,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						rest=rest.substring(x+1);
 					}
 					final boolean up = sess.confirm("Make uppercase ("+defUp+")? ", defUp);
-					String newChance = sess.prompt("Pct chance ("+chanceStr+")?");
+					String newChance = sess.prompt(L("Pct chance (@x1)?",chanceStr));
 					if(newChance.trim().length()==0)
 						newChance=chanceStr;
 					else
 					if(!CMath.isInteger(newChance))
 						newChance="";
-					final String adjList=promptCommaList(mob, rest, ++showNumber, showFlag, "Adjectives", null, null, null);
+					final String adjList=promptCommaList(mob, rest, ++showNumber, showFlag, L("Adjectives"), null, null, null);
 					if(adjList.trim().length()==0)
 						modSet.remove(var.name());
 					else
@@ -9956,7 +10462,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					++showNumber;
 					if((showFlag>0)&&(showFlag!=showNumber))
 						break;
-					mob.session().rawPrintln(showNumber+". Room Title Color: "+modSet.getStat(var.name())+".");
+					mob.session().rawPrintln(L("@x1. Room Title Color: @x2.",""+showNumber,modSet.getStat(var.name())));
 					if((showFlag!=showNumber)&&(showFlag>-999))
 						break;
 					final String varVal=modSet.getStat(var.name());
@@ -9964,8 +10470,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 					String colorCode = varVal;
 					if(defUp.equals("Y"))
 						colorCode=defUp.substring(3).trim();
-					final boolean up = sess.confirm("Make uppercase ("+defUp+")? ", defUp);
-					String roomColorChar = sess.prompt("Color Code ("+colorCode+"): ");
+					final boolean up = sess.confirm(L("Make uppercase (@x1)? ",""+defUp), defUp);
+					String roomColorChar = sess.prompt(L("Color Code (@x1): ",colorCode));
 					if(roomColorChar.trim().length()==0)
 						roomColorChar=colorCode.trim();
 					else
@@ -9979,14 +10485,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				}
 				case SETSTAT:
 					this.promptStatStr(mob, modSet, CMLib.help().getHelpText("Prop_StatTrainer",mob,true).toString(),
-							++showNumber, showFlag, "MOB Stat Trainer", var.name(), true);
+							++showNumber, showFlag, L("MOB Stat Trainer"), var.name(), true);
 					break;
 				case SPECFLAGS:
-					modSet.setStat(var.name(), CMStrings.replaceAll(this.promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, "Spec flag(s)",
+					modSet.setStat(var.name(), CMStrings.replaceAll(this.promptCommaList(mob, modSet.getStat(var.name()), ++showNumber, showFlag, L("Spec flag(s)"),
 									CMParms.toListString(specFlags), CMEVAL_INSTANCE, specFlags),","," ").trim());
 					break;
 				case TRANSITIONAL:
-					promptStatBool(mob,modSet,++showNumber,showFlag,"Transitional",var.name());
+					promptStatBool(mob,modSet,++showNumber,showFlag,L("Transitional"),var.name());
 					if(modSet.containsKey(var.name())
 					&& CMath.s_bool(modSet.get(var.name())))
 						modSet.put(var.name(), "true");
@@ -9994,7 +10500,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 						modSet.remove(var.name());
 					break;
 				case WEAPONMAXRANGE:
-					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,"Max Weap Range",var.name(),true);
+					this.promptStatStr(mob,modSet,null,++showNumber,showFlag,L("Max Weap Range"),var.name(),true);
 					if(modSet.containsKey(var.name()) && (modSet.get(var.name()).length()>0))
 						modSet.put(var.name(), ""+CMath.s_int(modSet.get(var.name())));
 					break;
@@ -10047,26 +10553,26 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		while((mob.session()!=null)&&(!mob.session().isStopped())&&(!ok))
 		{
 			int showNumber=0;
-			promptStatStr(mob,me,++showNumber,showFlag,"Name","NAME");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Name"),"NAME");
 			genCat(mob,me,++showNumber,showFlag);
-			promptStatInt(mob,me,++showNumber,showFlag,"Base Weight","BWEIGHT");
-			promptStatInt(mob,me,++showNumber,showFlag,"Weight Variance","VWEIGHT");
-			promptStatInt(mob,me,++showNumber,showFlag,"Base Male Height","MHEIGHT");
-			promptStatInt(mob,me,++showNumber,showFlag,"Base Female Height","FHEIGHT");
-			promptStatInt(mob,me,++showNumber,showFlag,"Height Variance","VHEIGHT");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Base Weight"),"BWEIGHT");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Weight Variance"),"VWEIGHT");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Base Male Height"),"MHEIGHT");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Base Female Height"),"FHEIGHT");
+			promptStatInt(mob,me,++showNumber,showFlag,L("Height Variance"),"VHEIGHT");
 			genRaceAvailability(mob,me,++showNumber,showFlag);
 			genDisableFlags(mob,me,++showNumber,showFlag);
 			genBreathes(mob,me,++showNumber,showFlag);
-			promptStatStr(mob,me,++showNumber,showFlag,"Leaving text","LEAVE");
-			promptStatStr(mob,me,++showNumber,showFlag,"Arriving text","ARRIVE");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Leaving text"),"LEAVE");
+			promptStatStr(mob,me,++showNumber,showFlag,L("Arriving text"),"ARRIVE");
 			genRaceBuddy(mob,me,++showNumber,showFlag,"Health Race","HEALTHRACE");
 			genRaceBuddy(mob,me,++showNumber,showFlag,"Event Race","EVENTRACE");
 			genBodyParts(mob,me,++showNumber,showFlag);
 			genRaceWearFlags(mob,me,++showNumber,showFlag);
 			genAgingChart(mob,me,++showNumber,showFlag);
-			promptStatBool(mob,me,++showNumber,showFlag,"Never create corpse","BODYKILL");
-			promptStatBool(mob,me,++showNumber,showFlag,"Rideable Player","CANRIDE");
-			promptStatInt(mob, me, ++showNumber, showFlag, "XP Adjustment %", "XPADJ");
+			promptStatBool(mob,me,++showNumber,showFlag,L("Never create corpse"),"BODYKILL");
+			promptStatBool(mob,me,++showNumber,showFlag,L("Rideable Player"),"CANRIDE");
+			promptStatInt(mob, me, ++showNumber, showFlag, L("XP Adjustment %"), "XPADJ");
 			genPStats(mob,me,++showNumber,showFlag);
 			genAStats(mob,me,"ASTATS","CharStat Adjustments",++showNumber,showFlag);
 			genAStats(mob,me,"CSTATS","CharStat Settings",++showNumber,showFlag);
@@ -10076,9 +10582,9 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genOutfit(mob,me,++showNumber,showFlag);
 			genWeapon(mob,me,++showNumber,showFlag);
 			genRaceBuddy(mob,me,++showNumber,showFlag,"Weapons Race","WEAPONRACE");
-			genDynamicAbilities(mob,me,"Racial","char",++showNumber,showFlag);
+			genDynamicAbilities(mob,me,L("Racial"),L("char"),++showNumber,showFlag);
 			genCulturalAbilities(mob,me,++showNumber,showFlag);
-			genDynamicEffects(mob,me,"Racial","char",++showNumber,showFlag);
+			genDynamicEffects(mob,me,L("Racial"),L("char"),++showNumber,showFlag);
 			genDynamicImmunitiess(mob,me,"Racial",++showNumber,showFlag);
 
 			if (showFlag < -900)
@@ -10117,39 +10623,40 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genDisplayText(mob,me,++showNumber,showFlag);
 			genDescription(mob,me,++showNumber,showFlag);
 			genLevel(mob,me,++showNumber,showFlag);
-			genSecretIdentity(mob,me,++showNumber,showFlag);
 			genMaterialCode(mob,me,++showNumber,showFlag);
 			if(me instanceof RawMaterial)
 				genMaterialSubType(mob,(RawMaterial)me,++showNumber,showFlag);
+			else
+				genSecretIdentity(mob,me,++showNumber,showFlag);
 			if(me instanceof Book)
 			{
-				((Book)me).setMaxPages(prompt(mob, ((Book)me).getMaxPages(), ++showNumber, showFlag, "Max Pages"));
-				((Book)me).setMaxCharsPerPage(prompt(mob, ((Book)me).getMaxCharsPerPage(), ++showNumber, showFlag, "Chars/Page"));
+				((Book)me).setMaxPages(prompt(mob, ((Book)me).getMaxPages(), ++showNumber, showFlag, L("Max Pages")));
+				((Book)me).setMaxCharsPerPage(prompt(mob, ((Book)me).getMaxCharsPerPage(), ++showNumber, showFlag, L("Chars/Page")));
 			}
 			if(me instanceof ClanItem)
 				genClanItem(mob,(ClanItem)me,++showNumber,showFlag);
 			if(me instanceof Technical)
 			{
 				final Technical E=(Technical)me;
-				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, "Manufacturer"));
+				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, L("Manufacturer")));
 			}
 			if(me instanceof Software)
 			{
 				final Software E=(Software)me;
-				E.setInternalName(prompt(mob, E.getInternalName(), ++showNumber, showFlag, "Internal Name",true));
-				E.setParentMenu(prompt(mob, E.getParentMenu(), ++showNumber, showFlag, "Parent Menu",true));
+				E.setInternalName(prompt(mob, E.getInternalName(), ++showNumber, showFlag, L("Internal Name"),true));
+				E.setParentMenu(prompt(mob, E.getParentMenu(), ++showNumber, showFlag, L("Parent Menu"),true));
 			}
 			if(me instanceof Electronics)
 			{
 				final Electronics E=(Electronics)me;
-				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, "Pow Capacity"));
-				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, "Pow Remaining"));
-				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, "Activated"));
+				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, L("Pow Capacity")));
+				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, L("Pow Remaining")));
+				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, L("Activated")));
 			}
 			if((me instanceof ElecPanel)&&(!(me instanceof Computer)))
 				genPanelType(mob,(ElecPanel)me,++showNumber,showFlag);
 			if(me instanceof FalseLimb)
-				((FalseLimb)me).setRaceID(prompt(mob,((FalseLimb)me).getRaceID(),++showNumber,showFlag,"Race ID"));
+				((FalseLimb)me).setRaceID(prompt(mob,((FalseLimb)me).getRaceID(),++showNumber,showFlag,L("Race ID")));
 			if(me instanceof TechComponent)
 			{
 				final TechComponent E=(TechComponent)me;
@@ -10159,18 +10666,17 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof ShipEngine)
 			{
 				final ShipEngine E=(ShipEngine)me;
-				E.setMinThrust(prompt(mob, E.getMinThrust(), ++showNumber, showFlag, "Min thrust"));
-				E.setMaxThrust(prompt(mob, E.getMaxThrust(), ++showNumber, showFlag, "Max thrust"));
-				E.setReactionEngine(prompt(mob, E.isReactionEngine(), ++showNumber, showFlag, "Reaction engine"));
-				E.setSpecificImpulse(prompt(mob, E.getSpecificImpulse(), ++showNumber, showFlag, "Fuel Spec Impulse"));
-				E.setFuelEfficiency(prompt(mob, E.getFuelEfficiency()*100.0, ++showNumber, showFlag, "Fuel Effic. %")/100.0);
-				E.setAvailPorts(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getAvailPorts()), ++showNumber, showFlag, "Avail. ports").toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
+				E.setMinThrust(prompt(mob, E.getMinThrust(), ++showNumber, showFlag, L("Min thrust")));
+				E.setMaxThrust(prompt(mob, E.getMaxThrust(), ++showNumber, showFlag, L("Max thrust")));
+				E.setReactionEngine(prompt(mob, E.isReactionEngine(), ++showNumber, showFlag, L("Reaction engine")));
+				E.setSpecificImpulse(prompt(mob, E.getSpecificImpulse()*100.0, ++showNumber, showFlag, L("Fuel Spec Impulse. %"))/100.0);
+				E.setAvailPorts(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getAvailPorts()), ++showNumber, showFlag, L("Avail. ports")).toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
 			}
 			if(me instanceof ShipDirectional)
 			{
 				final ShipDirectional E=(ShipDirectional)me;
-				E.setPermittedNumDirections(prompt(mob, E.getPermittedNumDirections(), ++showNumber, showFlag, "Max Ports"));
-				E.setPermittedDirections(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getPermittedDirections()), ++showNumber, showFlag, "Avail. ports").toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
+				E.setPermittedNumDirections(prompt(mob, E.getPermittedNumDirections(), ++showNumber, showFlag, L("Max Ports")));
+				E.setPermittedDirections(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getPermittedDirections()), ++showNumber, showFlag, L("Avail. ports")).toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
 			}
 			if(me instanceof ShipWarComponent)
 			{
@@ -10179,11 +10685,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				genDamage(mob,me,++showNumber,showFlag);
 			}
 			if(me instanceof PackagedItems)
-				((PackagedItems)me).setNumberOfItemsInPackage(prompt(mob,((PackagedItems)me).numberOfItemsInPackage(),++showNumber,showFlag,"Number of items in the package"));
+				((PackagedItems)me).setNumberOfItemsInPackage(prompt(mob,((PackagedItems)me).numberOfItemsInPackage(),++showNumber,showFlag,L("Number of items in the package")));
 			if(me instanceof PrivateProperty)
 			{
-				promptStatStr(mob,me,null,++showNumber,showFlag,"Owner","OWNER",true);
-				promptStatInt(mob,me,null,++showNumber,showFlag,"Price","PRICE");
+				promptStatStr(mob,me,null,++showNumber,showFlag,L("Owner"),"OWNER",true);
+				promptStatInt(mob,me,null,++showNumber,showFlag,L("Price"),"PRICE");
 			}
 			genGettable(mob,me,++showNumber,showFlag);
 			genIsReadable(mob,me,++showNumber,showFlag);
@@ -10209,7 +10715,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof Wand)
 			{
 				genMaxCharges(mob,(Wand)me,++showNumber,showFlag);
-				promptStatChoices(mob,me,null,++showNumber,showFlag,"Enchant Type","ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
+				promptStatChoices(mob,me,null,++showNumber,showFlag,L("Enchant Type"),"ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
 			}
 			genValue(mob,me,++showNumber,showFlag);
 			genWeight(mob,me,++showNumber,showFlag);
@@ -10228,8 +10734,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof LandTitle)
 				genTitleRoom(mob,(LandTitle)me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10272,7 +10781,6 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genName(mob,me,++showNumber,showFlag);
 			genDisplayText(mob,me,++showNumber,showFlag);
 			genDescription(mob,me,++showNumber,showFlag);
-			genSecretIdentity(mob,me,++showNumber,showFlag);
 			genLevel(mob,me,++showNumber,showFlag);
 			genValue(mob,me,++showNumber,showFlag);
 			genRejuv(mob,me,++showNumber,showFlag);
@@ -10280,6 +10788,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genMaterialCode(mob,me,++showNumber,showFlag);
 			if(me instanceof RawMaterial)
 				genMaterialSubType(mob,(RawMaterial)me,++showNumber,showFlag);
+			else
+				genSecretIdentity(mob,me,++showNumber,showFlag);
 			genNourishment(mob,me,++showNumber,showFlag);
 			genBiteSize(mob,me,++showNumber,showFlag);
 			genDisposition(mob,me.basePhyStats(),++showNumber,showFlag);
@@ -10291,8 +10801,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10319,7 +10832,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		}
 	}
 
-	protected void genScripts(final MOB mob, final MOB E, final int showNumber, final int showFlag)
+	protected void genScripts(final MOB mob, final PhysicalAgent E, final int showNumber, final int showFlag)
 	throws IOException
 	{
 		if((showFlag>0)&&(showFlag!=showNumber))
@@ -10333,7 +10846,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			{
 				final ScriptingEngine SE=e.nextElement();
 				if(SE!=null)
+				if(SE.defaultQuestName().length()>0)
 					behaviorstr+=b+":"+SE.defaultQuestName()+", ";
+				else
+				if((showFlag==showNumber)||(showFlag<=-999))
+					behaviorstr+=b+":"+CMStrings.ellipse(SE.getScript(),200)+", ";
+				else
+					behaviorstr+=b+":"+CMStrings.ellipse(SE.getScript(),40)+", ";
 			}
 			if(behaviorstr.length()>0)
 				behaviorstr=behaviorstr.substring(0,behaviorstr.length()-2);
@@ -10375,7 +10894,6 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genName(mob,me,++showNumber,showFlag);
 			genDisplayText(mob,me,++showNumber,showFlag);
 			genDescription(mob,me,++showNumber,showFlag);
-			genSecretIdentity(mob,(Item)me,++showNumber,showFlag);
 			genValue(mob,(Item)me,++showNumber,showFlag);
 			if(me instanceof Physical)
 			{
@@ -10387,6 +10905,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genMaterialCode(mob,(Item)me,++showNumber,showFlag);
 			if(me instanceof RawMaterial)
 				genMaterialSubType(mob,(RawMaterial)me,++showNumber,showFlag);
+			else
+				genSecretIdentity(mob,(Item)me,++showNumber,showFlag);
 			genDrinkHeld(mob,me,++showNumber,showFlag);
 			genGettable(mob,(Item)me,++showNumber,showFlag);
 			genIsReadable(mob,(Item)me,++showNumber,showFlag);
@@ -10407,10 +10927,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				genDoorsNLocks(mob,(Container)me,L("lid"),++showNumber,showFlag);
 			}
 			if(me instanceof Perfume)
-				((Perfume)me).setSmellList(prompt(mob,((Perfume)me).getSmellList(),++showNumber,showFlag,"Smells list (; delimited)"));
+				((Perfume)me).setSmellList(prompt(mob,((Perfume)me).getSmellList(),++showNumber,showFlag,L("Smells list (; delimited)")));
 			genImage(mob,me,++showNumber,showFlag);
+			if(me instanceof Taggable)
+				genTags(mob,(Taggable)me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if((me instanceof PhysicalAgent) && (((PhysicalAgent)me).numScripts()>0))
+				genScripts(mob,(PhysicalAgent)me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10514,8 +11038,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10559,26 +11086,28 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genDisplayText(mob,me,++showNumber,showFlag);
 			genDescription(mob,me,++showNumber,showFlag);
 			genLevel(mob,me,++showNumber,showFlag);
+			if(me instanceof SiegableItem)
+				this.genArmor(mob,me,++showNumber,showFlag);
 			genRejuv(mob,me,++showNumber,showFlag);
 			genCapacity(mob,me,++showNumber,showFlag);
 			if(me instanceof Technical)
 			{
 				final Technical E=(Technical)me;
-				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, "Manufacturer"));
+				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, L("Manufacturer")));
 			}
 			if(me instanceof Electronics)
 			{
 				final Electronics E=(Electronics)me;
-				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, "Pow Capacity"));
-				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, "Pow Remaining"));
-				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, "Activated"));
+				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, L("Pow Capacity")));
+				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, L("Pow Remaining")));
+				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, L("Activated")));
 			}
 			if((me instanceof ElecPanel)&&(!(me instanceof Computer)))
 				genPanelType(mob,(ElecPanel)me,++showNumber,showFlag);
 			if(me instanceof PowerGenerator)
 			{
 				final PowerGenerator E=(PowerGenerator)me;
-				E.setGeneratedAmountPerTick(prompt(mob, E.getGeneratedAmountPerTick(), ++showNumber, showFlag, "Gen Amt/Tick"));
+				E.setGeneratedAmountPerTick(prompt(mob, E.getGeneratedAmountPerTick(), ++showNumber, showFlag, L("Gen Amt/Tick")));
 			}
 			if(me instanceof FuelConsumer)
 			{
@@ -10588,17 +11117,16 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof ShipEngine)
 			{
 				final ShipEngine E=(ShipEngine)me;
-				E.setMinThrust(prompt(mob, E.getMinThrust(), ++showNumber, showFlag, "Min thrust"));
-				E.setMaxThrust(prompt(mob, E.getMaxThrust(), ++showNumber, showFlag, "Max thrust"));
-				E.setReactionEngine(prompt(mob, E.isReactionEngine(), ++showNumber, showFlag, "Reaction based"));
-				E.setSpecificImpulse(prompt(mob, E.getSpecificImpulse(), ++showNumber, showFlag, "Fuel Spec Impulse"));
-				E.setFuelEfficiency(prompt(mob, E.getFuelEfficiency()*100.0, ++showNumber, showFlag, "Fuel Effic. %")/100.0);
-				E.setAvailPorts(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getAvailPorts()), ++showNumber, showFlag, "Avail. ports").toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
+				E.setMinThrust(prompt(mob, E.getMinThrust(), ++showNumber, showFlag, L("Min thrust")));
+				E.setMaxThrust(prompt(mob, E.getMaxThrust(), ++showNumber, showFlag, L("Max thrust")));
+				E.setReactionEngine(prompt(mob, E.isReactionEngine(), ++showNumber, showFlag, L("Reaction based")));
+				E.setSpecificImpulse(prompt(mob, E.getSpecificImpulse()*100.0, ++showNumber, showFlag, L("Fuel Spec Impulse. %"))/100.0);
+				E.setAvailPorts(CMParms.parseEnumList(ShipDirectional.ShipDir.class,prompt(mob, CMParms.toListString(E.getAvailPorts()), ++showNumber, showFlag, L("Avail. ports")).toUpperCase(),',').toArray(new ShipDirectional.ShipDir[0]));
 			}
 			if(me instanceof TechComponent)
 			{
 				final TechComponent E=(TechComponent)me;
-				E.setInstalledFactor((float)prompt(mob, E.getInstalledFactor(), ++showNumber, showFlag, "Installed Factor"));
+				E.setInstalledFactor((float)prompt(mob, E.getInstalledFactor(), ++showNumber, showFlag, L("Installed Factor")));
 				E.setRechargeRate((float)prompt(mob, E.getRechargeRate(), ++showNumber, showFlag, L("Pwr Recharge Rate")));
 			}
 			if(!(me instanceof Electronics))
@@ -10607,12 +11135,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(me instanceof PrivateProperty)
 			{
-				promptStatStr(mob,me,null,++showNumber,showFlag,"Owner","OWNER",true);
-				promptStatInt(mob,me,null,++showNumber,showFlag,"Price","PRICE");
+				promptStatStr(mob,me,null,++showNumber,showFlag,L("Owner"),"OWNER",true);
+				promptStatInt(mob,me,null,++showNumber,showFlag,L("Price"),"PRICE");
 			}
 			genDoorsNLocks(mob,me,L("lid"),++showNumber,showFlag);
 			if(me.hasADoor() && me.hasALock() && !CMLib.flags().isReadable(me))
-				me.setKeyName(prompt(mob,me.keyName(),++showNumber,showFlag,"Key Code"));
+				me.setKeyName(prompt(mob,me.keyName(),++showNumber,showFlag,L("Key Code")));
 			genMaterialCode(mob,me,++showNumber,showFlag);
 			genSecretIdentity(mob,me,++showNumber,showFlag);
 			genValue(mob,me,++showNumber,showFlag);
@@ -10648,8 +11176,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			//if(me instanceof PrivateProperty)
 			//	me.setStat("OWNER",prompt(mob,((PrivateProperty)me).getOwnerName(),++showNumber,showFlag,CMStrings.capitalizeAndLower("Property Owner")));
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10716,7 +11247,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				genReadableTextMisc(mob,me,++showNumber,showFlag);
 				genUses(mob,me,++showNumber,showFlag);
 				genMaxCharges(mob,(Wand)me,++showNumber,showFlag);
-				promptStatChoices(mob,me,null,++showNumber,showFlag,"Enchant Type","ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
+				promptStatChoices(mob,me,null,++showNumber,showFlag,L("Enchant Type"),"ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
 				if(me instanceof Light)
 					genBurnout(mob,(Light)me,++showNumber,showFlag);
 			}
@@ -10726,14 +11257,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof Technical)
 			{
 				final Technical E=(Technical)me;
-				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, "Manufacturer"));
+				E.setManufacturerName(prompt(mob, E.getManufacturerName(), ++showNumber, showFlag, L("Manufacturer")));
 			}
 			if(me instanceof Electronics)
 			{
 				final Electronics E=(Electronics)me;
-				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, "Pow Capacity"));
-				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, "Pow Remaining"));
-				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, "Activated"));
+				E.setPowerCapacity(prompt(mob, E.powerCapacity(), ++showNumber, showFlag, L("Pow Capacity")));
+				E.setPowerRemaining(prompt(mob, E.powerRemaining(), ++showNumber, showFlag, L("Pow Remaining")));
+				E.activate(prompt(mob, E.activated(), ++showNumber, showFlag, L("Activated")));
 			}
 			if(me instanceof SpaceObject)
 			{
@@ -10757,8 +11288,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10841,8 +11375,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10895,7 +11432,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genInstrumentType(mob,me,++showNumber,showFlag);
 			if(me instanceof Wand)
 			{
-				promptStatChoices(mob,me,null,++showNumber,showFlag,"Enchant Type","ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
+				promptStatChoices(mob,me,null,++showNumber,showFlag,L("Enchant Type"),"ENCHTYPE", CMParms.toStringArraySingle(Wand.WandUsage.WAND_OPTIONS, 1));
 				this.genReadableTextMisc(mob, me, ++showNumber, showFlag);
 				this.genMaxCharges(mob, (Wand)me, ++showNumber, showFlag);
 			}
@@ -10905,8 +11442,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -10964,8 +11504,11 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
+			if(me.numScripts()>0)
+				genScripts(mob,me,++showNumber,showFlag);
 
 			if (showFlag < -900)
 			{
@@ -11039,7 +11582,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if((oldLevel<2)&&(me.basePhyStats().level()>1))
 			{
 				CMLib.leveler().fillOutMOB(me,me.basePhyStats().level());
-				mob.tell("^ZCombat stats rescored.^.^N");
+				mob.tell(L("^ZCombat stats rescored.^.^N"));
 			}
 			genRejuv(mob,me,++showNumber,showFlag);
 			genRace(mob,me,++showNumber,showFlag);
@@ -11061,7 +11604,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genArmor(mob,me,++showNumber,showFlag);
 			genHitPoints(mob,me,++showNumber,showFlag);
 			genMoney(mob,me,++showNumber,showFlag);
-			me.setMoneyVariation(CMath.s_double(prompt(mob,""+me.getMoneyVariation(),++showNumber,showFlag,"Money Variation")));
+			me.setMoneyVariation(CMath.s_double(prompt(mob,""+me.getMoneyVariation(),++showNumber,showFlag,L("Money Variation"))));
 			genAbilities(mob,me,++showNumber,showFlag);
 			genBehaviors(mob,me,++showNumber,showFlag);
 			genAffects(mob,me,++showNumber,showFlag);
@@ -11100,6 +11643,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me.numScripts()>0)
 				genScripts(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
 
@@ -11164,12 +11708,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(CMProps.isUsingAccountSystem())
 			{
 				final String oldAccountName = ((me.playerStats()!=null)&&(me.playerStats().getAccount()!=null))?me.playerStats().getAccount().getAccountName():"";
-				String accountName =CMStrings.capitalizeAndLower(prompt(mob,oldAccountName,++showNumber,showFlag,"Account",true,false,null));
+				String accountName =CMStrings.capitalizeAndLower(prompt(mob,oldAccountName,++showNumber,showFlag,L("Account"),true,false,null));
 				while((!accountName.equals(oldAccountName))&&(CMLib.players().getLoadAccount(accountName)==null)
 				&&(mob.session()!=null)&&(!mob.session().isStopped()))
 				{
 					mob.tell(L("The account can not be used, as it does not exist."));
-					accountName =CMStrings.capitalizeAndLower(prompt(mob,oldAccountName,showNumber,showFlag,"Account",true,false,null));
+					accountName =CMStrings.capitalizeAndLower(prompt(mob,oldAccountName,showNumber,showFlag,L("Account"),true,false,null));
 				}
 				if(!oldAccountName.equals(accountName))
 				{
@@ -11238,11 +11782,12 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genEmail(mob,me.playerStats(),++showNumber,showFlag);
 			genSecurity(mob,me,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			genTags(mob,me,++showNumber,showFlag);
 			genScripts(mob,me,++showNumber,showFlag);
 			if(me.playerStats()!=null)
 			{
 				final String oldFlags = (me.playerStats()!=null)?me.playerStats().getStat("FLAGS"):"";
-				promptStatStr(mob,me.playerStats(),PlayerStats.PlayerFlag.getListString(),++showNumber,showFlag,"Flags (?)","FLAGS",true);
+				promptStatStr(mob,me.playerStats(),PlayerStats.PlayerFlag.getListString(),++showNumber,showFlag,L("Flags (?)"),"FLAGS",true);
 				{
 					final String flags=(me.playerStats()!=null)?me.playerStats().getStat("FLAGS"):"";
 					if(((oldFlags.indexOf(PlayerFlag.NOTOP.name())>=0)&&(flags.indexOf(PlayerFlag.NOTOP.name())<0))
@@ -11520,21 +12065,21 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			mob.tell(L("*. Name: '@x1'.",C.name()));
 			int showNumber=0;
 			genClanGovt(mob,C,++showNumber,showFlag);
-			C.setCategory(prompt(mob,C.getCategory(),++showNumber,showFlag,"Category",true));
-			C.setPremise(prompt(mob,C.getPremise(),++showNumber,showFlag,"Clan Premise",true));
-			C.setMinClanMembers(prompt(mob,C.getMinClanMembers(),++showNumber,showFlag,"Minimum members"));
-			C.setExp(prompt(mob,C.getExp(),++showNumber,showFlag,"Clan Experience"));
-			C.setTaxes(prompt(mob,C.getTaxes(),++showNumber,showFlag,"Clan Tax Rate (X 100%)"));
-			C.setDues(prompt(mob,C.getDues(),++showNumber,showFlag,"Clan Dues/yr"));
+			C.setCategory(prompt(mob,C.getCategory(),++showNumber,showFlag,L("Category"),true));
+			C.setPremise(prompt(mob,C.getPremise(),++showNumber,showFlag,L("Clan Premise"),true));
+			C.setMinClanMembers(prompt(mob,C.getMinClanMembers(),++showNumber,showFlag,L("Minimum members")));
+			C.setExp(prompt(mob,C.getExp(),++showNumber,showFlag,L("Clan Experience")));
+			C.setTaxes(prompt(mob,C.getTaxes(),++showNumber,showFlag,L("Clan Tax Rate (X 100%)")));
+			C.setDues(prompt(mob,C.getDues(),++showNumber,showFlag,L("Clan Dues/yr")));
 			C.setMorgue(genClanRoom(mob,C,C.getMorgue(),". Morgue RoomID: '@x1'.",++showNumber,showFlag));
 			C.setRecall(genClanRoom(mob,C,C.getRecall(),". Clan Home RoomID: '@x1'.",++showNumber,showFlag));
 			C.setDonation(genClanRoom(mob,C,C.getDonation(),". Clan Donate RoomID: '@x1'.",++showNumber,showFlag));
-			promptStatStr(mob,C,Clan.ClanFlag.getListString(),++showNumber,showFlag,"Flags (?)","FLAGS",true);
+			promptStatStr(mob,C,Clan.ClanFlag.getListString(),++showNumber,showFlag,L("Flags (?)"),"FLAGS",true);
 			genClanAccept(mob,C,++showNumber,showFlag);
 			genClanClass(mob,C,++showNumber,showFlag);
 			genClanRole(mob,C,++showNumber,showFlag);
 			genClanStatus(mob,C,++showNumber,showFlag);
-			C.setRivalrous(prompt(mob,C.isRivalrous(),++showNumber,showFlag,"Rivalrous Clan"));
+			C.setRivalrous(prompt(mob,C.isRivalrous(),++showNumber,showFlag,L("Rivalrous Clan")));
 			genTattoos(mob, C, ++showNumber, showFlag);
 			genClanMembers(mob,C,++showNumber,showFlag);
 
@@ -11590,7 +12135,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if((oldLevel<2)&&(M.basePhyStats().level()>1))
 			{
 				CMLib.leveler().fillOutMOB(M,M.basePhyStats().level());
-				mob.tell("^ZCombat stats rescored.^.^N");
+				mob.tell(L("^ZCombat stats rescored.^.^N"));
 			}
 			genRejuv(mob,M,++showNumber,showFlag);
 			genRace(mob,M,++showNumber,showFlag);
@@ -11615,7 +12160,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(me instanceof MOB)
 				genHitPoints(mob,M,++showNumber,showFlag);
 			genMoney(mob,M,++showNumber,showFlag);
-			M.setMoneyVariation(CMath.s_double(prompt(mob,""+M.getMoneyVariation(),++showNumber,showFlag,"Money Variation")));
+			M.setMoneyVariation(CMath.s_double(prompt(mob,""+M.getMoneyVariation(),++showNumber,showFlag,L("Money Variation"))));
 			genAbilities(mob,M,++showNumber,showFlag);
 			if(me instanceof PhysicalAgent)
 				genBehaviors(mob,(PhysicalAgent)me,++showNumber,showFlag);
@@ -11623,7 +12168,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(!(me instanceof Auctioneer))
 			{
 				genShopkeeperType(mob,me,++showNumber,showFlag);
-				me.setWhatIsSoldZappermask(prompt(mob,me.getWhatIsSoldZappermask(),++showNumber,showFlag,"Item Buy Mask (?)", true, CMLib.masking().maskHelp("\n\r", "disallow")));
+				me.setWhatIsSoldZappermask(prompt(mob,me.getWhatIsSoldZappermask(),++showNumber,showFlag,L("Item Buy Mask (?)"), true, CMLib.masking().maskHelp("\n\r", "disallow")));
 				genShopkeeperShopInventory(mob,me,++showNumber,showFlag);
 				genShopkeeperTypeFlags(mob,me,++showNumber,showFlag);
 				genEconomicsPrejudice(mob,me,++showNumber,showFlag);
@@ -11641,34 +12186,42 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			else
 			if(me instanceof PostOffice)
 			{
-				((PostOffice)me).setPostalChain(prompt(mob,((PostOffice)me).postalChain(),++showNumber,showFlag,"Postal chain"));
-				((PostOffice)me).setFeeForNewBox(prompt(mob,((PostOffice)me).feeForNewBox(),++showNumber,showFlag,"Fee to open a new box"));
-				((PostOffice)me).setMinimumPostage(prompt(mob,((PostOffice)me).minimumPostage(),++showNumber,showFlag,"Minimum postage cost"));
-				((PostOffice)me).setPostagePerPound(prompt(mob,((PostOffice)me).postagePerPound(),++showNumber,showFlag,"Postage cost per pound after 1st pound"));
-				((PostOffice)me).setHoldFeePerPound(prompt(mob,((PostOffice)me).holdFeePerPound(),++showNumber,showFlag,"Holding fee per pound per month"));
-				((PostOffice)me).setMaxMudMonthsHeld(prompt(mob,((PostOffice)me).maxMudMonthsHeld(),++showNumber,showFlag,"Maximum number of months held"));
+				((PostOffice)me).setPostalChain(prompt(mob,((PostOffice)me).postalChain(),++showNumber,showFlag,L("Postal chain")));
+				((PostOffice)me).setFeeForNewBox(prompt(mob,((PostOffice)me).feeForNewBox(),++showNumber,showFlag,L("Fee to open a new box")));
+				((PostOffice)me).setMinimumPostage(prompt(mob,((PostOffice)me).minimumPostage(),++showNumber,showFlag,L("Minimum postage cost")));
+				((PostOffice)me).setPostagePerPound(prompt(mob,((PostOffice)me).postagePerPound(),++showNumber,showFlag,L("Postage cost per pound after 1st pound")));
+				((PostOffice)me).setHoldFeePerPound(prompt(mob,((PostOffice)me).holdFeePerPound(),++showNumber,showFlag,L("Holding fee per pound per month")));
+				((PostOffice)me).setMaxMudMonthsHeld(prompt(mob,((PostOffice)me).maxMudMonthsHeld(),++showNumber,showFlag,L("Maximum number of months held")));
 			}
 			else
 			if(me instanceof Librarian)
 			{
-				((Librarian)me).setLibraryChain(prompt(mob,((Librarian)me).libraryChain(),++showNumber,showFlag,"Library name"));
-				((Librarian)me).setMaxBorrowed(prompt(mob,((Librarian)me).getMaxBorrowed(),++showNumber,showFlag,"Max borrowed"));
-				((Librarian)me).setMinOverdueDays(prompt(mob,((Librarian)me).getMinOverdueDays(),++showNumber,showFlag,"Overdue mud-days"));
-				((Librarian)me).setMaxOverdueDays(prompt(mob,((Librarian)me).getMaxOverdueDays(),++showNumber,showFlag,"Reclaim mud-days"));
-				((Librarian)me).setOverdueCharge(prompt(mob,((Librarian)me).getOverdueCharge(),++showNumber,showFlag,"Overdue charge"));
-				((Librarian)me).setOverdueChargePct(CMath.s_pct(prompt(mob,CMath.toPct(((Librarian)me).getOverdueChargePct()),++showNumber,showFlag,"Overdue charge pct")));
-				((Librarian)me).setDailyOverdueCharge(prompt(mob,((Librarian)me).getDailyOverdueCharge(),++showNumber,showFlag,"Daily overdue charge"));
-				((Librarian)me).setDailyOverdueChargePct(CMath.s_pct(prompt(mob,CMath.toPct(((Librarian)me).getDailyOverdueChargePct()),++showNumber,showFlag,"Daily overdue charge pct")));
+				((Librarian)me).setLibraryChain(prompt(mob,((Librarian)me).libraryChain(),++showNumber,showFlag,L("Library name")));
+				((Librarian)me).setMaxBorrowed(prompt(mob,((Librarian)me).getMaxBorrowed(),++showNumber,showFlag,L("Max borrowed")));
+				((Librarian)me).setMinOverdueDays(prompt(mob,((Librarian)me).getMinOverdueDays(),++showNumber,showFlag,L("Overdue mud-days")));
+				((Librarian)me).setMaxOverdueDays(prompt(mob,((Librarian)me).getMaxOverdueDays(),++showNumber,showFlag,L("Reclaim mud-days")));
+				((Librarian)me).setOverdueCharge(prompt(mob,((Librarian)me).getOverdueCharge(),++showNumber,showFlag,L("Overdue charge")));
+				((Librarian)me).setOverdueChargePct(CMath.s_pct(prompt(mob,CMath.toPct(((Librarian)me).getOverdueChargePct()),++showNumber,showFlag,L("Overdue charge pct"))));
+				((Librarian)me).setDailyOverdueCharge(prompt(mob,((Librarian)me).getDailyOverdueCharge(),++showNumber,showFlag,L("Daily overdue charge")));
+				((Librarian)me).setDailyOverdueChargePct(CMath.s_pct(prompt(mob,CMath.toPct(((Librarian)me).getDailyOverdueChargePct()),++showNumber,showFlag,L("Daily overdue charge pct"))));
 			}
 			else
 			if(me instanceof Auctioneer)
 			{
-				((Auctioneer)me).setAuctionHouse(prompt(mob,((Auctioneer)me).auctionHouse(),++showNumber,showFlag,"Auction house"));
-				((Auctioneer)me).setTimedListingPrice(genAuctionPrompt(mob,((Auctioneer)me).timedListingPrice(),++showNumber,showFlag,"Flat fee per auction",false));
-				((Auctioneer)me).setTimedListingPct(genAuctionPrompt(mob,((Auctioneer)me).timedListingPct(),++showNumber,showFlag,"Listing Cut/%Pct per day",true));
-				((Auctioneer)me).setTimedFinalCutPct(genAuctionPrompt(mob,((Auctioneer)me).timedFinalCutPct(),++showNumber,showFlag,"Cut/%Pct of final price",true));
-				((Auctioneer)me).setMaxTimedAuctionDays(genAuctionPrompt(mob,((Auctioneer)me).maxTimedAuctionDays(),++showNumber,showFlag,"Maximum number of auction mud-days"));
-				((Auctioneer)me).setMinTimedAuctionDays(genAuctionPrompt(mob,((Auctioneer)me).minTimedAuctionDays(),++showNumber,showFlag,"Minimum number of auction mud-days"));
+				((Auctioneer)me).setAuctionHouse(prompt(mob,((Auctioneer)me).auctionHouse(),++showNumber,showFlag,L("Auction house")));
+				((Auctioneer)me).setTimedListingPrice(genAuctionPrompt(mob,((Auctioneer)me).timedListingPrice(),++showNumber,showFlag,L("Flat fee per auction"),false));
+				((Auctioneer)me).setTimedListingPct(genAuctionPrompt(mob,((Auctioneer)me).timedListingPct(),++showNumber,showFlag,L("Listing Cut/%Pct per day"),true));
+				((Auctioneer)me).setTimedFinalCutPct(genAuctionPrompt(mob,((Auctioneer)me).timedFinalCutPct(),++showNumber,showFlag,L("Cut/%Pct of final price"),true));
+				((Auctioneer)me).setMaxTimedAuctionDays(genAuctionPrompt(mob,((Auctioneer)me).maxTimedAuctionDays(),++showNumber,showFlag,L("Maximum number of auction mud-days")));
+				((Auctioneer)me).setMinTimedAuctionDays(genAuctionPrompt(mob,((Auctioneer)me).minTimedAuctionDays(),++showNumber,showFlag,L("Minimum number of auction mud-days")));
+			}
+			else
+			if(me instanceof CraftBroker)
+			{
+				((CraftBroker)me).setBrokerChain(prompt(mob,((CraftBroker)me).brokerChain(),++showNumber,showFlag,L("Broker Chain")));
+				((CraftBroker)me).setMaxTimedListingDays(genAuctionPrompt(mob,((CraftBroker)me).maxTimedListingDays(),++showNumber,showFlag,L("Maximum number of listing mud-days")));
+				((CraftBroker)me).setMaxListings(genAuctionPrompt(mob,((CraftBroker)me).maxListings(),++showNumber,showFlag,L("Maximum number of listings")));
+				((CraftBroker)me).setCommissionPct(genAuctionPrompt(mob,((CraftBroker)me).commissionPct(),++showNumber,showFlag,L("Commission Pct%"),true));
 			}
 			else
 			{
@@ -11684,6 +12237,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			if(M.numScripts()>0)
 				genScripts(mob,M,++showNumber,showFlag);
 			genImage(mob,me,++showNumber,showFlag);
+			if(me instanceof Taggable)
+				genTags(mob,(Taggable)me,++showNumber,showFlag);
 			for(int x=me.getSaveStatIndex();x<me.getStatCodes().length;x++)
 				me.setStat(me.getStatCodes()[x],prompt(mob,me.getStat(me.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(me.getStatCodes()[x])));
 
@@ -11743,8 +12298,14 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			{
 				genLocationCoords(mob,(LocationRoom)R, ++showNumber, showFlag);
 			}
+			if(R instanceof AutoGenArea)
+			{
+				promptStatStr(mob,R,++showNumber,showFlag,L("AutoGen Xml File Path"),"GENERATIONFILEPATH");
+				promptStatStr(mob,R,++showNumber,showFlag,L("AutoGen Variables (VAR=VAL format)"),"OTHERVARS");
+			}
 			//genClimateType(mob,R,++showNumber,showFlag);
 			//R.setAtmosphere(genAnyMaterialCode(mob,"Atmosphere",R.getAtmosphereCode(),true,++showNumber,showFlag));
+			genTags(mob,R,++showNumber,showFlag);
 			genBehaviors(mob,R,++showNumber,showFlag);
 			genAffects(mob,R,++showNumber,showFlag);
 			for(int x=R.getSaveStatIndex();x<R.getStatCodes().length;x++)
@@ -11793,13 +12354,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		while(!ok)
 		{
 			int showNumber=0;
-			String acctName=CMStrings.capitalizeAndLower(prompt(mob,A.getAccountName(),++showNumber,showFlag,"Name",true,false,null));
+			String acctName=CMStrings.capitalizeAndLower(prompt(mob,A.getAccountName(),++showNumber,showFlag,L("Name"),true,false,null));
 			while((!acctName.equals(A.getAccountName()))
 			&&(CMLib.players().getLoadAccount(acctName)!=null)
 			&&(mob.session()!=null)&&(!mob.session().isStopped()))
 			{
 				mob.tell(L("The name given cannot be chosen, as it is already being used."));
-				acctName=CMStrings.capitalizeAndLower(prompt(mob,acctName,showNumber,showNumber,"Name",true,false,null));
+				acctName=CMStrings.capitalizeAndLower(prompt(mob,acctName,showNumber,showNumber,L("Name"),true,false,null));
 			}
 			A.setAccountName(acctName);
 			genEmail(mob, A, ++showNumber, showFlag);
@@ -11807,7 +12368,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 				genAccountExpiration(mob,A,++showNumber,showFlag);
 
 			final String oldFlags = A.getStat("FLAGS");
-			promptStatStr(mob,A,PlayerAccount.AccountFlag.getListString(),++showNumber,showFlag,"Flags (?)","FLAGS",true);
+			promptStatStr(mob,A,PlayerAccount.AccountFlag.getListString(),++showNumber,showFlag,L("Flags (?)"),"FLAGS",true);
 			{
 				final String flags = A.getStat("FLAGS");
 				if(((oldFlags.indexOf(AccountFlag.NOTOP.name())>=0)&&(flags.indexOf(AccountFlag.NOTOP.name())<0))
@@ -11823,7 +12384,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			promptStatInt(mob,A,++showNumber,showFlag,L("Bonus All-Common Skills: "),"BONUSCOMMON");
 			promptStatInt(mob,A,++showNumber,showFlag,L("Bonus Crafting Skills: "),"BONUSCRAFT");
 			promptStatInt(mob,A,++showNumber,showFlag,L("Bonus Non-Craft Common Skills: "),"BONUSNONCRAFT");
-			promptStatStr(mob,A,++showNumber,showFlag,"Notes: ","NOTES");
+			promptStatStr(mob,A,++showNumber,showFlag,L("Notes: "),"NOTES");
 			genTattoos(mob,A,++showNumber,showFlag);
 			for(int x=A.getSaveStatIndex();x<A.getStatCodes().length;x++)
 				A.setStat(A.getStatCodes()[x],prompt(mob,A.getStat(A.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(A.getStatCodes()[x])));
@@ -11990,8 +12551,8 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			}
 			if(myArea instanceof AutoGenArea)
 			{
-				promptStatStr(mob,myArea,++showNumber,showFlag,"AutoGen Xml File Path","GENERATIONFILEPATH");
-				promptStatStr(mob,myArea,++showNumber,showFlag,"AutoGen Variables (VAR=VAL format)","OTHERVARS");
+				promptStatStr(mob,myArea,++showNumber,showFlag,L("AutoGen Xml File Path"),"GENERATIONFILEPATH");
+				promptStatStr(mob,myArea,++showNumber,showFlag,L("AutoGen Variables (VAR=VAL format)"),"OTHERVARS");
 			}
 			if(myArea instanceof SpaceObject)
 			{
@@ -12001,6 +12562,7 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 			genBehaviors(mob,myArea,++showNumber,showFlag);
 			genAffects(mob,myArea,++showNumber,showFlag);
 			genImage(mob,myArea,++showNumber,showFlag);
+			genTags(mob,myArea,++showNumber,showFlag);
 			for(int x=myArea.getSaveStatIndex();x<myArea.getStatCodes().length;x++)
 				myArea.setStat(myArea.getStatCodes()[x],prompt(mob,myArea.getStat(myArea.getStatCodes()[x]),++showNumber,showFlag,CMStrings.capitalizeAndLower(myArea.getStatCodes()[x])));
 			if((showFlag<=0)||((showFlag>=showNumber)&&(showFlag<=showNumber+7)))
@@ -12046,15 +12608,13 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		{
 			int showNumber=0;
 			mob.tell(L("* Ability Mapping for @x1",me.ID()));
-			mapped.qualLevel(prompt(mob,mapped.qualLevel(),++showNumber,showFlag,"Qualifying Level: "));
-			mapped.autoGain(prompt(mob,mapped.autoGain(),++showNumber,showFlag,"Auto-Gained: "));
-			mapped.defaultProficiency(prompt(mob,mapped.defaultProficiency(),++showNumber,showFlag,"Def. Proficiency: "));
+			mapped.qualLevel(prompt(mob,mapped.qualLevel(),++showNumber,showFlag,L("Qualifying Level: ")));
+			mapped.autoGain(prompt(mob,mapped.autoGain(),++showNumber,showFlag,L("Auto-Gained: ")));
+			mapped.defaultProficiency(prompt(mob,mapped.defaultProficiency(),++showNumber,showFlag,L("Def. Proficiency: ")));
 			mapped.secretFlag((SecretFlag)promptEnumChoice(mob, mapped.secretFlag(), SecretFlag.values(), ++showNumber, showFlag, "Visibility"));
-			mapped.extraMask(prompt(mob,mapped.extraMask(),++showNumber,showFlag,"Qualifying Mask (?): ", true, CMLib.masking().maskHelp("\n\r", "disallow")));
-			mapped.originalSkillPreReqList(prompt(mob,mapped.originalSkillPreReqList(),++showNumber,showFlag,"Required Skills (?): ", true,
-					"Space delimited list of Ability IDs.  " +
-					"Put a required proficiency level in parenthesis after the Ability ID if desired.  " +
-					"For example: Skill_Write Skill_Trip Skill_Dirt(25) Hunting"));
+			mapped.extraMask(prompt(mob,mapped.extraMask(),++showNumber,showFlag,L("Qualifying Mask (?): "), true, CMLib.masking().maskHelp("\n\r", "disallow")));
+			mapped.originalSkillPreReqList(prompt(mob,mapped.originalSkillPreReqList(),++showNumber,showFlag,L("Required Skills (?): "), true,
+					L("Space delimited list of Ability IDs.  Put a required proficiency level in parenthesis after the Ability ID if desired.  For example: Skill_Write Skill_Trip Skill_Dirt(25) Hunting")));
 			if (showFlag < -900)
 			{
 				ok = true;
@@ -12086,22 +12646,22 @@ public class CMGenEditor extends StdLibrary implements GenericEditor
 		while(!ok)
 		{
 			int showNumber=0;
-			final String newName=prompt(mob,me.name(),++showNumber,showFlag,"Name: ");
+			final String newName=prompt(mob,me.name(),++showNumber,showFlag,L("Name: "));
 			if(!newName.equals(me.name()))
 			{
 				CMLib.tech().delManufacturer(me);
 				me.setName(newName);
 				CMLib.tech().addManufacturer(me);
 			}
-			me.setEfficiencyPct(CMath.div(prompt(mob,Math.round(me.getEfficiencyPct()*100),++showNumber,showFlag,"Efficiency % (50-150): "),100.0));
-			me.setReliabilityPct(CMath.div(prompt(mob,Math.round(me.getReliabilityPct()*100),++showNumber,showFlag,"Reliability % (0-100): "),100.0));
-			me.setItemMask(prompt(mob,me.getItemMaskStr(),++showNumber,showFlag,"Item Mask (?): "));
-			me.setMinTechLevelDiff((byte)prompt(mob,me.getMinTechLevelDiff(),++showNumber,showFlag,"Min Tech Diff: "));
-			me.setMaxTechLevelDiff((byte)prompt(mob,me.getMaxTechLevelDiff(),++showNumber,showFlag,"Max Tech Diff: "));
+			me.setEfficiencyPct(CMath.div(prompt(mob,Math.round(me.getEfficiencyPct()*100),++showNumber,showFlag,L("Efficiency % (50-150): ")),100.0));
+			me.setReliabilityPct(CMath.div(prompt(mob,Math.round(me.getReliabilityPct()*100),++showNumber,showFlag,L("Reliability % (0-100): ")),100.0));
+			me.setItemMask(prompt(mob,me.getItemMaskStr(),++showNumber,showFlag,L("Item Mask (?): ")));
+			me.setMinTechLevelDiff((byte)prompt(mob,me.getMinTechLevelDiff(),++showNumber,showFlag,L("Min Tech Diff: ")));
+			me.setMaxTechLevelDiff((byte)prompt(mob,me.getMaxTechLevelDiff(),++showNumber,showFlag,L("Max Tech Diff: ")));
 			if(me.getMaxTechLevelDiff()<me.getMinTechLevelDiff())
 				me.setMaxTechLevelDiff(me.getMinTechLevelDiff());
-			me.setManufactureredTypesList(promptCommaList(mob,me.getManufactureredTypesList(),++showNumber,showFlag,"Manufact. Types: ",
-					"Choices: "+CMParms.toListString(TechType.values()),CMEVAL_INSTANCE,TechType.values()));
+			me.setManufactureredTypesList(promptCommaList(mob,me.getManufactureredTypesList(),++showNumber,showFlag,L("Manufact. Types: "),
+					L("Choices: @x1",CMParms.toListString(TechType.values())),CMEVAL_INSTANCE,TechType.values()));
 			if (showFlag < -900)
 			{
 				ok = true;

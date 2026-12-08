@@ -1,6 +1,7 @@
 package com.planet_ink.coffee_mud.MOBS;
 
 import com.planet_ink.coffee_mud.core.interfaces.*;
+import com.planet_ink.coffee_mud.core.interfaces.CostDef.CostType;
 import com.planet_ink.coffee_mud.core.*;
 import com.planet_ink.coffee_mud.core.MiniJSON.MJSONException;
 import com.planet_ink.coffee_mud.core.collections.*;
@@ -13,7 +14,8 @@ import com.planet_ink.coffee_mud.Common.interfaces.*;
 import com.planet_ink.coffee_mud.Common.interfaces.Session.InputCallback;
 import com.planet_ink.coffee_mud.Exits.interfaces.*;
 import com.planet_ink.coffee_mud.Items.interfaces.*;
-import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PlayerData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.DatabaseEngine.PAData;
+import com.planet_ink.coffee_mud.Libraries.interfaces.XMLLibrary.*;
 import com.planet_ink.coffee_mud.Libraries.interfaces.*;
 import com.planet_ink.coffee_mud.Locales.interfaces.*;
 import com.planet_ink.coffee_mud.MOBS.interfaces.*;
@@ -22,7 +24,7 @@ import com.planet_ink.coffee_mud.Races.interfaces.*;
 import java.util.*;
 
 /*
- Copyright 2017-2024 Bo Zimmerman
+ Copyright 2017-2026 Bo Zimmerman
 
  Licensed under the Apache License, Version 2.0 (the "License");
  you may not use this file except in compliance with the License.
@@ -105,12 +107,12 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 			final XMLLibrary xml = CMLib.xml();
 			synchronized (records)
 			{
-				final List<PlayerData> pData = CMLib.database().DBReadPlayerDataEntry(this.getLibraryRecordKey());
-				for (final PlayerData data : pData)
+				final List<PAData> pData = CMLib.database().DBReadAreaDataEntry(this.getLibraryRecordKey());
+				for (final PAData data : pData)
 				{
 					try
 					{
-						for (final XMLLibrary.XMLTag tag : xml.parseAllXML(data.xml()))
+						for (final XMLTag tag : xml.parseAllXML(data.xml()))
 						{
 							if (tag.tag().equalsIgnoreCase("OBJECT"))
 							{
@@ -175,7 +177,7 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 			{
 				totalDue += recs.get(i).charges;
 			}
-			catch (final java.lang.IndexOutOfBoundsException e)
+			catch (final IndexOutOfBoundsException e)
 			{
 			}
 		}
@@ -207,7 +209,7 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 				Log.errOut(getLibraryRecordKey(), e);
 			}
 		}
-		CMLib.database().DBReCreatePlayerData(getLibraryRecordKey(), "LIBRARY_RECORDS", getLibraryRecordKey(), json.toString());
+		CMLib.database().DBReCreateAreaData(getLibraryRecordKey(), "LIBRARY_RECORDS", getLibraryRecordKey(), json.toString());
 	}
 
 	@Override
@@ -349,6 +351,12 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 	}
 
 	@Override
+	public CoffeeShop getShop(final MOB mob)
+	{
+		return getShop();
+	}
+
+	@Override
 	public CoffeeShop getShop()
 	{
 		if (shopApply)
@@ -373,7 +381,7 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 						if (rec.itemName.length() > 0)
 							curShop.lowerStock("$" + rec.itemName + "$");
 					}
-					catch (final java.lang.IndexOutOfBoundsException e)
+					catch (final IndexOutOfBoundsException e)
 					{
 					}
 				}
@@ -401,7 +409,7 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 	{
 		if (!super.tick(ticking, tickID))
 			return false;
-		if (!CMProps.getBoolVar(CMProps.Bool.MUDSTARTED))
+		if (!CMProps.isState(CMProps.HostState.RUNNING))
 			return true;
 
 		if ((tickID == Tickable.TICKID_MOB) && (getStartRoom() != null))
@@ -471,8 +479,8 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 			if (System.currentTimeMillis() > rec.mudDueDateMs)
 			{
 				stockItem = shop.getStock("$" + rec.itemName + "$", null);
-				final ShopKeeper.ShopPrice P = CMLib.coffeeShops().pawningPrice(this, null, stockItem, this, shop);
-				final double value = (P!=null)? P.absoluteGoldPrice : 0;
+				final Cost P = CMLib.coffeeShops().pawningPrice(this, null, stockItem, this);
+				final double value = ((P!=null)&&(P.type()==CostType.GOLD))?P.priceD():0.0;
 				double newCharges = this.getOverdueCharge();
 				if (value > 0)
 					newCharges += CMath.mul(value, this.getOverdueChargePct());
@@ -497,8 +505,8 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 			{
 				if(stockItem == null)
 					stockItem = shop.getStock("$" + rec.itemName+"$", null);
-				final ShopKeeper.ShopPrice P = CMLib.coffeeShops().pawningPrice(this, null, stockItem, this, shop);
-				final double value = (P!=null)? P.absoluteGoldPrice : 0;
+				final Cost P = CMLib.coffeeShops().pawningPrice(this, null, stockItem, this);
+				final double value = ((P!=null)&&(P.type()==CostType.GOLD))?P.priceD():0.0;
 				if(rec.charges < value)
 					rec.charges = value;
 				rec.itemName = ""; // the item is now
@@ -883,7 +891,7 @@ public class StdLibrarian extends StdShopKeeper implements Librarian
 			{
 				if (!CMLib.coffeeShops().ignoreIfNecessary(msg.source(), getFinalIgnoreMask(), this))
 					return false;
-				return super.stdokMessage(myHost, msg);
+				return super.stdMOBokMessage(myHost, msg);
 			}
 			default:
 				break;
