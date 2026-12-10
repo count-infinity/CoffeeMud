@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoffeeMud Combat Sim</title>
+<style>
+:root {
+	color-scheme: light;
+	--page: #f9f9f7;
+	--surface: #fcfcfb;
+	--sunken: #f0efec;
+	--ink: #0b0b0b;
+	--ink-2: #52514e;
+	--muted: #898781;
+	--grid: #e1e0d9;
+	--axis: #c3c2b7;
+	--border: rgba(11,11,11,0.10);
+	--border-strong: rgba(11,11,11,0.22);
+	--series-1: #2a78d6;
+	--series-1-hover: #256abf;
+	--accent: #256abf;
+	--accent-ink: #ffffff;
+	--warn-bg: #fdf3dc;
+	--warn-ink: #5c4300;
+	--bad-ink: #a12727;
+	--good-ink: #006300;
+	--radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		color-scheme: dark;
+		--page: #0d0d0d;
+		--surface: #1a1a19;
+		--sunken: #242422;
+		--ink: #f0efec;
+		--ink-2: #c3c2b7;
+		--muted: #898781;
+		--grid: #2c2c2a;
+		--axis: #383835;
+		--border: rgba(255,255,255,0.10);
+		--border-strong: rgba(255,255,255,0.24);
+		--series-1: #3987e5;
+		--series-1-hover: #5598e7;
+		--accent: #3987e5;
+		--accent-ink: #0d0d0d;
+		--warn-bg: #3a2f10;
+		--warn-ink: #f5dfa3;
+		--bad-ink: #e66767;
+		--good-ink: #0ca30c;
+	}
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+	background: var(--page);
+	color: var(--ink);
+	font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header.top {
+	display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+	padding: 14px 20px 10px;
+}
+header.top h1 { font-size: 18px; margin: 0; font-weight: 650; }
+header.top .ver { color: var(--muted); font-size: 12px; }
+main {
+	display: grid; grid-template-columns: minmax(400px, 6fr) minmax(460px, 7fr);
+	gap: 16px; padding: 0 20px 40px; align-items: start;
+}
+@media (max-width: 980px) { main { grid-template-columns: 1fr; padding: 0 16px 32px; } }
+section.card {
+	background: var(--surface); border: 1px solid var(--border);
+	border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px;
+}
+section.card > h2 {
+	font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
+	color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+}
+h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 650; }
+p.hint, .hint { color: var(--ink-2); font-size: 12.5px; margin: 6px 0; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button {
+	background: var(--surface); border: 1px solid var(--border-strong);
+	border-radius: 6px; padding: 5px 11px; cursor: pointer;
+}
+button:hover { background: var(--sunken); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; padding: 7px 18px; }
+button.primary:hover { filter: brightness(1.08); }
+button.ghost { border-color: transparent; padding: 2px 7px; color: var(--ink-2); }
+button:disabled { opacity: .55; cursor: default; }
+button.linkish { border: 0; background: none; padding: 0; text-align: left; color: inherit; }
+button.linkish:hover { background: none; text-decoration: underline; }
+input[type=text], input[type=number], select, textarea {
+	background: var(--surface); border: 1px solid var(--border-strong);
+	border-radius: 6px; padding: 4px 7px; min-width: 0;
+}
+input[type=number] { width: 76px; font-variant-numeric: tabular-nums; }
+input.wide { width: 100%; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.spread { justify-content: space-between; }
+.grow { flex: 1 1 auto; min-width: 0; }
+label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
+label.f > span { white-space: nowrap; }
+label.check { display: inline-flex; gap: 6px; align-items: center; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px 10px; }
+.fields.wide { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.fields input, .fields select { width: 100%; }
+
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+	border: 1px solid var(--border-strong); border-radius: 999px; padding: 3px 11px;
+	background: var(--surface); cursor: pointer; max-width: 100%;
+}
+.chip[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.tag {
+	display: inline-flex; align-items: center; gap: 4px; background: var(--sunken);
+	border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12.5px;
+}
+.tag button { border: 0; background: none; padding: 0 5px; color: var(--ink-2); }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--surface); padding: 5px 12px; }
+.seg button + button { border-left: 1px solid var(--border-strong); }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.tile { background: var(--sunken); border-radius: 7px; padding: 7px 10px; min-width: 0; }
+.tile .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; }
+.tile .v { font-size: 19px; font-weight: 650; overflow-wrap: anywhere; }
+.tile .v.small { font-size: 13px; font-weight: 550; }
+.tile.hero { grid-column: span 2; }
+.tile.hero .v { font-size: 30px; line-height: 1.15; }
+.tile .sub { font-size: 11.5px; color: var(--ink-2); }
+
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 14px 0 10px; flex-wrap: wrap; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; color: var(--ink-2); }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 4px 8px 4px 0; vertical-align: middle; }
+th { font-size: 11.5px; color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr + tr td { border-top: 1px solid var(--border); }
+td .sub { color: var(--muted); font-size: 11.5px; }
+tr.sel td { background: var(--sunken); }
+tr.pick { cursor: pointer; }
+.list-scroll { max-height: 460px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--axis) transparent; }
+.item { padding: 9px 2px; }
+.item + .item { border-top: 1px solid var(--border); }
+.item .sub { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+
+.note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 7px 10px; margin: 8px 0; font-size: 12.5px; }
+.note b { font-weight: 650; }
+.error { color: var(--bad-ink); margin: 8px 0; font-size: 13px; }
+.empty { color: var(--ink-2); padding: 18px 4px; }
+.muted { color: var(--muted); }
+
+.viz-root { margin-top: 6px; position: relative; }
+.viz-root svg { display: block; width: 100%; height: auto; }
+.viz-root .bar { fill: var(--series-1); }
+.viz-root .bar.on { fill: var(--series-1-hover); }
+.viz-root .gridline { stroke: var(--grid); stroke-width: 1; }
+.viz-root .axisline { stroke: var(--axis); stroke-width: 1; }
+.viz-root text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz-root .caret { fill: var(--ink-2); }
+.viz-root text.marklabel { fill: var(--ink-2); }
+.tip {
+	position: absolute; pointer-events: none; background: var(--ink); color: var(--surface);
+	border-radius: 6px; padding: 5px 9px; font-size: 12px; white-space: nowrap; z-index: 5;
+	transform: translate(-50%, -100%);
+}
+.tip b { font-weight: 650; }
+.tip span { opacity: .8; }
+
+dialog {
+	border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface);
+	color: var(--ink); padding: 18px 20px; width: min(560px, calc(100vw - 32px));
+}
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog h2 { margin: 0 0 12px; font-size: 16px; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.filelist { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
+.filelist button { text-align: left; }
+.busy { opacity: .6; pointer-events: none; }
+</style>
+</head>
+<body>
+<header class="top">
+	<h1>CoffeeMud Combat Sim</h1>
+	<span class="ver" id="ver"></span>
+	<span class="error" id="globalError" role="alert"></span>
+</header>
+<main>
+	<div id="left"></div>
+	<div id="right"></div>
+</main>
+<dialog id="dlg"></dialog>
+
+<script>
+"use strict";
+/* ---------- tiny helpers ---------- */
+const SNAP = new URLSearchParams(location.search).has("snap"); // test hook: synchronous requests so a headless screenshot sees the finished page
+function h(tag, attrs, ...kids) {
+	const el = document.createElement(tag);
+	for (const k in (attrs || {})) {
+		const v = attrs[k];
+		if (v === null || v === undefined || v === false) continue;
+		if (k === "class") el.className = v;
+		else if (k.startsWith("on")) el.addEventListener(k.substring(2), v);
+		else if (k === "value") el.value = v;
+		else if (k === "checked") el.checked = !!v;
+		else if (k === "disabled" || k === "selected") el[k] = !!v;
+		else el.setAttribute(k, v === true ? "" : v);
+	}
+	for (const kid of kids.flat()) {
+		if (kid === null || kid === undefined || kid === false) continue;
+		el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+	}
+	return el;
+}
+function api(path, body) {
+	const opts = body === undefined ? {} : { method: "POST", headers: { "X-Sim": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+	if (SNAP) {
+		const x = new XMLHttpRequest();
+		x.open(opts.method || "GET", path, false);
+		if (opts.headers) for (const k in opts.headers) x.setRequestHeader(k, opts.headers[k]);
+		x.send(opts.body);
+		const d = JSON.parse(x.responseText);
+		return d.error ? Promise.reject(new Error(d.error)) : Promise.resolve(d);
+	}
+	return fetch(path, opts).then(r => r.json().catch(() => ({ error: "The sim returned something unreadable (" + r.status + ")." })))
+		.then(d => { if (d.error) throw new Error(d.error); return d; },
+			e => { throw new Error(e.message === "Failed to fetch" ? "Can't reach the sim. Is sim.sh still running?" : e.message); });
+}
+function fmt(n, digits) {
+	if (n === null || n === undefined || Number.isNaN(n)) return "–";
+	return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits === undefined ? 1 : digits });
+}
+function nice(id) { return String(id).toLowerCase().replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()); }
+function store(key, val) {
+	try {
+		if (val === undefined) { const s = localStorage.getItem("cmsim." + key); return s ? JSON.parse(s) : null; }
+		localStorage.setItem("cmsim." + key, JSON.stringify(val));
+	} catch (e) { /* storage unavailable: carry on without remembering */ }
+	return val;
+}
+
+/* ---------- state ---------- */
+const S = {
+	meta: null, files: [], chars: [], charId: null, char: null, tab: "stats", gearAll: false, skillFilter: "",
+	exp: Object.assign({
+		targetKind: "generic",
+		generic: { level: 30 },
+		observed: { name: "the target", level: 30, hp: "", defence: "", prowess: "", damage: "", stats: {}, saves: "", effects: "" },
+		targetChar: "",
+		actionType: "attack", abilityId: "", aim: "auto", args: "", line: "kick $t",
+		inCombat: false, attackerEffects: "", targetEffects: "", targetPosition: "standing",
+		samples: 2000
+	}, store("exp") || {}),
+	presets: store("presets") || [],
+	targetPreview: null, targetError: "",
+	runs: [], runSel: -1, running: false, runError: ""
+};
+try { const preset = new URLSearchParams(location.search).get("exp"); if (preset) Object.assign(S.exp, JSON.parse(preset)); } catch (e) { /* ignore a malformed link */ }
+function saveExp() { store("exp", S.exp); }
+function fail(e) { document.getElementById("globalError").textContent = e ? (e.message || String(e)) : ""; }
+
+/* ---------- character actions ---------- */
+function refreshLists() {
+	return Promise.all([api("/api/files"), api("/api/chars")]).then(([f, c]) => { S.files = f.files; S.chars = c.chars; });
+}
+function selectChar(id) {
+	S.charId = id;
+	if (!id) { S.char = null; render(); return Promise.resolve(); }
+	return api("/api/char?id=" + encodeURIComponent(id)).then(c => { S.char = c; fail(); render(); }).catch(e => { fail(e); });
+}
+function op(...ops) {
+	if (!S.charId) return;
+	document.getElementById("left").classList.add("busy");
+	return api("/api/op", { id: S.charId, ops }).then(c => { S.char = c; fail(); })
+		.catch(e => { fail(e); return api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; }); })
+		.then(() => api("/api/chars")).then(c => { S.chars = c.chars; })
+		.finally(() => { document.getElementById("left").classList.remove("busy"); render(); });
+}
+function loadFile(path) {
+	return api("/api/load", { path }).then(r => { S.chars = r.chars; closeDlg(); return selectChar(r.ids[0]); }).catch(e => dlgError(e));
+}
+
+/* ---------- dialogs ---------- */
+const dlg = document.getElementById("dlg");
+function openDlg(title, body, actions) {
+	dlg.replaceChildren(h("h2", null, title), body, h("div", { class: "error", id: "dlgErr", role: "alert" }), h("div", { class: "actions" }, actions));
+	dlg.showModal();
+}
+function closeDlg() { if (dlg.open) dlg.close(); }
+function dlgError(e) { const el = document.getElementById("dlgErr"); if (el) el.textContent = e.message || String(e); else fail(e); }
+
+function loadDialog() {
+	const pathIn = h("input", { type: "text", class: "wide", placeholder: "path/to/export.cmare", "aria-label": "Path to a .cmare file" });
+	const list = h("div", { class: "filelist" },
+		S.files.length ? S.files.map(f => h("button", { onclick: () => loadFile(f.path) }, f.name, h("span", { class: "muted" }, f.saved ? "  saved build" : "  " + f.path)))
+			: h("div", { class: "empty" }, "No character files found yet."));
+	openDlg("Load a character", h("div", null, list,
+		h("h3", null, "Or load a player export by path"),
+		h("p", { class: "hint" }, "Any .cmare player export inside the CoffeeMud folder."),
+		h("div", { class: "row" }, h("div", { class: "grow" }, pathIn), h("button", { onclick: () => pathIn.value.trim() && loadFile(pathIn.value.trim()) }, "Load"))),
+		[h("button", { onclick: closeDlg }, "Cancel")]);
+}
+function newDialog() {
+	const m = S.meta;
+	const pick = (list, def) => h("select", null, list.filter(x => x.playable).concat(list.filter(x => !x.playable)).map(x => h("option", { value: x.id, selected: x.id === def }, x.name + (x.playable ? "" : " (not playable)"))));
+	const name = h("input", { type: "text", value: "Newbie" });
+	const race = pick(m.races, "Human"), cls = pick(m.classes, "Fighter");
+	const level = h("input", { type: "number", min: 1, max: 200, value: 20 });
+	const prof = h("input", { type: "number", min: 0, max: 100, value: 100 });
+	const gear = h("input", { type: "checkbox", checked: true });
+	const stats = {};
+	const statFields = m.stats.map(s => h("label", { class: "f" }, h("span", null, nice(s)), stats[s] = h("input", { type: "number", min: 1, max: 40, value: 10 })));
+	const go = h("button", { class: "primary", onclick: () => {
+		go.disabled = true;
+		const st = {}; for (const s in stats) st[s] = Number(stats[s].value);
+		api("/api/new", { name: name.value, race: race.value, charClass: cls.value, level: Number(level.value), proficiency: Number(prof.value), gear: gear.checked, stats: st })
+			.then(r => { S.chars = r.chars; closeDlg(); return selectChar(r.id); }).catch(e => { go.disabled = false; dlgError(e); });
+	} }, "Create");
+	openDlg("New character", h("div", null,
+		h("p", { class: "hint" }, "The engine levels this character one level at a time, so hit points and class skills are what the game would give."),
+		h("div", { class: "fields wide" },
+			h("label", { class: "f" }, h("span", null, "Name"), name),
+			h("label", { class: "f" }, h("span", null, "Race"), race),
+			h("label", { class: "f" }, h("span", null, "Class"), cls),
+			h("label", { class: "f" }, h("span", null, "Level"), level),
+			h("label", { class: "f" }, h("span", null, "Skill proficiency %"), prof)),
+		h("h3", null, "Starting stats"), h("div", { class: "fields" }, statFields),
+		h("p", null, h("label", { class: "check" }, gear, "Give a level-balanced weapon and armor"))),
+		[h("button", { onclick: closeDlg }, "Cancel"), go]);
+}
+function saveDialog() {
+	const c = S.char;
+	const name = h("input", { type: "text", class: "wide", value: (c.source && c.source.startsWith("sim/characters/")) ? c.source.split("/").pop().replace(/\.cmare$/, "") : c.name.toLowerCase() + "-build" });
+	const go = h("button", { class: "primary", onclick: () => {
+		api("/api/save", { id: c.id, name: name.value }).then(r => { S.files = r.files; S.chars = r.chars; closeDlg(); return selectChar(c.id); }).catch(dlgError);
+	} }, "Save");
+	openDlg("Save " + c.name, h("div", null,
+		h("label", { class: "f" }, h("span", null, "Save as (in sim/characters)"), name),
+		h("p", { class: "hint" }, "Saved in the game's own .cmare format with the password and email removed. Saving to an existing name replaces it.")),
+		[h("button", { onclick: closeDlg }, "Cancel"), go]);
+}
+
+/* ---------- left column: character ---------- */
+function numIn(value, onchange, attrs) {
+	return h("input", Object.assign({ type: "number", value: value, onchange: e => onchange(Number(e.target.value)) }, attrs || {}));
+}
+function renderLeft() {
+	const left = document.getElementById("left");
+	const c = S.char;
+	const picker = h("section", { class: "card" },
+		h("h2", null, "Characters"),
+		h("div", { class: "row" },
+			h("div", { class: "chips grow" }, S.chars.length ? S.chars.map(x => h("button", { class: "chip", "aria-pressed": String(x.id === S.charId), title: x.race + " " + x.classes, onclick: () => selectChar(x.id) }, x.name + " · " + x.level))
+				: h("span", { class: "muted" }, "None loaded")),
+			h("button", { onclick: loadDialog }, "Load…"), h("button", { onclick: newDialog }, "New…")));
+	if (!c) {
+		left.replaceChildren(picker, h("section", { class: "card" }, h("div", { class: "empty" },
+			"Load a player export (.cmare) or create a character to start. ", S.files.length ? "Found: " + S.files.map(f => f.name).join(", ") + "." : "")));
+		return;
+	}
+	const sh = c.sheet;
+	const tile = (k, v, small) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" + (small ? " small" : "") }, v));
+	const head = h("section", { class: "card" },
+		h("div", { class: "row spread" },
+			h("div", { class: "grow" },
+				h("input", { type: "text", value: c.name, "aria-label": "Character name", style: "font-size:17px;font-weight:650;width:min(100%,240px)", onchange: e => op({ op: "name", value: e.target.value }) }),
+				h("div", { class: "hint" }, c.race + " · " + c.classes + (c.source ? " · from " + c.source : " · not saved yet"))),
+			h("div", { class: "row" }, h("button", { onclick: saveDialog }, "Save as…"),
+				h("button", { class: "ghost", onclick: () => api("/api/close", { id: c.id }).then(r => { S.chars = r.chars; return selectChar(S.chars.length ? S.chars[0].id : null); }).catch(fail) }, "Close"))),
+		h("div", { class: "tiles" }, tile("Level", sh.level), tile("Hit points", fmt(sh.hp, 0)), tile("Mana", fmt(sh.mana, 0)), tile("Movement", fmt(sh.move, 0)),
+			tile("Defence", sh.defence), tile("Prowess", sh.prowess), tile("Damage", sh.damage), tile("Speed", sh.speed)),
+		h("div", { class: "hint" }, "Wielding " + sh.wielding + ". Defence and prowess are the numbers the game's SCORE shows."),
+		c.warnings.map(w => h("div", { class: "note" }, h("b", null, "Note: "), w)),
+		h("div", { class: "tabs", role: "tablist" }, [["stats", "Stats"], ["skills", "Skills " + c.abilities.length], ["expertise", "Expertise " + c.expertises.length],
+			["gear", "Gear " + c.items.filter(i => i.worn).length + "/" + c.items.length], ["effects", "Effects " + c.effects.length]]
+			.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; render(); } }, label))),
+		({ stats: tabStats, skills: tabSkills, expertise: tabExpertise, gear: tabGear, effects: tabEffects })[S.tab](c));
+	left.replaceChildren(picker, head);
+}
+function tabStats(c) {
+	const m = S.meta;
+	return h("div", null,
+		h("div", { class: "scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "Stat"), h("th", null, "Base"), h("th", { class: "num" }, "With gear"), h("th", { class: "num" }, "Cap"))),
+			h("tbody", null, c.stats.map(s => h("tr", null, h("td", null, nice(s.id)),
+				h("td", null, numIn(s.base, v => op({ op: "stat", id: s.id, value: v }), { min: 1, max: 99, "aria-label": nice(s.id) + " base" })),
+				h("td", { class: "num" }, s.now), h("td", { class: "num muted" }, s.max)))))),
+		h("h3", null, "Base values"),
+		h("p", { class: "hint" }, "Before gear, skills and effects. The tiles above show the result."),
+		h("div", { class: "fields" }, [["hp", "Hit points"], ["mana", "Mana"], ["move", "Movement"], ["attack", "Attack"], ["armor", "Armor"], ["damage", "Damage"], ["speed", "Speed"]]
+			.map(([id, label]) => h("label", { class: "f" }, h("span", null, label), numIn(c.base[id], v => op({ op: "base", id, value: v }), id === "speed" ? { step: 0.1, min: 0.1 } : {})))),
+		h("h3", null, "Race and levels"),
+		h("div", { class: "fields wide" },
+			h("label", { class: "f" }, h("span", null, "Race"), h("select", { onchange: e => op({ op: "race", value: e.target.value }) }, m.races.map(r => h("option", { value: r.id, selected: r.id === c.raceId }, r.name)))),
+			c.classList.map(k => h("label", { class: "f" }, h("span", null, k.name + " level" + (k.current ? " (current)" : "")), numIn(k.level, v => op({ op: "classLevel", id: k.id, value: v }), { min: 0, max: 200 })))),
+		h("div", { class: "row", style: "margin-top:8px" },
+			h("button", { onclick: () => op({ op: "levelUp" }) }, "Level up"), h("button", { onclick: () => op({ op: "levelDown" }) }, "Level down"),
+			h("span", { class: "hint" }, "These use the game's own levelling (hit points, class skills). Typing a level above only changes the number.")),
+		h("details", null, h("summary", { class: "hint" }, "Saving throws and resistances"),
+			h("div", { class: "fields", style: "margin-top:8px" }, c.saves.filter(s => s.now !== 0).map(s => h("div", { class: "tile" }, h("div", { class: "k" }, nice(s.id)), h("div", { class: "v small" }, s.now))))));
+}
+function addBox(listId, options, placeholder, onAdd, extra) {
+	const input = h("input", { type: "text", list: listId, placeholder, class: "wide", "aria-label": placeholder });
+	const dl = h("datalist", { id: listId }, options.map(o => h("option", { value: o.id }, o.name + (o.type ? " (" + o.type.toLowerCase() + ")" : ""))));
+	const go = () => { const v = input.value.trim(); if (v) onAdd(v); };
+	input.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+	return h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "grow" }, input, dl), extra || null, h("button", { onclick: go }, "Add"));
+}
+function tabSkills(c) {
+	const f = S.skillFilter.toLowerCase();
+	const rows = c.abilities.filter(a => !f || a.name.toLowerCase().includes(f) || a.id.toLowerCase().includes(f) || a.type.toLowerCase().includes(f));
+	const prof = h("input", { type: "number", min: 0, max: 100, value: 100, "aria-label": "Proficiency for the new skill" });
+	return h("div", null,
+		h("input", { type: "text", class: "wide", placeholder: "Filter skills", value: S.skillFilter, "aria-label": "Filter skills",
+			oninput: e => { S.skillFilter = e.target.value; const pos = e.target.selectionStart; render(); const again = document.querySelector('#left input[placeholder="Filter skills"]'); again.focus(); again.setSelectionRange(pos, pos); } }),
+		h("div", { class: "list-scroll scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "Skill"), h("th", null, "Kind"), h("th", null, "Proficiency %"), h("th", null, ""))),
+			h("tbody", null, rows.map(a => h("tr", null,
+				h("td", { title: a.id }, a.name, a.auto ? h("span", { class: "sub" }, "  always on") : null),
+				h("td", { class: "muted" }, a.type.toLowerCase()),
+				h("td", null, numIn(a.prof, v => op({ op: "prof", id: a.id, value: v }), { min: 0, max: 100, "aria-label": a.name + " proficiency" })),
+				h("td", null, h("button", { class: "ghost", title: "Remove " + a.name, onclick: () => op({ op: "delAbility", id: a.id }) }, "Remove"))))))),
+		addBox("allAbilities", S.meta.abilities, "Add a skill, spell or prayer by ID, e.g. Thief_BackStab", id => op({ op: "addAbility", id, value: Number(prof.value) }), prof));
+}
+function tabExpertise(c) {
+	return h("div", null,
+		c.expertises.length ? h("div", { class: "chips" }, c.expertises.map(x => h("span", { class: "tag" }, x, h("button", { title: "Remove " + x, onclick: () => op({ op: "delExpertise", id: x }) }, "×"))))
+			: h("div", { class: "empty" }, "No expertises."),
+		addBox("allExpertises", S.meta.expertises, "Add an expertise by ID, e.g. SWORDSTRIKE7", id => op({ op: "addExpertise", id })),
+		h("p", { class: "hint" }, "IDs end in the rank number. Adding a higher rank does not remove a lower one."));
+}
+function tabGear(c) {
+	const m = S.meta;
+	const items = S.gearAll ? c.items : c.items.filter(i => i.worn);
+	const slotSel = it => h("select", { "aria-label": "Where " + it.name + " is worn", onchange: e => op({ op: "wear", i: it.i, slot: e.target.value }) },
+		h("option", { value: "" }, "not worn"),
+		m.slots.filter(s => it.worn === s || !it.fits || it.fits.split(", ").includes(s)).map(s => h("option", { value: s, selected: it.worn === s }, s)),
+		(it.worn && it.worn.includes(", ")) ? h("option", { value: it.worn.split(", ")[0], selected: true }, it.worn) : null);
+	return h("div", null,
+		h("div", { class: "row spread" },
+			h("div", { class: "seg" }, h("button", { "aria-pressed": String(!S.gearAll), onclick: () => { S.gearAll = false; render(); } }, "Worn"),
+				h("button", { "aria-pressed": String(S.gearAll), onclick: () => { S.gearAll = true; render(); } }, "Everything carried")),
+			h("div", { class: "row" }, h("button", { onclick: () => op({ op: "addItem", kind: "weapon", name: "a test weapon" }).then(() => { S.gearAll = true; render(); }) }, "Add weapon"),
+				h("button", { onclick: () => op({ op: "addItem", kind: "armor", name: "a test armor", slot: "torso" }).then(() => { S.gearAll = true; render(); }) }, "Add armor"))),
+		h("div", { class: "list-scroll", style: "margin-top:8px" }, items.length ? items.map(it => {
+			const small = (label, key, value) => h("label", { class: "f" }, h("span", null, label), numIn(value, v => op({ op: "item", i: it.i, [key]: v }), { style: "width:66px", "aria-label": it.name + " " + label.toLowerCase() }));
+			return h("div", { class: "item" },
+				h("div", { class: "row spread" },
+					h("div", { class: "grow" }, h("div", null, it.name),
+						h("div", { class: "sub" }, (it.kind === "weapon" ? it.wclass.toLowerCase() + ", " + it.wtype.toLowerCase() : it.cls) + (it.inside ? " · in " + it.inside : "")
+							+ (it.props.length ? " · " + it.props.map(p => p.id.replace(/^Prop_/, "") + (p.text ? " [" + p.text + "]" : "")).join("; ") : ""))),
+					slotSel(it)),
+				h("div", { class: "row", style: "margin-top:6px; align-items:flex-end" },
+					small("Level", "level", it.level),
+					it.kind === "weapon" ? [small("Attack", "attack", it.attack), small("Damage", "damage", it.damage)] : null,
+					it.kind === "armor" ? small("Armor", "armor", it.armor) : null,
+					small("Enchant", "enchant", it.enchant),
+					h("span", { class: "grow" }),
+					h("button", { class: "ghost", title: "Delete " + it.name, onclick: () => op({ op: "delItem", i: it.i }) }, "Delete")));
+		}) : h("div", { class: "empty" }, "Nothing worn.")),
+		h("p", { class: "hint" }, "Item properties are shown under each name; they can't be edited here yet."));
+}
+function tabEffects(c) {
+	const text = h("input", { type: "text", placeholder: "parameters (optional)", "aria-label": "Effect parameters", style: "width:170px" });
+	return h("div", null,
+		h("p", { class: "hint" }, "Effects active on the character at rest. Ones that come from a known skill are managed on the Skills tab."),
+		h("div", { class: "list-scroll scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "Effect"), h("th", null, "Parameters"), h("th", null, ""))),
+			h("tbody", null, c.effects.map(e => h("tr", null, h("td", { title: e.id }, e.name), h("td", { class: "muted" }, e.text || ""),
+				h("td", null, e.fromSkill ? h("span", { class: "muted" }, "from skill") : h("button", { class: "ghost", onclick: () => op({ op: "delEffect", id: e.id }) }, "Remove"))))))),
+		addBox("allAbilities2", S.meta.abilities, "Add an effect by ID, e.g. Spell_Haste", id => op({ op: "addEffect", id, text: text.value }), text));
+}
+
+/* ---------- right column: experiment ---------- */
+function targetSpec() {
+	const e = S.exp;
+	if (e.targetKind === "character") return { kind: "character", id: e.targetChar };
+	if (e.targetKind === "generic") return { kind: "generic", level: Number(e.generic.level) || 1 };
+	const o = e.observed, spec = { kind: "observed", name: o.name, level: Number(o.level) || 1, stats: {}, saves: {} };
+	for (const k of ["hp", "defence", "prowess", "damage"]) if (o[k] !== "" && o[k] !== null && o[k] !== undefined) spec[k] = Number(o[k]);
+	for (const k in o.stats) if (o.stats[k] !== "" && o.stats[k] !== null) spec.stats[k] = Number(o.stats[k]);
+	for (const part of String(o.saves || "").split(",")) { const m = part.match(/^\s*([A-Za-z_ ]+?)\s*[=:]\s*(-?\d+)\s*$/); if (m) spec.saves[m[1].trim().toUpperCase().replace(/ /g, "_")] = Number(m[2]); }
+	spec.effects = idList(o.effects);
+	return spec;
+}
+function idList(text) { return String(text || "").split(/[,\s]+/).map(s => s.trim()).filter(Boolean); }
+let previewTimer = 0;
+function previewTarget() {
+	clearTimeout(previewTimer);
+	const go = () => api("/api/target", targetSpec()).then(t => { S.targetPreview = t; S.targetError = ""; }).catch(e => { S.targetPreview = null; S.targetError = e.message; }).then(renderTargetPreview);
+	if (SNAP) return go();
+	previewTimer = setTimeout(go, 250);
+}
+function renderTargetPreview() {
+	const box = document.getElementById("targetPreview");
+	if (!box) return;
+	const t = S.targetPreview;
+	if (S.targetError) { box.replaceChildren(h("div", { class: "error" }, S.targetError)); return; }
+	if (!t) { box.replaceChildren(); return; }
+	const s = t.sheet;
+	box.replaceChildren(h("div", { class: "hint" }, "The sim will fight: ", h("b", null, t.name), " — level " + s.level + ", " + fmt(s.hp, 0) + " hit points, defence " + s.defence + ", prowess " + s.prowess + ", damage " + s.damage + ", speed " + s.speed + "."));
+}
+function setExp(path, value, rerender) {
+	let o = S.exp; const keys = path.split(".");
+	for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+	o[keys[keys.length - 1]] = value;
+	saveExp();
+	if (rerender) render(); else if (path.startsWith("generic") || path.startsWith("observed") || path === "targetChar") previewTarget();
+}
+function field(label, path, attrs) {
+	let o = S.exp; for (const k of path.split(".")) o = (o === undefined || o === null) ? undefined : o[k];
+	return h("label", { class: "f" }, h("span", null, label), h("input", Object.assign({ type: "number", value: o === undefined || o === null ? "" : o, oninput: e => setExp(path, e.target.value) }, attrs || {})));
+}
+function renderTarget() {
+	const e = S.exp, m = S.meta;
+	const seg = h("div", { class: "seg" }, [["generic", "Standard mob"], ["observed", "Observed mob"], ["character", "Loaded character"]]
+		.map(([k, label]) => h("button", { "aria-pressed": String(e.targetKind === k), onclick: () => { setExp("targetKind", k, true); previewTarget(); } }, label)));
+	let body;
+	if (e.targetKind === "generic") {
+		body = h("div", null, h("p", { class: "hint" }, "The engine's stock opponent for a level. Good for comparing builds; real mobs are often tougher or softer. Its hit points are rolled fresh for each run."),
+			h("div", { class: "fields" }, field("Level", "generic.level", { min: 1, max: 300 })));
+	} else if (e.targetKind === "character") {
+		const others = S.chars.filter(c => c.id !== S.charId);
+		if (!others.some(c => c.id === e.targetChar)) e.targetChar = others.length ? others[0].id : "";
+		body = others.length ? h("div", { class: "fields wide" }, h("label", { class: "f" }, h("span", null, "Target"),
+			h("select", { onchange: ev => setExp("targetChar", ev.target.value) }, others.map(c => h("option", { value: c.id, selected: c.id === e.targetChar }, c.name + " (" + c.classes + ")")))))
+			: h("p", { class: "hint" }, "Load or create a second character to use it as the target.");
+	} else {
+		const o = e.observed;
+		const presetSel = h("select", { "aria-label": "Saved targets", onchange: ev => { const p = S.presets[Number(ev.target.value)]; if (p) { S.exp.observed = JSON.parse(JSON.stringify(p.spec)); saveExp(); render(); previewTarget(); } } },
+			h("option", { value: "" }, S.presets.length ? "Saved targets…" : "No saved targets"), S.presets.map((p, i) => h("option", { value: i }, p.name)));
+		body = h("div", null,
+			h("p", { class: "hint" }, "Type what Analyze Mark, See Aura or Soul Peering showed you. Blank fields keep the standard value for the level."),
+			h("div", { class: "fields" },
+				h("label", { class: "f", style: "grid-column: span 2" }, h("span", null, "Name"), h("input", { type: "text", value: o.name, oninput: ev => setExp("observed.name", ev.target.value) })),
+				field("Level", "observed.level", { min: 1 }), field("Hit points", "observed.hp"), field("Armored defence", "observed.defence"), field("Combat prowess", "observed.prowess"), field("Damage", "observed.damage")),
+			h("details", { open: Object.values(o.stats || {}).some(v => v !== "" && v !== null) || !!o.saves || !!o.effects },
+				h("summary", { class: "hint" }, "Stats, resistances and effects"),
+				h("div", { class: "fields", style: "margin-top:8px" }, m.stats.map(s => field(nice(s), "observed.stats." + s))),
+				h("div", { class: "fields wide", style: "margin-top:8px" },
+					h("label", { class: "f" }, h("span", null, "Saves, e.g. fire=50, cold=20"), h("input", { type: "text", value: o.saves || "", oninput: ev => setExp("observed.saves", ev.target.value) })),
+					h("label", { class: "f" }, h("span", null, "Effects by ID, e.g. Spell_Shield"), h("input", { type: "text", value: o.effects || "", oninput: ev => setExp("observed.effects", ev.target.value) })))),
+			h("div", { class: "row", style: "margin-top:10px" }, presetSel,
+				h("button", { onclick: () => { const name = (o.name || "target").trim(); S.presets = S.presets.filter(p => p.name !== name).concat([{ name, spec: JSON.parse(JSON.stringify(o)) }]); store("presets", S.presets); render(); } }, "Save this target"),
+				S.presets.some(p => p.name === (o.name || "").trim()) ? h("button", { class: "ghost", onclick: () => { S.presets = S.presets.filter(p => p.name !== (o.name || "").trim()); store("presets", S.presets); render(); } }, "Forget it") : null));
+	}
+	return h("section", { class: "card" }, h("h2", null, "Target"), seg, body, h("div", { id: "targetPreview" }));
+}
+function renderAction() {
+	const e = S.exp, c = S.char;
+	const seg = h("div", { class: "seg" }, [["attack", "Weapon attack"], ["ability", "Skill or spell"], ["command", "Typed command"]]
+		.map(([k, label]) => h("button", { "aria-pressed": String(e.actionType === k), onclick: () => setExp("actionType", k, true) }, label)));
+	let body = null;
+	if (e.actionType === "attack") body = h("p", { class: "hint" }, "One swing with whatever is wielded" + (c ? " (" + c.sheet.wielding + ")" : "") + ".");
+	else if (e.actionType === "ability") {
+		const known = c ? c.abilities.filter(a => !a.auto) : [];
+		body = h("div", null, h("div", { class: "fields wide" },
+			h("label", { class: "f" }, h("span", null, "Skill (ID)"), h("input", { type: "text", list: "actionAbilities", value: e.abilityId, placeholder: "e.g. Thief_BackStab", oninput: ev => setExp("abilityId", ev.target.value.trim()) }),
+				h("datalist", { id: "actionAbilities" }, known.map(a => h("option", { value: a.id }, a.name + " — known, " + a.prof + "%")), S.meta.abilities.filter(a => !known.some(k => k.id === a.id)).map(a => h("option", { value: a.id }, a.name + " (" + a.type.toLowerCase() + ")")))),
+			h("label", { class: "f" }, h("span", null, "Aimed at"), h("select", { onchange: ev => setExp("aim", ev.target.value) }, [["auto", "Automatic"], ["target", "The target"], ["self", "The character"], ["none", "Nothing (let the skill choose)"]].map(([v, l]) => h("option", { value: v, selected: e.aim === v }, l)))),
+			h("label", { class: "f" }, h("span", null, "Extra words (optional)"), h("input", { type: "text", value: e.args, oninput: ev => setExp("args", ev.target.value) }))),
+			h("p", { class: "hint" }, "Uses the character's own proficiency. A skill the character doesn't know is lent at 100% for the run."));
+	} else body = h("div", null, h("label", { class: "f" }, h("span", null, "Command, as you would type it. $t stands for the target."), h("input", { type: "text", class: "wide", value: e.line, oninput: ev => setExp("line", ev.target.value) })));
+	const setup = h("details", { open: e.inCombat || !!e.attackerEffects || !!e.targetEffects || e.targetPosition !== "standing" },
+		h("summary", { class: "hint" }, "Starting situation"),
+		h("div", { style: "margin-top:8px" },
+			h("label", { class: "check" }, h("input", { type: "checkbox", checked: e.inCombat, onchange: ev => setExp("inCombat", ev.target.checked) }), "Already fighting each other"),
+			h("div", { class: "fields wide", style: "margin-top:8px" },
+				h("label", { class: "f" }, h("span", null, "Character starts with (IDs), e.g. Thief_Hide"), h("input", { type: "text", value: e.attackerEffects, oninput: ev => setExp("attackerEffects", ev.target.value) })),
+				h("label", { class: "f" }, h("span", null, "Target starts with (IDs), e.g. Spell_Blindness"), h("input", { type: "text", value: e.targetEffects, oninput: ev => setExp("targetEffects", ev.target.value) })),
+				h("label", { class: "f" }, h("span", null, "Target is"), h("select", { onchange: ev => setExp("targetPosition", ev.target.value) }, ["standing", "sitting", "sleeping"].map(p => h("option", { value: p, selected: e.targetPosition === p }, p)))))));
+	const run = h("button", { class: "primary", disabled: S.running || !c, onclick: runSample }, S.running ? "Running…" : "Run");
+	return h("section", { class: "card" }, h("h2", null, "Action"), seg, body, setup,
+		h("div", { class: "row", style: "margin-top:12px" }, run,
+			h("label", { class: "check" }, "Samples", h("select", { onchange: ev => setExp("samples", Number(ev.target.value)) }, [500, 2000, 10000, 50000].map(n => h("option", { value: n, selected: Number(e.samples) === n }, n.toLocaleString())))),
+			!c ? h("span", { class: "hint" }, "Load a character first.") : null),
+		S.runError ? h("div", { class: "error", role: "alert" }, S.runError) : null);
+}
+function runSample() {
+	const e = S.exp;
+	const action = e.actionType === "attack" ? { type: "attack" } : e.actionType === "ability" ? { type: "ability", id: e.abilityId, aim: e.aim, args: e.args } : { type: "command", line: e.line };
+	const req = { attacker: S.charId, target: targetSpec(), action, samples: Number(e.samples),
+		setup: { inCombat: e.inCombat, attackerEffects: idList(e.attackerEffects), targetEffects: idList(e.targetEffects), targetPosition: e.targetPosition } };
+	S.running = true; S.runError = ""; render();
+	return api("/api/sample", req).then(r => { r.label = r.attacker + ": " + r.actionLabel + " → " + r.target.name + " (L" + r.target.sheet.level + ")"; S.runs.push(r); S.runSel = S.runs.length - 1; })
+		.catch(err => { S.runError = err.message; })
+		.then(() => api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; }).catch(() => {}))
+		.finally(() => { S.running = false; render(); });
+}
+
+/* ---------- results ---------- */
+function histogram(run) {
+	const bins = run.damage.bins, n = run.damage.n;
+	const W = 640, H = 236, L = 42, R = 12, T = 12, B = 50;
+	const pw = W - L - R, ph = H - T - B;
+	const max = Math.max(...bins.map(b => b.count)) / n;
+	const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5].find(s => max / s <= 4) || 1;
+	const top = Math.ceil(max / step) * step || step;
+	const ns = "http://www.w3.org/2000/svg";
+	const s = (tag, attrs, text) => { const el = document.createElementNS(ns, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); if (text !== undefined) el.textContent = text; return el; };
+	const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Histogram of damage when the action lands. Median " + run.damage.p50 + ", range " + run.damage.min + " to " + run.damage.max + "." });
+	for (let v = 0; v <= top + 1e-9; v += step) {
+		const y = T + ph - (v / top) * ph;
+		svg.append(s("line", { class: v === 0 ? "axisline" : "gridline", x1: L, x2: W - R, y1: y, y2: y }));
+		svg.append(s("text", { x: L - 6, y: y + 3.5, "text-anchor": "end" }, Math.round(v * 100) + "%"));
+	}
+	const slot = pw / bins.length, bw = Math.max(1, Math.min(24, slot - 2));
+	const tip = h("div", { class: "tip", hidden: true });
+	const root = h("div", { class: "viz-root" }, tip);
+	const lo = bins[0].lo, hi = bins[bins.length - 1].hi, xOf = v => L + ((v - lo) / Math.max(1, hi - lo + 1)) * pw;
+	bins.forEach((b, i) => {
+		const frac = b.count / n, bh = Math.max(b.count ? 1 : 0, (frac / top) * ph);
+		const x = L + i * slot + (slot - bw) / 2, y = T + ph - bh, r = Math.min(4, bw / 2, bh);
+		const bar = s("path", { class: "bar", d: "M" + x + "," + (y + bh) + " V" + (y + r) + " Q" + x + "," + y + " " + (x + r) + "," + y + " H" + (x + bw - r) + " Q" + (x + bw) + "," + y + " " + (x + bw) + "," + (y + r) + " V" + (y + bh) + " Z" });
+		const hit = s("rect", { x: L + i * slot, y: T, width: slot, height: ph, fill: "transparent", tabindex: 0, "aria-label": (b.lo === b.hi ? b.lo : b.lo + " to " + b.hi) + " damage: " + fmt(frac * 100) + "% of hits" });
+		const show = () => { bar.classList.add("on"); tip.replaceChildren(h("b", null, fmt(frac * 100) + "%"), h("span", null, "  " + (b.lo === b.hi ? b.lo : b.lo + "–" + b.hi) + " damage · " + b.count.toLocaleString() + " hits")); tip.hidden = false;
+			const box = svg.getBoundingClientRect(); tip.style.left = ((x + bw / 2) / W) * box.width + "px"; tip.style.top = Math.max(18, (y / H) * box.height - 6) + "px"; };
+		const hide = () => { bar.classList.remove("on"); tip.hidden = true; };
+		hit.addEventListener("pointerenter", show); hit.addEventListener("pointerleave", hide); hit.addEventListener("focus", show); hit.addEventListener("blur", hide);
+		svg.append(bar, hit);
+	});
+	const ticks = bins.length <= 6 ? bins.map(b => b.lo) : [0, 0.25, 0.5, 0.75].map(f => bins[Math.floor(f * bins.length)].lo).concat([hi]);
+	[...new Set(ticks)].forEach(v => svg.append(s("text", { x: v === hi ? W - R : xOf(v) + (slot / 2) * (bins.length <= 6 ? 1 : 0), y: T + ph + 15, "text-anchor": v === hi ? "end" : (bins.length <= 6 ? "middle" : "start") }, fmt(v === hi ? run.damage.max : v, 0))));
+	const mx = xOf(run.damage.p50 + 0.5);
+	svg.append(s("path", { class: "caret", d: "M" + mx + "," + (T + ph + 22) + " l-4,6 h8 Z" }));
+	svg.append(s("text", { class: "marklabel", x: Math.max(L + 40, Math.min(W - R - 40, mx)), y: T + ph + 40, "text-anchor": "middle" }, "median " + fmt(run.damage.p50, 0)));
+	root.append(svg);
+	return root;
+}
+function countTable(title, rows, keyLabel, keyOf) {
+	if (!rows.length) return null;
+	return h("div", null, h("h3", null, title), h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, keyLabel), h("th", { class: "num" }, "Share of samples"))),
+		h("tbody", null, rows.map(r => h("tr", null, h("td", null, keyOf(r)), h("td", { class: "num" }, fmt(r.pct) + "%")))))));
+}
+function renderResults() {
+	if (!S.runs.length) return h("section", { class: "card" }, h("h2", null, "Results"), h("div", { class: "empty" }, "Each run adds a row here, so you can change one thing and compare."));
+	const table = h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Run"), h("th", { class: "num" }, "Lands"), h("th", { class: "num" }, "Mean hit"), h("th", { class: "num" }, "Per action"), h("th", { class: "num" }, "Kills"), h("th", null, ""))),
+		h("tbody", null, S.runs.map((r, i) => h("tr", { class: "pick" + (i === S.runSel ? " sel" : ""), onclick: () => { S.runSel = i; render(); } },
+			h("td", null, h("button", { class: "linkish", "aria-current": i === S.runSel ? "true" : null }, r.label), h("div", { class: "sub" }, r.samples.toLocaleString() + " samples")),
+			h("td", { class: "num" }, fmt(r.damagedPct) + "%"), h("td", { class: "num" }, r.damage.n ? fmt(r.damage.mean) : "–"), h("td", { class: "num" }, h("b", null, fmt(r.expected))), h("td", { class: "num" }, fmt(r.killPct) + "%"),
+			h("td", null, h("button", { class: "ghost", title: "Remove this run", onclick: ev => { ev.stopPropagation(); S.runs.splice(i, 1); S.runSel = Math.min(S.runSel, S.runs.length - 1); render(); } }, "×")))))));
+	const r = S.runs[S.runSel];
+	if (!r) return h("section", { class: "card" }, h("h2", null, "Results"), table);
+	const d = r.damage, tile = (k, v, sub, hero) => h("div", { class: "tile" + (hero ? " hero" : "") }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub ? h("div", { class: "sub" }, sub) : null);
+	const costs = [["mana", "mana"], ["move", "movement"], ["hp", "hit points"]].filter(([k]) => r.cost[k] !== 0).map(([k, l]) => fmt(r.cost[k]) + " " + l).join(", ");
+	return h("section", { class: "card" }, h("h2", null, "Results"), table,
+		h("h3", { style: "margin-top:18px" }, r.label),
+		h("div", { class: "tiles" },
+			tile("Damage per action", fmt(r.expected), "average over every sample, misses included", true),
+			tile("Deals damage", fmt(r.damagedPct) + "%", r.actionType === "command" ? null : (r.actionType === "attack" ? "of swings hit" : fmt(r.successPct) + "% reported success")),
+			tile("Mean when it lands", d.n ? fmt(d.mean) : "–", d.n ? "± " + fmt(d.sd) : null),
+			tile("Would kill", fmt(r.killPct) + "%", "of " + fmt(r.target.sheet.hp, 0) + " hit points"),
+			costs ? h("div", { class: "tile" }, h("div", { class: "k" }, "Cost per use"), h("div", { class: "v small" }, costs)) : null,
+			r.healed ? tile("Healing", fmt(r.healed), "per action") : null),
+		d.n ? h("div", null, h("h3", null, "Damage when it lands"), histogram(r),
+			h("div", { class: "hint" }, "Range " + fmt(d.min, 0) + "–" + fmt(d.max, 0) + " · middle half " + fmt(d.p25, 0) + "–" + fmt(d.p75, 0) + " · 5th to 95th percentile " + fmt(d.p5, 0) + "–" + fmt(d.p95, 0) + "."),
+			h("details", null, h("summary", { class: "hint" }, "Show as a table"), h("div", { class: "scroll" }, h("table", null,
+				h("thead", null, h("tr", null, h("th", null, "Damage"), h("th", { class: "num" }, "Hits"), h("th", { class: "num" }, "Share of hits"))),
+				h("tbody", null, d.bins.map(b => h("tr", null, h("td", null, b.lo === b.hi ? b.lo : b.lo + "–" + b.hi), h("td", { class: "num" }, b.count.toLocaleString()), h("td", { class: "num" }, fmt(100 * b.count / d.n) + "%"))))))))
+			: h("p", { class: "hint" }, "This action never damaged the target. The lines below show why."),
+		r.sources.length > 1 ? h("div", null, h("h3", null, "Where the damage came from"), h("div", { class: "scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "Source"), h("th", { class: "num" }, "Hits"), h("th", { class: "num" }, "Mean"), h("th", { class: "num" }, "Share of damage"))),
+			h("tbody", null, r.sources.map(x => h("tr", null, h("td", null, x.source), h("td", { class: "num" }, x.hits.toLocaleString()), h("td", { class: "num" }, fmt(x.mean)), h("td", { class: "num" }, fmt(x.share) + "%"))))))) : null,
+		countTable("Effects left on the target", r.targetEffects, "Effect", x => x.id),
+		countTable("Effects left on the character", r.attackerEffects, "Effect", x => x.id),
+		countTable("What the character saw", r.told, "Message", x => x.text),
+		r.warnings.map(w => h("div", { class: "note" }, h("b", null, "Check: "), w)),
+		h("p", { class: "hint" }, r.samples.toLocaleString() + " samples in " + fmt(r.elapsedMs / 1000, 1) + " s. Every sample starts from the same frozen state: full health, nothing on cooldown, no time passing."
+			+ (r.setAside ? " " + r.setAside + " spare carried items were set aside for speed." : "")));
+}
+function renderRight() {
+	document.getElementById("right").replaceChildren(renderTarget(), renderAction(), renderResults());
+	renderTargetPreview();
+}
+function render() { renderLeft(); renderRight(); }
+
+/* ---------- start ---------- */
+api("/api/meta").then(m => { S.meta = m; document.getElementById("ver").textContent = "engine " + m.version + " · runs on this computer only"; return refreshLists(); })
+	.then(() => { render(); previewTarget(); if (S.chars.length) return selectChar(S.chars[0].id); })
+	.then(() => { const q = new URLSearchParams(location.search); if (SNAP && q.get("run") && S.charId) { if (q.get("tab")) S.tab = q.get("tab"); return runSample(); } if (q.get("tab")) { S.tab = q.get("tab"); render(); } })
+	.catch(fail);
+</script>
+</body>
+</html>

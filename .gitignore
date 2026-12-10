@@ -1,0 +1,6 @@
+# compiled classes sit beside their sources
+*.class
+
+# local data
+coffeemud_scrape.db
+gargos.cmare
