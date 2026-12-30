@@ -67,23 +67,52 @@ public class SimHttp implements HttpHandler
 
 	protected final SimWorld	world;
 	protected final SimSampler	sampler;
+	protected final SimFight	fighter;
+	protected final SimForge	forge;
+	protected final SimCensus	census;
+	protected final SimScript	script;
+	protected final SimParty	party;
 	protected HttpServer		server	= null;
+	protected boolean			lan		= false;
+	protected final Set<String>	myNames	= new HashSet<String>();
 
 	public SimHttp(final SimWorld world)
 	{
 		this.world=world;
 		this.sampler=new SimSampler(world);
+		this.fighter=new SimFight(world);
+		this.forge=new SimForge(world,sampler,fighter);
+		this.census=new SimCensus(world);
+		this.party=new SimParty(world);
+		this.script=new SimScript(world);
 	}
 
 	/**
 	 * Starts listening.
-	 * @param port the loopback port to listen on
+	 * @param bind the address to listen on: loopback for this computer only,
+	 *        0.0.0.0 for every network interface
+	 * @param port the port to listen on
 	 * @param group the MUD host's thread group
 	 * @throws IOException if the port can't be bound
 	 */
-	public void start(final int port, final ThreadGroup group) throws IOException
+	public void start(final InetAddress bind, final int port, final ThreadGroup group) throws IOException
 	{
-		server=HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(),port),16);
+		lan=!bind.isLoopbackAddress();
+		myNames.add("localhost");
+		try
+		{
+			final String name=InetAddress.getLocalHost().getHostName().toLowerCase();
+			myNames.add(name);
+			final int dot=name.indexOf('.');
+			final String shortName=(dot>0)?name.substring(0,dot):name;
+			myNames.add(shortName);
+			myNames.add(shortName+".local");
+			myNames.add(shortName+".lan");
+		}
+		catch(final IOException e)
+		{
+		}
+		server=HttpServer.create(new InetSocketAddress(bind,port),16);
 		server.setExecutor(Executors.newSingleThreadExecutor(new ThreadFactory()
 		{
 			@Override
@@ -94,6 +123,40 @@ public class SimHttp implements HttpHandler
 		}));
 		server.createContext("/",this);
 		server.start();
+	}
+
+	/**
+	 * Whether a request's Host header names this computer.  This is what stops
+	 * a web page on some other site from reaching the sim through your
+	 * browser by pointing its own domain name at this address (DNS
+	 * rebinding).  On loopback only localhost names pass; on the network,
+	 * plain IP addresses and this computer's own name do too.
+	 * @param header the Host header
+	 * @return true if the request may proceed
+	 */
+	protected boolean hostAllowed(final String header)
+	{
+		if(header==null)
+			return false;
+		String host=header.trim().toLowerCase();
+		if(host.startsWith("["))
+		{
+			final int end=host.indexOf(']');
+			if(end<0)
+				return false;
+			host=host.substring(1,end);
+			return lan||host.equals("::1");
+		}
+		final int colon=host.lastIndexOf(':');
+		if(colon>=0)
+			host=host.substring(0,colon);
+		if(host.equals("localhost")||host.startsWith("127."))
+			return true;
+		if(!lan)
+			return false;
+		if(host.matches("\\d{1,3}(\\.\\d{1,3}){3}"))
+			return true;
+		return myNames.contains(host);
 	}
 
 	protected static String readBody(final HttpExchange ex) throws IOException
@@ -256,6 +319,26 @@ public class SimHttp implements HttpHandler
 		}
 		if(path.equals("/api/sample"))
 			return sampler.run(body);
+		if(path.equals("/api/fight"))
+			return fighter.fight(body);
+		if(path.equals("/api/forge"))
+			return forge.meta();
+		if(path.equals("/api/compare"))
+			return forge.compare(body);
+		if(path.equals("/api/census"))
+			return census.data();
+		if(path.equals("/api/party"))
+			return party.party(body);
+		if(path.equals("/api/script"))
+			return script.run(body);
+		if(path.equals("/api/remort"))
+			return census.remortRewards();
+		if(path.equals("/api/census/status"))
+			return census.status();
+		if(path.equals("/api/census/start"))
+			return census.start((body==null)?SimWorld.obj():body);
+		if(path.equals("/api/census/step"))
+			return census.step((body==null)?SimWorld.obj():body);
 		throw new SimException("No such endpoint: "+path);
 	}
 
@@ -264,10 +347,9 @@ public class SimHttp implements HttpHandler
 	{
 		try
 		{
-			final String host=ex.getRequestHeaders().getFirst("Host");
-			if((host==null)||(!(host.startsWith("127.0.0.1")||host.startsWith("localhost"))))
+			if(!hostAllowed(ex.getRequestHeaders().getFirst("Host")))
 			{
-				sendError(ex,403,"Local use only.");
+				sendError(ex,403,lan?"Use this computer's IP address or name to reach the sim.":"Local use only.");
 				return;
 			}
 			final String path=ex.getRequestURI().getPath();

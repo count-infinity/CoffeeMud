@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoffeeMud Ability Synergies</title>
+<style>
+:root {
+	color-scheme: light;
+	--page: #f9f9f7;
+	--surface: #fcfcfb;
+	--sunken: #f0efec;
+	--ink: #0b0b0b;
+	--ink-2: #52514e;
+	--muted: #898781;
+	--grid: #e1e0d9;
+	--axis: #c3c2b7;
+	--border: rgba(11,11,11,0.10);
+	--border-strong: rgba(11,11,11,0.22);
+	--series-1: #2a78d6;
+	--series-2: #c2571a;
+	--accent: #256abf;
+	--accent-ink: #ffffff;
+	--warn-bg: #fdf3dc;
+	--warn-ink: #5c4300;
+	--bad-ink: #a12727;
+	--good-ink: #006300;
+	--radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		color-scheme: dark;
+		--page: #0d0d0d;
+		--surface: #1a1a19;
+		--sunken: #242422;
+		--ink: #f0efec;
+		--ink-2: #c3c2b7;
+		--muted: #898781;
+		--grid: #2c2c2a;
+		--axis: #383835;
+		--border: rgba(255,255,255,0.10);
+		--border-strong: rgba(255,255,255,0.24);
+		--series-1: #3987e5;
+		--series-2: #e0823f;
+		--accent: #3987e5;
+		--accent-ink: #0d0d0d;
+		--warn-bg: #3a2f10;
+		--warn-ink: #f5dfa3;
+		--bad-ink: #e66767;
+		--good-ink: #0ca30c;
+	}
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header.top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 14px 20px 10px; }
+header.top h1 { font-size: 18px; margin: 0; font-weight: 650; }
+header.top .ver { color: var(--muted); font-size: 12px; }
+a { color: var(--accent); }
+main { padding: 0 20px 48px; max-width: 1320px; }
+@media (max-width: 700px) { main { padding: 0 16px 32px; } }
+section.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+section.card > h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 10px; font-weight: 650; }
+h3 { font-size: 13px; margin: 16px 0 6px; font-weight: 650; }
+.hint { color: var(--ink-2); font-size: 12.5px; margin: 6px 0; max-width: 78ch; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+button:hover { background: var(--sunken); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; padding: 7px 18px; }
+button:disabled { opacity: .55; cursor: default; }
+button.linkish { border: 0; background: none; padding: 0; text-align: left; color: inherit; font-weight: 550; }
+button.linkish:hover { background: none; text-decoration: underline; }
+input[type=text], input[type=number], select { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 7px; min-width: 0; }
+input[type=number] { width: 70px; font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
+label.check { display: inline-flex; gap: 6px; align-items: center; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.chip { border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 10px; background: var(--surface); cursor: pointer; font-size: 12.5px; }
+.chip[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 14px; flex-wrap: wrap; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 12px; color: var(--ink-2); }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 5px 12px 5px 0; vertical-align: top; }
+th { font-size: 11.5px; color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th.sortable { cursor: pointer; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid var(--border); }
+.sub { color: var(--muted); font-size: 11.5px; }
+.note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 7px 10px; margin: 8px 0; font-size: 12.5px; max-width: 90ch; }
+.error { color: var(--bad-ink); }
+.empty { color: var(--ink-2); padding: 18px 4px; }
+.good { color: var(--good-ink); font-weight: 600; }
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+.chanlist { display: flex; flex-direction: column; gap: 1px; max-height: 76vh; overflow: auto; scrollbar-width: thin; }
+.chanlist h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 3px; font-weight: 650; }
+.chanlist button { border: 0; background: none; border-radius: 6px; padding: 5px 8px; display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+.chanlist button[aria-current=true] { background: var(--sunken); font-weight: 600; }
+.chanlist button .n { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 400; }
+.graph svg { display: block; width: 100%; height: auto; }
+.graph .link { fill: none; stroke: var(--axis); stroke-opacity: .75; }
+.graph .link.setup { stroke: var(--series-2); stroke-opacity: .55; }
+.graph .link.payoff { stroke: var(--series-1); stroke-opacity: .55; }
+.graph .node { cursor: pointer; }
+.graph .node text { fill: var(--ink); font-size: 12.5px; }
+.graph .node text.sub { fill: var(--muted); font-size: 11px; }
+.graph .node:hover text.name { text-decoration: underline; }
+.graph .hub rect { fill: var(--sunken); stroke: var(--border-strong); }
+.graph .hub text { fill: var(--ink); font-size: 13px; font-weight: 650; }
+.graph .dot.setup { fill: var(--series-2); }
+.graph .dot.payoff { fill: var(--series-1); }
+.graph .colhead { fill: var(--ink-2); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; font-weight: 650; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin: 4px 0 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+dialog { border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 18px 20px; width: min(760px, calc(100vw - 32px)); max-height: 88vh; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog h2 { margin: 0 0 2px; font-size: 17px; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin: 8px 0; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+progress { width: 260px; }
+</style>
+</head>
+<body>
+<header class="top">
+	<h1>Ability synergies</h1>
+	<a href="/">Back to the combat sim</a>
+	<span class="ver" id="ver"></span>
+</header>
+<main>
+	<div id="app"></div>
+</main>
+<dialog id="dlg"></dialog>
+
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+function h(tag, attrs, ...kids) {
+	const el = document.createElement(tag);
+	for (const k in (attrs || {})) {
+		const v = attrs[k];
+		if (v === null || v === undefined || v === false) continue;
+		if (k === "class") el.className = v;
+		else if (k.startsWith("on")) el.addEventListener(k.substring(2), v);
+		else if (k === "value") el.value = v;
+		else if (k === "checked") el.checked = !!v;
+		else if (k === "disabled" || k === "selected") el[k] = !!v;
+		else el.setAttribute(k, v === true ? "" : v);
+	}
+	for (const kid of kids.flat(3)) {
+		if (kid === null || kid === undefined || kid === false) continue;
+		el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+	}
+	return el;
+}
+/** Replaces an element's children, accepting nested lists and skipping blanks the way h() does. */
+function put(el, ...kids) { el.replaceChildren(...Array.from(h("div", null, ...kids).childNodes)); }
+const SVGNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...kids) {
+	const el = document.createElementNS(SVGNS, tag);
+	for (const k in (attrs || {})) {
+		const v = attrs[k];
+		if (v === null || v === undefined || v === false) continue;
+		if (k.startsWith("on")) el.addEventListener(k.substring(2), v);
+		else el.setAttribute(k, v);
+	}
+	for (const kid of kids.flat()) {
+		if (kid === null || kid === undefined || kid === false) continue;
+		el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+	}
+	return el;
+}
+const SNAP = new URLSearchParams(location.search).has("snap"); // test hook: synchronous requests so a headless screenshot sees the finished page
+function api(path, body) {
+	const opts = body === undefined ? {} : { method: "POST", headers: { "X-Sim": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+	if (SNAP) {
+		const x = new XMLHttpRequest();
+		x.open(opts.method || "GET", path, false);
+		if (opts.headers) for (const k in opts.headers) x.setRequestHeader(k, opts.headers[k]);
+		x.send(opts.body);
+		const d = JSON.parse(x.responseText);
+		return d.error ? Promise.reject(new Error(d.error)) : Promise.resolve(d);
+	}
+	return fetch(path, opts).then(r => r.json().catch(() => ({ error: "The sim returned something unreadable (" + r.status + ")." })))
+		.then(d => { if (d.error) throw new Error(d.error); return d; },
+			e => { throw new Error(e.message === "Failed to fetch" ? "Can't reach the sim. Is sim.sh still running?" : e.message); });
+}
+function fmt(n, digits) {
+	if (n === null || n === undefined || Number.isNaN(n)) return "–";
+	return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits === undefined ? 0 : digits });
+}
+function signed(n, digits) { return (n > 0 ? "+" : "−") + fmt(Math.abs(n), digits); }
+function store(key, val) {
+	try {
+		if (val === undefined) { const v = localStorage.getItem("cmsyn." + key); return v ? JSON.parse(v) : null; }
+		localStorage.setItem("cmsyn." + key, JSON.stringify(val));
+	} catch (e) { }
+	return null;
+}
+
+/* ---------- what the engine's names mean ---------- */
+const SAVE_NAMES = {
+	FIRE: "fire", COLD: "cold", ELECTRICITY: "electricity", ACID: "acid", GAS: "gas", WATER: "water",
+	MIND: "mind", UNDEAD: "undead", POISON: "poison", DISEASE: "disease", PARALYSIS: "paralysis",
+	JUSTICE: "physical tricks", GENERAL: "general", TRAPS: "traps", POLYMORPH: "polymorph",
+	MAGIC: "all magic", SAVESPELLS: "spells", SAVEPRAYERS: "prayers", SAVESONGS: "songs", SAVECHANTS: "chants",
+	SAVEBLUNT: "blunt weapons", SAVEPIERCE: "piercing weapons", SAVESLASH: "slashing weapons",
+	DOUBT: "doubt", DETECTION: "being detected", OVERLOOKING: "overlooking"
+};
+const KIND_SAVE = { SPELL: "SAVESPELLS", PRAYER: "SAVEPRAYERS", SONG: "SAVESONGS", CHANT: "SAVECHANTS" };
+const WEAPON_SAVE = { BASHING: "SAVEBLUNT", PIERCING: "SAVEPIERCE", SLASHING: "SAVESLASH" };
+const ELEMENT_ORDER = ["FIRE", "COLD", "ELECTRICITY", "ACID", "GAS", "WATER", "MIND", "UNDEAD", "POISON", "DISEASE", "PARALYSIS", "JUSTICE"];
+const BROAD_ORDER = ["MAGIC", "SAVESPELLS", "SAVEPRAYERS", "SAVECHANTS", "SAVESONGS", "SAVEBLUNT", "SAVEPIERCE", "SAVESLASH"];
+const CONDITIONS = {
+	sleeping: { label: "Target asleep", flag: "ISSLEEPING", side: "target" },
+	sitting: { label: "Target knocked down", flag: "ISSITTING", side: "target" },
+	blind: { label: "Target blinded", flag: "CANNOTSEE", side: "target" },
+	hidden: { label: "You are hidden", flag: "ISHIDDEN", side: "caster" }
+};
+const FLAG_NAMES = {
+	ISSLEEPING: "asleep", ISSITTING: "knocked down", CANNOTSEE: "blind", ISHIDDEN: "hidden", ISINVISIBLE: "invisible",
+	ISFLYING: "flying", CANNOTMOVE: "can't move", CANNOTHEAR: "deaf", CANNOTSPEAK: "silenced", ISSNEAKING: "sneaking",
+	ISBOUND: "bound", ISPARALYZED: "paralyzed", CANSEEHIDDEN: "sees hidden", CANSEEINVISIBLE: "sees invisible",
+	CANSEEDARK: "sees in the dark", CANSEEINFRARED: "infravision", ISSWIMMING: "swimming", ISCLIMBING: "climbing",
+	ISGLOWING: "glowing", ISLIGHTSOURCE: "gives light", ISGOOD: "good aura", ISEVIL: "evil aura", ISBONUS: "magical aura",
+	CANNOTBREATHE: "can't breathe", CANNOTTASTE: "can't taste", CANNOTSMELL: "can't smell", ISFALLING: "falling",
+	CANSEESNEAKERS: "sees sneakers", CANSEEEVIL: "sees evil", CANSEEGOOD: "sees good", CANSEEBONUS: "sees magic",
+	ISUNSEEN: "unseen", ISDARK: "dark", ISGOLEM: "golem-like", CANNOTTRACK: "can't track", CANNOTAUTOATTACK: "can't auto-attack",
+	CANNOTCONCENTRATE: "can't concentrate", ISCLOAKED: "cloaked", ISUNATTACKABLE: "can't be attacked", ISCAMOUFLAGED: "camouflaged"
+};
+const STAT_NAMES = {
+	DEFENCE: "defence", PROWESS: "attack", DAMAGE: "damage", SPEED: "attacks per round", MAXHP: "max hit points",
+	MAXMANA: "max mana", MAXMOVE: "max movement", LEVEL: "level", STRENGTH: "strength", INTELLIGENCE: "intelligence",
+	DEXTERITY: "dexterity", CONSTITUTION: "constitution", CHARISMA: "charisma", WISDOM: "wisdom"
+};
+const TICK_SECONDS = 4;
+/** Damage in one use beyond which the ability is treated as killing outright. */
+const LETHAL = 20000;
+/** Save a target with ordinary stats has before anything is done to it. */
+const ORDINARY_SAVE = 10;
+
+/* ---------- state ---------- */
+const S = {
+	data: null, model: null, error: "", building: null,
+	tab: store("tab") || "channels",
+	base: store("base") || "",
+	levels: store("levels") || {},
+	channel: store("channel") || "save:FIRE",
+	q: "", sort: {}, unlearned: false
+};
+
+/* ---------- the model ---------- */
+/**
+ * What the engine does with damage from an ability when the target's saves
+ * against it total c (see MUDFight.checkDamageSaves): with |c|% chance the
+ * damage is scaled by (100-c)/100.  So -100 always doubles it, -50 adds half
+ * again half the time, and +50 halves it half the time.
+ */
+function damageFactor(c) {
+	c = Math.max(-100, Math.min(100, c));
+	return 1 - (Math.abs(c) / 100) * (c / 100);
+}
+function gainFrom(delta) { return damageFactor(ORDINARY_SAVE + delta) / damageFactor(ORDINARY_SAVE); }
+/** Saves that start from an attribute, so an ordinary target has about ten in each. */
+const ATTRIBUTE_SAVES = new Set(["FIRE", "COLD", "ELECTRICITY", "ACID", "GAS", "WATER", "MIND", "UNDEAD", "POISON", "DISEASE", "PARALYSIS", "JUSTICE", "MAGIC", "GENERAL"]);
+/**
+ * How much one ability's save cuts multiply another's damage.  The saves that
+ * apply to each part of the damage are added together before the engine caps
+ * them, so cuts to the fire, magic and spell saves count once, not three times.
+ */
+function pairGain(setter, payoff) {
+	if (!setter.cuts || !setter.cuts.size || !payoff.parts || !payoff.parts.length) return { ratio: 1, through: [] };
+	let ratio = 0;
+	const through = new Set();
+	for (const part of payoff.parts) {
+		let base = 0, cut = 0;
+		for (const sv of part.saves) {
+			if (ATTRIBUTE_SAVES.has(sv)) base += ORDINARY_SAVE;
+			if (setter.cuts.has(sv)) { cut += setter.cuts.get(sv); through.add(sv); }
+		}
+		ratio += part.share * damageFactor(base + cut) / damageFactor(base);
+	}
+	return { ratio, through: Array.from(through) };
+}
+
+function buildModel(data) {
+	const byId = new Map();
+	const classById = new Map(data.classes.map(c => [c.id, c]));
+	const abilities = [];
+	for (const row of data.abilities) {
+		const a = {
+			id: row.id, name: row.name, type: row.type, domain: row.domain, quality: row.quality, flags: row.flags || [],
+			passive: !!row.passive, help: row.help || "", refs: row.refs || [], dmgHook: !!row.dmgHook, healHook: !!row.healHook,
+			skipped: row.skipped || "", failed: row.failed || "", error: row.error || "", probe: row.probe || null,
+			classes: (row.classes || []).filter(c => classById.has(c[0]) && classById.get(c[0]).playable).map(c => ({ id: c[0], level: c[1], gained: !!c[2] })),
+			uses: new Map(), sets: [], needs: [], base: 0
+		};
+		a.classes.sort((x, y) => x.level - y.level);
+		const p = a.probe;
+		if (p) {
+			const su = p.setups || {};
+			const peace = su.peace || { ok: 0, n: 1, dmg: 0 };
+			const combat = su.combat || { ok: 0, n: 1, dmg: 0 };
+			// a hit for more than any target has is a kill, not a damage figure
+			const val = r => (r && r.dmg < LETHAL) ? r.dmg : 0;
+			a.lethal = Object.keys(su).some(k => su[k].dmg >= LETHAL);
+			a.base = Math.max(val(peace), val(combat));
+			a.when = (peace.ok > 0 && combat.ok === 0 && su.combat) ? "Not in close combat" : ((combat.ok > 0 && peace.ok === 0) ? "Only during a fight" : "");
+			// which saves its damage is checked against, with the share of damage going through each
+			let total = 0;
+			for (const d of p.damage) total += d.hits * d.mean;
+			a.parts = [];
+			a.cuts = new Map();
+			for (const d of (a.lethal ? [] : p.damage)) {
+				const share = total > 0 ? (d.hits * d.mean) / total : 0;
+				const chans = [];
+				if (d.by === "WEAPON") {
+					chans.push("weapon");
+					if (WEAPON_SAVE[d.element]) chans.push("save:" + WEAPON_SAVE[d.element]);
+				} else {
+					if (d.element !== "NONE") chans.push("save:" + d.element);
+					if (KIND_SAVE[d.by]) { chans.push("save:MAGIC"); chans.push("save:" + KIND_SAVE[d.by]); }
+				}
+				for (const ch of chans) a.uses.set(ch, (a.uses.get(ch) || 0) + share);
+				a.parts.push({ share, saves: chans.filter(ch => ch.startsWith("save:")).map(ch => ch.substring(5)) });
+			}
+			a.lands = (p.resists || []).map(r => "save:" + r);
+			// what it does to the target that something else can use
+			const ts = (p.target && p.target.stats) || {};
+			const cs = (p.caster && p.caster.stats) || {};
+			const dur = side => { const fx = (p[side] && p[side].effects) || {}; let best = null; for (const k in fx) { if (best === null || fx[k] > best || fx[k] < 0) best = fx[k] < 0 ? -1 : (best === -1 ? -1 : Math.max(best, fx[k])); } return best; };
+			a.durTarget = dur("target");
+			a.durCaster = dur("caster");
+			for (const k in ts) {
+				if (SAVE_NAMES[k] && ts[k] <= -5 && k !== "DETECTION" && k !== "OVERLOOKING")
+				{
+					a.sets.push({ ch: "save:" + k, delta: ts[k], text: SAVE_NAMES[k] + " save " + signed(ts[k]), gain: gainFrom(ts[k]) });
+					a.cuts.set(k, ts[k]);
+				}
+			}
+			if (ts.DEFENCE < 0) a.sets.push({ ch: "weapon", delta: ts.DEFENCE, text: "target's defence " + signed(ts.DEFENCE), strength: -ts.DEFENCE });
+			if (cs.PROWESS > 0) a.sets.push({ ch: "weapon", delta: cs.PROWESS, text: "your attack " + signed(cs.PROWESS), strength: cs.PROWESS });
+			if (cs.DAMAGE > 0) a.sets.push({ ch: "weapon", delta: cs.DAMAGE, text: "your damage " + signed(cs.DAMAGE), strength: cs.DAMAGE * 5 });
+			if (cs.SPEED > 0) a.sets.push({ ch: "weapon", delta: cs.SPEED, text: signed(cs.SPEED, 2) + " attacks per round", strength: cs.SPEED * 200 });
+			for (const key in CONDITIONS) {
+				const c = CONDITIONS[key];
+				const gains = (p[c.side] && p[c.side].gains) || [];
+				if (gains.indexOf(c.flag) >= 0) a.sets.push({ ch: "cond:" + key, text: c.side === "target" ? "leaves the target " + FLAG_NAMES[c.flag] : "leaves you " + FLAG_NAMES[c.flag], strength: 1 });
+				const r = su[key];
+				if (r) {
+					if (peace.ok === 0 && combat.ok === 0 && r.ok > 0)
+						a.needs.push({ ch: "cond:" + key, kind: "needs", dmg: val(r), text: a.lethal ? "only works then, and kills outright" : "only works then" });
+					else if (!a.lethal && r.ok > 0 && r.dmg > a.base * 1.5 && r.dmg - a.base > 25)
+						a.needs.push({ ch: "cond:" + key, kind: "boost", dmg: r.dmg, ratio: a.base > 0 ? r.dmg / a.base : null, text: a.base > 0 ? "×" + fmt(r.dmg / a.base, 1) + " damage then" : "only does damage then" });
+				}
+			}
+		}
+		// an ability that only works under a condition is worth what it does then
+		a.strike = a.base;
+		if (!(a.base > 0)) for (const n of a.needs) a.strike = Math.max(a.strike, n.dmg || 0);
+		byId.set(a.id, a);
+		abilities.push(a);
+	}
+	// channels
+	const channels = new Map();
+	const chan = (id, label, group, blurb) => { if (!channels.has(id)) channels.set(id, { id, label, group, blurb, setups: [], payoffs: [], lands: [] }); return channels.get(id); };
+	for (const e of ELEMENT_ORDER) chan("save:" + e, cap(SAVE_NAMES[e]), "Damage types and saves", "Lowering a target's save against " + SAVE_NAMES[e] + " raises the damage it takes from that source, up to double, and makes abilities it could resist with that save land more often.");
+	for (const e of BROAD_ORDER) chan("save:" + e, cap(SAVE_NAMES[e]), "Broad saves", "These saves are added to the damage-type save, so lowering one raises damage from every ability of that kind.");
+	chan("weapon", "Weapon attacks", "Weapons", "Anything that makes weapon hits land more often, hit harder, or come more often improves ordinary attacks and every skill that strikes with the weapon. Cuts to the target's save against blunt, piercing or slashing weapons, listed under Broad saves, multiply weapon damage as well.");
+	for (const key in CONDITIONS) chan("cond:" + key, CONDITIONS[key].label, "Conditions", "Abilities on the right either need this condition or were measured doing much more damage under it.");
+	for (const a of abilities) {
+		for (const st of a.sets) { const c = channels.get(st.ch) || chan(st.ch, cap(SAVE_NAMES[st.ch.substring(5)] || st.ch), "Other saves", ""); c.setups.push({ a, st }); }
+		for (const [ch, share] of a.uses) { const c = channels.get(ch); if (c && a.strike > 0) c.payoffs.push({ a, share, dmg: a.strike }); }
+		for (const n of a.needs) { const c = channels.get(n.ch); if (c) c.payoffs.push({ a, need: n, dmg: n.dmg, share: 1 }); }
+		for (const ch of (a.lands || [])) { const c = channels.get(ch); if (c && !(a.uses.has(ch) && a.strike > 0)) c.payoffs.push({ a, lands: true, dmg: 0, share: 0 }); }
+	}
+	return { byId, abilities, channels, classById, level: data.level };
+}
+function cap(t) { return t ? t.charAt(0).toUpperCase() + t.substring(1) : t; }
+
+/* ---------- who can use what ---------- */
+/** Class id to the levels taken in it, or null when everyone's abilities are shown. */
+function activeClasses() {
+	if (!S.base) return null;
+	const fam = S.data.classes.filter(c => c.playable && c.base === S.base).map(c => c.id);
+	const plan = new Map();
+	for (const id of fam) if (S.levels[id] > 0) plan.set(id, S.levels[id]);
+	if (!plan.size) for (const id of fam) plan.set(id, S.model.level);
+	return plan;
+}
+function planTotal() { let t = 0; for (const k in S.levels) t += S.levels[k] || 0; return t; }
+function learnable(a) {
+	const set = activeClasses();
+	if (!set) return S.unlearned || a.classes.length > 0;
+	return a.classes.some(c => set.has(c.id) && c.level <= set.get(c.id));
+}
+function classText(a, limit) {
+	const set = activeClasses();
+	let list = a.classes;
+	if (set) list = list.filter(c => set.has(c.id) && c.level <= set.get(c.id));
+	if (!list.length) return a.classes.length ? "" : "No class learns it";
+	const M = S.model;
+	const shown = list.slice(0, limit || 3).map(c => M.classById.get(c.id).name + " " + c.level);
+	return shown.join(", ") + (list.length > shown.length ? " and " + (list.length - shown.length) + " more" : "");
+}
+function matches(a) {
+	if (!S.q) return true;
+	const q = S.q.toLowerCase();
+	return a.name.toLowerCase().indexOf(q) >= 0 || a.id.toLowerCase().indexOf(q) >= 0 || a.domain.toLowerCase().indexOf(q) >= 0;
+}
+function lasts(ticks) {
+	if (ticks === null || ticks === undefined) return "";
+	if (ticks < 0) return "until ended";
+	if (ticks > 100000) return "until cured";
+	if (ticks <= 0) return "";
+	const sec = ticks * TICK_SECONDS;
+	return ticks + (ticks === 1 ? " round" : " rounds") + (sec >= 120 ? " (" + fmt(sec / 60) + " min)" : "");
+}
+function abilityButton(a, extra) {
+	return h("button", { class: "linkish", onclick: () => showAbility(a) }, a.name, extra || null);
+}
+function typeText(a) { return cap(a.type.toLowerCase()) + (a.domain && a.domain !== "NOTHING" ? " · " + a.domain.toLowerCase().replace(/_/g, " ") : ""); }
+
+/* ---------- controls ---------- */
+function controls() {
+	const bases = Array.from(new Set(S.data.classes.filter(c => c.playable).map(c => c.base))).sort();
+	const fam = S.base ? S.data.classes.filter(c => c.playable && c.base === S.base) : [];
+	return h("section", { class: "card" },
+		h("h2", null, "Whose abilities"),
+		h("div", { class: "row" },
+			h("label", { class: "f" }, h("span", null, "Class family"),
+				h("select", { onchange: e => { S.base = e.target.value; S.levels = {}; store("base", S.base); store("levels", {}); render(); } },
+					h("option", { value: "" }, "Everyone"),
+					bases.map(b => h("option", { value: b, selected: b === S.base }, b)))),
+			h("label", { class: "f" }, h("span", null, "Find an ability"),
+				h("input", { type: "text", value: S.q, placeholder: "name or domain", oninput: e => { S.q = e.target.value; renderView(); } })),
+			!S.base ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.unlearned, onchange: e => { S.unlearned = e.target.checked; render(); } }), "Include abilities no player class learns") : null),
+		S.base ? [
+			h("h3", null, "Levels taken in each class"),
+			h("div", { class: "row" }, fam.map(c => h("label", { class: "f" }, h("span", null, c.name),
+				h("input", { type: "number", min: 0, max: S.model.level, value: S.levels[c.id] || "", placeholder: "0", onchange: e => { const n = Math.max(0, Math.min(S.model.level, Math.floor(Number(e.target.value) || 0))); if (n) S.levels[c.id] = n; else delete S.levels[c.id]; store("levels", S.levels); render(); } }))),
+				planTotal() ? h("button", { onclick: () => { S.levels = {}; store("levels", {}); render(); } }, "Clear") : null),
+			planTotal() ? h("p", { class: planTotal() > S.model.level ? "error" : "hint" }, "Total " + planTotal() + " of " + S.model.level + " levels." + (planTotal() > S.model.level ? " That is more than a character can have." : "")) : null
+		] : null,
+		h("p", { class: "hint" }, S.base
+			? "A character takes levels only in the classes of one family, so this limits both halves of every pairing to what one " + S.base + " character could learn. Enter levels to see what a particular split unlocks; left empty, every class in the family counts at level " + S.model.level + "."
+			: "Showing every pairing, including ones that need two characters of different class families."));
+}
+
+/* ---------- channels view (the graph) ---------- */
+function channelCounts(c) {
+	const setups = c.setups.filter(x => learnable(x.a) && matches(x.a));
+	const payoffs = c.payoffs.filter(x => learnable(x.a) && matches(x.a));
+	return { setups, payoffs };
+}
+function viewChannels() {
+	const M = S.model;
+	const groups = new Map();
+	for (const c of M.channels.values()) {
+		const { setups, payoffs } = channelCounts(c);
+		if (!groups.has(c.group)) groups.set(c.group, []);
+		groups.get(c.group).push({ c, ns: setups.length, np: payoffs.length });
+	}
+	if (!M.channels.has(S.channel)) S.channel = "save:FIRE";
+	const list = h("nav", { class: "chanlist", "aria-label": "Channels" });
+	for (const [g, items] of groups) {
+		const live = items.filter(i => i.ns + i.np > 0 || i.c.id === S.channel);
+		if (!live.length) continue;
+		list.append(h("h4", null, g));
+		for (const i of live)
+			list.append(h("button", { "aria-current": String(i.c.id === S.channel), onclick: () => { S.channel = i.c.id; store("channel", S.channel); renderView(); } },
+				h("span", null, i.c.label), h("span", { class: "n", title: i.ns + " set it up, " + i.np + " use it" }, i.ns + " → " + i.np)));
+	}
+	const c = M.channels.get(S.channel);
+	const { setups, payoffs } = channelCounts(c);
+	const isSave = c.id.startsWith("save:");
+	const isCond = c.id.startsWith("cond:");
+	setups.sort((x, y) => isSave ? x.st.delta - y.st.delta : (y.st.strength || 0) - (x.st.strength || 0));
+	payoffs.sort((x, y) => y.dmg * y.share - x.dmg * x.share);
+	const bestFor = x => { let b = 1; for (const su of setups) b = Math.max(b, pairGain(su.a, x.a).ratio); return b; };
+	const right = h("div", null,
+		h("section", { class: "card" },
+			h("h2", null, c.label),
+			h("p", { class: "hint" }, c.blurb),
+			(!setups.length || !payoffs.length) ? h("p", { class: "empty" }, !setups.length && !payoffs.length ? "Nothing here for this selection." : (!setups.length ? "Nothing in this selection sets this up, so the abilities below have no partner here." : "Nothing in this selection takes advantage of this.")) : null,
+			graph(c, setups, payoffs),
+			h("div", { class: "legend" }, h("span", null, h("i", { style: "background:var(--series-2)" }), "Sets it up"), h("span", null, h("i", { style: "background:var(--series-1)" }), isCond ? "Needs or gains from it" : "Uses it"))),
+		h("section", { class: "card" },
+			h("h2", null, "Sets it up (" + setups.length + ")"),
+			setups.length ? h("div", { class: "scroll" }, h("table", null,
+				h("thead", null, h("tr", null, h("th", null, "Ability"), h("th", null, "What it does"), isSave ? h("th", { class: "num" }, "Damage becomes") : null, h("th", null, "Lasts"), h("th", null, "Who"))),
+				h("tbody", null, setups.map(x => h("tr", null,
+					h("td", null, abilityButton(x.a), h("div", { class: "sub" }, typeText(x.a))),
+					h("td", null, x.st.text),
+					isSave ? h("td", { class: "num" }, "×" + fmt(x.st.gain, 2)) : null,
+					h("td", null, lasts(x.st.text.indexOf("your ") === 0 || x.st.text.indexOf("leaves you") === 0 || x.st.text.indexOf("attacks per") > 0 ? x.a.durCaster : x.a.durTarget)),
+					h("td", { class: "sub" }, classText(x.a))))))) : h("p", { class: "empty" }, "None."),
+			isSave ? h("p", { class: "hint" }, "“Damage becomes” is the average for a target with ordinary saves. Several of these add together, up to a save of −100, which always doubles the damage.") : null),
+		h("section", { class: "card" },
+			h("h2", null, (isCond ? "Needs or gains from it" : "Uses it") + " (" + payoffs.length + ")"),
+			payoffs.length ? h("div", { class: "scroll" }, h("table", null,
+				h("thead", null, h("tr", null, h("th", null, "Ability"), h("th", { class: "num" }, isCond ? "Damage then" : "Damage alone"), isSave && setups.length ? h("th", { class: "num" }, "With the best setup") : null, isCond ? h("th", null, "Effect") : null, h("th", null, "When"), h("th", null, "Who"))),
+				h("tbody", null, payoffs.slice(0, 80).map(x => h("tr", null,
+					h("td", null, abilityButton(x.a), h("div", { class: "sub" }, typeText(x.a))),
+					h("td", { class: "num" }, x.lands ? h("span", { class: "sub" }, "lands more often") : fmt(x.dmg)),
+					isSave && setups.length ? h("td", { class: "num" }, x.lands ? "" : [fmt(x.dmg * bestFor(x)), h("span", { class: "sub" }, " ×" + fmt(bestFor(x), 2))]) : null,
+					isCond ? h("td", null, x.need.text) : null,
+					h("td", { class: "sub" }, x.a.when),
+					h("td", { class: "sub" }, classText(x.a))))))) : h("p", { class: "empty" }, "None."),
+			payoffs.length > 80 ? h("p", { class: "hint" }, "Showing the 80 strongest of " + payoffs.length + ".") : null,
+			isSave && payoffs.some(x => x.lands) ? h("p", { class: "hint" }, "“Lands more often”: the target resists these with this save. The chance to resist is the save plus the square of the level gap, kept between 5% and 95%, so lowering the save matters most against targets above your level.") : null));
+	return h("div", { class: "layout" }, h("section", { class: "card" }, h("h2", null, "Channels"), h("p", { class: "hint" }, "Set-ups → users"), list), right);
+}
+
+function graph(c, setups, payoffs) {
+	const MAXN = 12;
+	const L = setups.slice(0, MAXN), R = payoffs.slice(0, MAXN);
+	if (!L.length && !R.length) return null;
+	const rowH = 34, top = 30, W = 980;
+	const rows = Math.max(L.length, R.length, 1);
+	const H = top + rows * rowH + (setups.length > MAXN || payoffs.length > MAXN ? 22 : 6);
+	const xL = 300, xHubL = 420, xHubR = 560, xR = 680;
+	const yOf = (i, n) => top + (rows * rowH - n * rowH) / 2 + i * rowH + rowH / 2;
+	const hubY = top + rows * rowH / 2;
+	const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Abilities that set up " + c.label + " on the left, abilities that use it on the right" });
+	svg.append(s("text", { class: "colhead", x: xL, y: 14, "text-anchor": "end" }, "Sets it up"), s("text", { class: "colhead", x: xR, y: 14 }, c.id.startsWith("cond:") ? "Needs or gains from it" : "Uses it"));
+	const maxS = Math.max(1, ...L.map(x => x.st.gain ? x.st.gain - 1 : (x.st.strength || 1)));
+	const maxP = Math.max(1, ...R.map(x => x.dmg * x.share));
+	L.forEach((x, i) => {
+		const y = yOf(i, L.length);
+		const w = 1.5 + 6 * ((x.st.gain ? x.st.gain - 1 : (x.st.strength || 1)) / maxS);
+		svg.append(s("path", { class: "link setup", d: "M" + (xL + 8) + "," + y + " C" + (xL + 70) + "," + y + " " + (xHubL - 60) + "," + hubY + " " + xHubL + "," + hubY, "stroke-width": w.toFixed(1) }));
+		svg.append(s("g", { class: "node", tabindex: 0, role: "button", onclick: () => showAbility(x.a), onkeydown: e => { if (e.key === "Enter") showAbility(x.a); } },
+			s("circle", { class: "dot setup", cx: xL + 4, cy: y, r: 4 }),
+			s("text", { class: "name", x: xL - 8, y: y - 2, "text-anchor": "end" }, x.a.name),
+			s("text", { class: "sub", x: xL - 8, y: y + 12, "text-anchor": "end" }, x.st.text)));
+	});
+	R.forEach((x, i) => {
+		const y = yOf(i, R.length);
+		const w = 1.2 + 6 * (x.dmg * x.share / maxP);
+		svg.append(s("path", { class: "link payoff", d: "M" + xHubR + "," + hubY + " C" + (xHubR + 60) + "," + hubY + " " + (xR - 70) + "," + y + " " + (xR - 8) + "," + y, "stroke-width": w.toFixed(1) }));
+		svg.append(s("g", { class: "node", tabindex: 0, role: "button", onclick: () => showAbility(x.a), onkeydown: e => { if (e.key === "Enter") showAbility(x.a); } },
+			s("circle", { class: "dot payoff", cx: xR - 4, cy: y, r: 4 }),
+			s("text", { class: "name", x: xR + 8, y: y - 2 }, x.a.name),
+			s("text", { class: "sub", x: xR + 8, y: y + 12 }, x.lands ? "lands more often" : x.need ? x.need.text + (x.dmg > 0 ? " · " + fmt(x.dmg) + " damage" : "") : fmt(x.dmg) + " damage" + (x.share < 0.995 ? ", " + fmt(x.share * 100) + "% through this" : ""))));
+	});
+	svg.append(s("g", { class: "hub" }, s("rect", { x: xHubL, y: hubY - 17, width: xHubR - xHubL, height: 34, rx: 8 }), s("text", { x: (xHubL + xHubR) / 2, y: hubY + 4.5, "text-anchor": "middle" }, c.label)));
+	if (setups.length > MAXN) svg.append(s("text", { class: "node", x: xL - 8, y: H - 6, "text-anchor": "end", style: "fill:var(--muted);font-size:11px" }, "and " + (setups.length - MAXN) + " more below"));
+	if (payoffs.length > MAXN) svg.append(s("text", { class: "node", x: xR + 8, y: H - 6, style: "fill:var(--muted);font-size:11px" }, "and " + (payoffs.length - MAXN) + " more below"));
+	return h("div", { class: "graph scroll" }, h("div", { style: "min-width:760px" }, svg));
+}
+
+/* ---------- best pairings ---------- */
+function viewCombos() {
+	const M = S.model;
+	const rows = [];
+	const cutters = M.abilities.filter(a => a.cuts && a.cuts.size && learnable(a));
+	const dealers = M.abilities.filter(a => a.strike > 0 && a.parts && a.parts.length && learnable(a));
+	for (const su of cutters) for (const p of dealers) {
+		if (su === p) continue;
+		const g = pairGain(su, p);
+		if (g.ratio <= 1.02) continue;
+		const names = g.through.map(k => SAVE_NAMES[k]);
+		rows.push({ c: M.channels.get("save:" + g.through[0]), label: cap(names.slice(0, 2).join(" and ")) + (names.length > 2 ? " and " + (names.length - 2) + " more saves" : " save" + (names.length > 1 ? "s" : "")),
+			su, p, what: g.through.length > 3 ? "cuts " + g.through.length + " of its saves" : g.through.map(k => SAVE_NAMES[k] + " save " + signed(su.cuts.get(k))).join(", "),
+			alone: p.strike, withIt: p.strike * g.ratio, gain: p.strike * (g.ratio - 1), ratio: g.ratio, measured: false });
+	}
+	for (const c of M.channels.values()) {
+		const { setups, payoffs } = channelCounts(c);
+		if (c.id.startsWith("cond:")) {
+			const lvl = a => { const set = activeClasses(); const l = a.classes.filter(k => !set || set.has(k.id)); return l.length ? l[0].level : 999; };
+			const ways = setups.slice().sort((x, y) => lvl(x.a) - lvl(y.a));
+			for (const p of payoffs) {
+				const mine = ways.filter(su => su.a !== p.a);
+				if (!mine.length) continue;
+				rows.push({ c, su: mine[0].a, others: mine.slice(1).map(su => su.a), p: p.a, what: mine[0].st.text, alone: p.a.base, withIt: p.dmg, gain: p.dmg - p.a.base, ratio: p.a.base > 0 ? p.dmg / p.a.base : null, measured: true });
+			}
+		}
+	}
+	const q = S.q.toLowerCase();
+	let list = rows.filter(r => r.gain >= 1 && (!q || matches(r.su) || matches(r.p)));
+	list.sort((x, y) => y.gain - x.gain);
+	const total = list.length;
+	list = list.slice(0, 150);
+	return h("section", { class: "card" },
+		h("h2", null, "Strongest pairings by damage added"),
+		h("p", { class: "hint" }, "One ability sets something up and the other cashes it in. Damage is per use, cast as a level " + M.level + " character at a level " + M.level + " target with ordinary saves, with a plain weapon and every weapon swing made to land. Abilities that kill outright are left out. For damage types the gain is worked out from the save the first ability takes away. For conditions it was measured directly, with only a few tries each, so treat those as a lead to test in the sim, not a final number."),
+		total ? h("div", { class: "scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "First"), h("th", null, "Then"), h("th", null, "Through"), h("th", { class: "num" }, "Alone"), h("th", { class: "num" }, "Together"), h("th", { class: "num" }, "Gain"))),
+			h("tbody", null, list.map(r => h("tr", null,
+				h("td", null, abilityButton(r.su), h("div", { class: "sub" }, r.what + (classText(r.su, 2) ? " · " + classText(r.su, 2) : "")),
+					r.others && r.others.length ? h("div", { class: "sub" }, "or ", joinButtons(r.others.slice(0, 6)), r.others.length > 6 ? " and " + (r.others.length - 6) + " more" : "") : null),
+				h("td", null, abilityButton(r.p), h("div", { class: "sub" }, classText(r.p, 2))),
+				h("td", null, h("button", { class: "linkish", style: "font-weight:400", onclick: () => { S.channel = r.c.id; S.tab = "channels"; store("tab", S.tab); store("channel", S.channel); render(); } }, r.label || r.c.label)),
+				h("td", { class: "num" }, fmt(r.alone)),
+				h("td", { class: "num" }, fmt(r.withIt)),
+				h("td", { class: "num" }, h("span", { class: "good" }, "+" + fmt(r.gain)), r.ratio ? h("div", { class: "sub" }, "×" + fmt(r.ratio, 2) + (r.measured ? " measured" : "")) : h("div", { class: "sub" }, "only works then"))))))) : h("p", { class: "empty" }, "No pairings for this selection."),
+		total > 150 ? h("p", { class: "hint" }, "Showing the top 150 of " + fmt(total) + ". Narrow it with the class family or the search box.") : null);
+}
+
+/* ---------- staying alive ---------- */
+function viewSurvive() {
+	const M = S.model;
+	const mine = [], theirs = [];
+	for (const a of M.abilities) {
+		if (!a.probe || !learnable(a) || !matches(a)) continue;
+		const p = a.probe;
+		const cs = (p.caster && p.caster.stats) || {}, ts = (p.target && p.target.stats) || {};
+		const saves = Object.keys(cs).filter(k => SAVE_NAMES[k] && cs[k] > 0 && k !== "DETECTION" && k !== "OVERLOOKING").sort((x, y) => cs[y] - cs[x]);
+		const heal = (p.healSelf || 0) + (p.healTarget && a.quality !== "MALICIOUS" ? p.healTarget : 0);
+		const row = { a, def: cs.DEFENCE || 0, hp: cs.MAXHP || 0, heal, regen: p.regen || 0, saves, cs, score: 0 };
+		row.score = row.def * 3 + row.hp + heal + row.regen * 10 + saves.reduce((t, k) => t + cs[k], 0);
+		if (row.def > 0 || row.hp > 0 || heal > 0 || row.regen > 0 || saves.length || (a.dmgHook && a.quality.indexOf("BENEFICIAL") === 0)) mine.push(row);
+		const tg = (p.target && p.target.gains) || [];
+		const shut = tg.filter(f => ["ISSLEEPING", "ISSITTING", "CANNOTSEE", "CANNOTMOVE", "CANNOTSPEAK", "CANNOTHEAR", "ISBOUND", "ISPARALYZED", "CANNOTAUTOATTACK", "CANNOTCONCENTRATE"].indexOf(f) >= 0);
+		const t = { a, atk: ts.PROWESS || 0, dmg: ts.DAMAGE || 0, speed: ts.SPEED || 0, shut, score: 0 };
+		t.score = -t.atk - t.dmg * 5 - t.speed * 200 + shut.length * 150;
+		if (a.quality === "MALICIOUS" && (t.atk < 0 || t.dmg < 0 || t.speed < 0 || shut.length)) theirs.push(t);
+	}
+	const sortKey = S.sort.survive || "score";
+	mine.sort((x, y) => (y[sortKey] || 0) - (x[sortKey] || 0));
+	theirs.sort((x, y) => y.score - x.score);
+	const th = (key, label) => h("th", { class: "num sortable", "aria-sort": sortKey === key ? "descending" : null, onclick: () => { S.sort.survive = key; renderView(); } }, label + (sortKey === key ? " ▾" : ""));
+	return h("div", null,
+		h("section", { class: "card" },
+			h("h2", null, "Protect yourself (" + mine.length + ")"),
+			h("p", { class: "hint" }, "What each ability changed on the one it was cast on, as a level " + M.level + " character. Click a column to sort by it. Saves cut the damage you take from that source the same way lowered saves raise it; defence makes weapon attacks miss."),
+			mine.length ? h("div", { class: "scroll" }, h("table", null,
+				h("thead", null, h("tr", null, h("th", null, "Ability"), th("def", "Defence"), th("hp", "Max HP"), th("heal", "Heals"), th("regen", "Heals per round"), h("th", null, "Saves raised"), h("th", null, "Lasts"), h("th", null, "Who"))),
+				h("tbody", null, mine.slice(0, 200).map(r => h("tr", null,
+					h("td", null, abilityButton(r.a), h("div", { class: "sub" }, typeText(r.a) + (r.a.dmgHook ? " · changes damage directly, see its description" : ""))),
+					h("td", { class: "num" }, r.def ? signed(r.def) : ""),
+					h("td", { class: "num" }, r.hp ? signed(r.hp) : ""),
+					h("td", { class: "num" }, r.heal ? fmt(r.heal) : ""),
+					h("td", { class: "num" }, r.regen ? fmt(r.regen) : ""),
+					h("td", null, r.saves.slice(0, 5).map(k => SAVE_NAMES[k] + " " + signed(r.cs[k])).join(", ") + (r.saves.length > 5 ? " and " + (r.saves.length - 5) + " more" : "")),
+					h("td", { class: "sub" }, lasts(r.a.durCaster)),
+					h("td", { class: "sub" }, classText(r.a, 2))))))) : h("p", { class: "empty" }, "None for this selection.")),
+		h("section", { class: "card" },
+			h("h2", null, "Shut the enemy down (" + theirs.length + ")"),
+			theirs.length ? h("div", { class: "scroll" }, h("table", null,
+				h("thead", null, h("tr", null, h("th", null, "Ability"), h("th", null, "Leaves the target"), h("th", { class: "num" }, "Its attack"), h("th", { class: "num" }, "Its damage"), h("th", { class: "num" }, "Its attacks per round"), h("th", null, "Lasts"), h("th", null, "Resisted with"), h("th", null, "Who"))),
+				h("tbody", null, theirs.slice(0, 200).map(r => h("tr", null,
+					h("td", null, abilityButton(r.a), h("div", { class: "sub" }, typeText(r.a))),
+					h("td", null, r.shut.map(f => FLAG_NAMES[f] || f).join(", ")),
+					h("td", { class: "num" }, r.atk ? signed(r.atk) : ""),
+					h("td", { class: "num" }, r.dmg ? signed(r.dmg) : ""),
+					h("td", { class: "num" }, r.speed ? signed(r.speed, 2) : ""),
+					h("td", { class: "sub" }, lasts(r.a.durTarget)),
+					h("td", { class: "sub" }, (r.a.probe.resists || []).map(k => SAVE_NAMES[k] || k.toLowerCase()).join(", ")),
+					h("td", { class: "sub" }, classText(r.a, 2))))))) : h("p", { class: "empty" }, "None for this selection.")));
+}
+
+/* ---------- remort rewards ---------- */
+const EXPERTISE_NAMES = { STEALTH: "Stealthy", CAUTIOUS: "Cautious", SHADOW: "Shadowing", ANATOMY: "Anatomy", FLUIDITY: "Combat Fluidity", DIRTYFIGHT: "Dirty Fighting", HEALING: "Healing", RESTORE: "Restoring", BLESSING: "Blessing", ALERT: "Vigilantly" };
+/** Turns one reward list from the achievements file ("1 DAMAGE", "5 Thief_Hide", "3 STEALTH1") into plain words. */
+function rewardText(raw) {
+	const M = S.model;
+	const tokens = raw.match(/"[^"]*"|\S+/g) || [];
+	const out = [];
+	for (let i = 0; i + 1 < tokens.length; i += 2) {
+		const amount = Number(tokens[i]);
+		const what = tokens[i + 1].replace(/^"|"$/g, "");
+		const id = what.replace(/\(.*$/, "");
+		const ability = M.byId.get(id) || M.abilities.find(a => a.id.toLowerCase() === id.toLowerCase());
+		if (ability) out.push({ text: ability.name + " at level " + amount, ability });
+		else if (/^[A-Z]+\d+$/.test(id) && !STAT_NAMES[id]) {
+			const m = id.match(/^([A-Z]+)(\d+)$/);
+			out.push({ text: (EXPERTISE_NAMES[m[1]] || cap(m[1].toLowerCase())) + " " + m[2] + " expertise at level " + amount });
+		}
+		else if (/ARMOR/i.test(id)) out.push({ text: "armor " + signed(amount) + (amount < 0 ? " (lower is better)" : "") });
+		else {
+			const key = id.toUpperCase().replace(/^BASE_/, "");
+			const max = key.startsWith("MAX") && key !== "MAXHP";
+			const name = max ? "highest possible " + key.substring(3).toLowerCase() : (SAVE_NAMES[key] ? "save against " + SAVE_NAMES[key] : ({ HITS: "hit points", MOVE: "movement", MANA: "mana", TRAINS: "training sessions", PRACTICES: "practices", BONUSCHARSTATS: "bonus stat points" })[key] || key.toLowerCase());
+			out.push({ text: signed(amount) + " " + name });
+		}
+	}
+	if (!out.length && raw.trim()) out.push({ text: raw });
+	return out;
+}
+function viewRemort() {
+	const M = S.model;
+	if (!S.remort) {
+		api("/api/remort").then(d => { S.remort = d; renderView(); }).catch(e => { S.remort = { rewards: [], error: e.message }; renderView(); });
+		return h("section", { class: "card" }, h("p", { class: "empty" }, "Loading…"));
+	}
+	const byClass = new Map();
+	for (const r of S.remort.rewards) {
+		const c = S.data.classes.find(k => k.id.toLowerCase() === r.class.toLowerCase() || k.name.toLowerCase() === r.class.toLowerCase());
+		if (!c) continue;
+		if (!byClass.has(c.id)) byClass.set(c.id, { c, tiers: {} });
+		const t = byClass.get(c.id).tiers;
+		(t[r.levels] = t[r.levels] || []).push(r);
+	}
+	const plan = S.base ? S.levels : {};
+	let list = Array.from(byClass.values()).filter(x => x.c.playable && (!S.base || x.c.base === S.base) && (!S.q || x.c.name.toLowerCase().indexOf(S.q.toLowerCase()) >= 0 || Object.values(x.tiers).some(t => t.some(r => rewardText(r.reward).some(w => w.text.toLowerCase().indexOf(S.q.toLowerCase()) >= 0)))));
+	list.sort((x, y) => (x.c.base + x.c.name).localeCompare(y.c.base + y.c.name));
+	const tierCols = [30, 60, 90];
+	const counts = planTotal() ? list.filter(x => (plan[x.c.id] || 0) >= 30).map(x => x.c.name + " (" + tierCols.filter(t => plan[x.c.id] >= t).map(t => t + "+").join(", ") + ")") : [];
+	const cell = (x, t) => {
+		const rs = (x.tiers[t] || []).slice().sort((a, b) => a.times - b.times);
+		const on = (plan[x.c.id] || 0) >= t;
+		return h("td", { style: on ? "background:var(--sunken)" : null }, rs.map(r => h("div", null, h("span", { class: "sub" }, ordinal(r.times) + " remort: "), rewardText(r.reward).map((w, i) => [i ? ", " : "", w.ability ? h("button", { class: "linkish", style: "font-weight:400", onclick: () => showAbility(w.ability) }, w.text) : w.text]))));
+	};
+	return h("section", { class: "card" },
+		h("h2", null, "What a remort leaves behind"),
+		h("p", { class: "hint" }, "Each time a character remorts, every class it holds at least 30, 60 or 90 levels in moves one step along that class's row. A class held at 90 advances all three columns at once. The rewards are account-wide: they go to characters created afterwards. This comes from this copy's achievements file, where remort needs: " + (S.remort.remortMask || "?") + ". Your server's file may differ."),
+		S.remort.error ? h("p", { class: "error" }, S.remort.error) : null,
+		S.base && planTotal() ? h("p", { class: "note" }, counts.length ? "A remort with the levels entered above would count for: " + counts.join("; ") + "." : "A remort with the levels entered above would not count for any class: none reaches 30 levels.") : h("p", { class: "hint" }, "Pick a class family and enter levels above to see which rewards a split earns."),
+		h("div", { class: "scroll" }, h("table", null,
+			h("thead", null, h("tr", null, h("th", null, "Class"), h("th", null, "With 30 or more levels"), h("th", null, "With 60 or more"), h("th", null, "With 90 or more"))),
+			h("tbody", null, list.map(x => h("tr", null, h("td", null, h("b", null, x.c.name), h("div", { class: "sub" }, x.c.base)), cell(x, 30), cell(x, 60), cell(x, 90)))))));
+}
+function ordinal(n) { return n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)]); }
+
+/* ---------- every ability ---------- */
+function viewAll() {
+	const M = S.model;
+	let list = M.abilities.filter(a => learnable(a) && matches(a));
+	const key = S.sort.all || "name";
+	list.sort((x, y) => key === "dmg" ? y.base - x.base : (key === "level" ? minLevel(x) - minLevel(y) : x.name.localeCompare(y.name)));
+	const th = (k, label, num) => h("th", { class: "sortable" + (num ? " num" : ""), onclick: () => { S.sort.all = k; renderView(); } }, label + (key === k ? " ▾" : ""));
+	return h("section", { class: "card" },
+		h("h2", null, "Every ability (" + list.length + ")"),
+		h("div", { class: "scroll" }, h("table", null,
+			h("thead", null, h("tr", null, th("name", "Ability"), th("dmg", "Damage", true), h("th", null, "Damage types"), h("th", null, "Does to the target"), h("th", null, "Does to you"), th("level", "Who"))),
+			h("tbody", null, list.slice(0, 400).map(a => h("tr", null,
+				h("td", null, abilityButton(a), h("div", { class: "sub" }, typeText(a))),
+				h("td", { class: "num" }, a.lethal ? "kills" : (a.base ? fmt(a.base) : "")),
+				h("td", null, a.probe ? a.probe.damage.map(d => damageLabel(d)).join(", ") : h("span", { class: "sub" }, a.skipped ? "Not tried" : "Didn't work here")),
+				h("td", null, a.probe ? sideText(a.probe.target, 4) : ""),
+				h("td", null, a.probe ? sideText(a.probe.caster, 4) : ""),
+				h("td", { class: "sub" }, classText(a, 2))))))),
+		list.length > 400 ? h("p", { class: "hint" }, "Showing the first 400. Use the search box to find the rest.") : null);
+}
+function minLevel(a) { const set = activeClasses(); const l = a.classes.filter(c => !set || set.has(c.id)); return l.length ? l[0].level : 999; }
+function damageLabel(d) {
+	if (d.by === "WEAPON") return "weapon (" + d.element.toLowerCase() + ")";
+	return d.element === "NONE" ? "untyped" : (SAVE_NAMES[d.element] || d.element.toLowerCase());
+}
+function sideText(side, limit) {
+	if (!side) return "";
+	const parts = [];
+	const st = side.stats || {};
+	const keys = Object.keys(st).filter(k => k !== "ARMOR" && k !== "ATTACK").sort((x, y) => Math.abs(st[y]) - Math.abs(st[x]));
+	for (const k of keys) parts.push((STAT_NAMES[k] || (SAVE_NAMES[k] ? SAVE_NAMES[k] + " save" : k.toLowerCase())) + " " + signed(st[k], k === "SPEED" ? 2 : 0));
+	for (const f of (side.gains || [])) parts.unshift(FLAG_NAMES[f] || f.toLowerCase());
+	for (const f of (side.loses || [])) parts.push("no longer " + (FLAG_NAMES[f] || f.toLowerCase()));
+	if (limit && parts.length > limit) return parts.slice(0, limit).join(", ") + " and " + (parts.length - limit) + " more";
+	return parts.join(", ");
+}
+
+/* ---------- one ability ---------- */
+function showAbility(a) {
+	const M = S.model;
+	const dlg = document.getElementById("dlg");
+	const p = a.probe;
+	const partners = [];
+	for (const st of a.sets) {
+		const c = M.channels.get(st.ch);
+		if (!c) continue;
+		const users = c.payoffs.filter(x => x.a !== a && learnable(x.a)).sort((x, y) => y.dmg * y.share - x.dmg * x.share).slice(0, 8);
+		if (users.length) partners.push(h("dd", null, h("b", null, st.text), ", which helps: ", joinButtons(users.map(x => x.a))));
+	}
+	for (const [ch] of a.uses) {
+		const c = M.channels.get(ch);
+		if (!c) continue;
+		const ups = c.setups.filter(x => x.a !== a && learnable(x.a)).sort((x, y) => (x.st.delta || 0) - (y.st.delta || 0)).slice(0, 8);
+		if (ups.length) partners.push(h("dd", null, h("b", null, c.label), " is set up by: ", joinButtons(ups.map(x => x.a))));
+	}
+	for (const n of a.needs) {
+		const c = M.channels.get(n.ch);
+		const ups = c.setups.filter(x => x.a !== a && learnable(x.a)).slice(0, 8);
+		partners.push(h("dd", null, h("b", null, c.label), " (" + n.text + ")", ups.length ? [" comes from: ", joinButtons(ups.map(x => x.a))] : ""));
+	}
+	const refs = a.refs.map(id => M.byId.get(id)).filter(Boolean);
+	const setupRows = p ? Object.keys(p.setups).map(k => h("tr", null, h("td", null, ({ peace: "Before a fight", combat: "During a fight", sleeping: "Target asleep", sitting: "Target knocked down", hidden: "Caster hidden", blind: "Target blind" })[k] || k), h("td", { class: "num" }, p.setups[k].ok + " of " + p.setups[k].n), h("td", { class: "num" }, p.setups[k].dmg >= LETHAL ? "kills" : fmt(p.setups[k].dmg)))) : [];
+	put(dlg,
+		h("h2", null, a.name),
+		h("div", { class: "sub" }, typeText(a) + " · " + a.id + (a.passive ? " · always on" : "")),
+		a.help ? h("p", null, a.help) : null,
+		h("dl", { class: "kv" },
+			h("dt", null, "Learned by"), h("dd", null, a.classes.length ? a.classes.map(c => M.classById.get(c.id).name + " " + c.level).join(", ") : "No player class"),
+			p ? [
+				h("dt", null, "Costs"), h("dd", null, [["mana", p.cost[0]], ["movement", p.cost[1]], ["hit points", p.cost[2]]].filter(x => x[1] > 0).map(x => x[1] + " " + x[0]).join(", ") || "Nothing"),
+				a.lethal ? [h("dt", null, "Kills outright"), h("dd", null, "When it lands it does more damage than any target has, so it is left out of the damage rankings.")] : null,
+				p.damage.length && !a.lethal ? [h("dt", null, "Damage"), h("dd", null, p.damage.map(d => damageLabel(d) + ", about " + fmt(d.mean) + " a hit").join("; "))] : null,
+				p.dot ? [h("dt", null, "Then each round"), h("dd", null, fmt(p.dot, 1) + " damage" + (p.dotTypes ? " (" + p.dotTypes.map(t => { const e = t.split("|")[0]; return e === "NONE" ? "untyped" : (SAVE_NAMES[e] || e.toLowerCase()); }).join(", ") + ")" : ""))] : null,
+				(p.resists || []).length ? [h("dt", null, "Resisted with"), h("dd", null, p.resists.map(k => SAVE_NAMES[k] || k.toLowerCase()).join(", "))] : null,
+				sideText(p.target) ? [h("dt", null, "Does to the target"), h("dd", null, sideText(p.target) + (lasts(a.durTarget) ? " · lasts " + lasts(a.durTarget) : ""))] : null,
+				sideText(p.caster) ? [h("dt", null, "Does to the caster"), h("dd", null, sideText(p.caster) + (lasts(a.durCaster) ? " · lasts " + lasts(a.durCaster) : ""))] : null,
+				p.healSelf ? [h("dt", null, "Heals the caster"), h("dd", null, fmt(p.healSelf))] : null,
+				p.regen ? [h("dt", null, "Heals each round"), h("dd", null, fmt(p.regen, 1))] : null,
+				p.drainMana ? [h("dt", null, "Drains mana"), h("dd", null, fmt(p.drainMana))] : null,
+				p.drainMove ? [h("dt", null, "Drains movement"), h("dd", null, fmt(p.drainMove))] : null,
+				p.selfDamage ? [h("dt", null, "Hurts the caster"), h("dd", null, fmt(p.selfDamage))] : null,
+				h("dt", null, "Tried with"), h("dd", null, p.kit + ", " + p.where + (p.mode === "forced" ? ", forced to work (it would not cast normally here, so its cost and requirements were skipped)" : ""))
+			] : [h("dt", null, "Not measured"), h("dd", null, a.skipped || a.failed || "It did nothing when used.")],
+			a.dmgHook ? [h("dt", null, "Note"), h("dd", null, "Its code changes damage amounts as they happen, which the measurements above can't show. Read the description, then test it in the sim.")] : null,
+			a.error ? [h("dt", null, "Engine error"), h("dd", { class: "error" }, a.error)] : null),
+		setupRows.length ? [h("h3", null, "Tries by starting situation"), h("table", null, h("thead", null, h("tr", null, h("th", null, "Situation"), h("th", { class: "num" }, "Worked"), h("th", { class: "num" }, "Damage per use"))), h("tbody", null, setupRows))] : null,
+		partners.length ? [h("h3", null, "Works with"), h("dl", { class: "kv", style: "grid-template-columns:1fr" }, partners)] : null,
+		refs.length ? [h("h3", null, "Named in its code"), h("p", null, joinButtons(refs)), h("p", { class: "hint" }, "Abilities its code checks for or triggers. The link can be helpful or harmful; open them to see.")] : null,
+		h("div", { class: "actions" }, h("button", { onclick: () => dlg.close() }, "Close")));
+	if (!dlg.open) dlg.showModal();
+	dlg.scrollTop = 0;
+}
+function joinButtons(list) {
+	const out = [];
+	list.forEach((a, i) => { if (i) out.push(", "); out.push(h("button", { class: "linkish", onclick: () => showAbility(a) }, a.name)); });
+	return out;
+}
+
+/* ---------- building the census ---------- */
+function build() {
+	S.building = { done: 0, total: 1, current: "" };
+	S.error = "";
+	render();
+	const step = () => api("/api/census/step", { millis: 3000 }).then(st => {
+		S.building = st;
+		if (st.finished) { S.building = null; return load(); }
+		render();
+		return step();
+	});
+	api("/api/census/start", { level: 91 }).then(step).catch(e => { S.building = null; S.error = e.message; render(); });
+}
+function load() {
+	return api("/api/census").then(d => {
+		if (d.missing) { S.data = null; render(); return; }
+		S.data = d;
+		S.model = buildModel(d);
+		document.getElementById("ver").textContent = d.abilities.length + " abilities, each used as a level " + d.level + " character on a level " + d.level + " target" + (d.targetHp ? " with " + fmt(d.targetHp) + " hit points" : "") + " · measured " + new Date(d.built).toLocaleString();
+		render();
+	}).catch(e => { S.error = e.message; render(); });
+}
+
+/* ---------- page ---------- */
+const TABS = [["channels", "Channels"], ["combos", "Best pairings"], ["survive", "Staying alive"], ["remort", "Remort rewards"], ["all", "Every ability"]];
+function renderView() {
+	const view = document.getElementById("view");
+	if (!view) return;
+	view.replaceChildren(({ channels: viewChannels, combos: viewCombos, survive: viewSurvive, remort: viewRemort, all: viewAll })[S.tab]());
+}
+function render() {
+	const app = document.getElementById("app");
+	if (S.building) {
+		app.replaceChildren(h("section", { class: "card" }, h("h2", null, "Measuring every ability"),
+			h("p", null, "Using each one on a practice target and writing down what it does. This takes a few minutes."),
+			h("progress", { max: S.building.total || 1, value: S.building.done || 0 }),
+			h("p", { class: "hint" }, (S.building.done || 0) + " of " + (S.building.total || "?") + " · " + (S.building.current || ""))));
+		return;
+	}
+	if (!S.data) {
+		app.replaceChildren(h("section", { class: "card" }, h("h2", null, "No measurements yet"),
+			S.error ? h("p", { class: "error" }, S.error) : null,
+			h("p", null, "This page needs every ability measured once. It takes a few minutes and is saved for next time."),
+			h("button", { class: "primary", onclick: build }, "Measure every ability")));
+		return;
+	}
+	app.replaceChildren(...[
+		S.error ? h("p", { class: "error" }, S.error) : null,
+		controls(),
+		h("div", { class: "row", style: "justify-content:space-between" },
+			h("div", { class: "tabs", role: "tablist", style: "flex:1 1 auto" }, TABS.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; store("tab", id); render(); } }, label))),
+			h("button", { onclick: () => { if (confirm("Measure every ability again? It takes a few minutes.")) build(); } }, "Measure again")),
+		h("div", { id: "view" })].filter(Boolean));
+	renderView();
+}
+const Q = new URLSearchParams(location.search);
+if (Q.get("tab")) S.tab = Q.get("tab");
+if (Q.get("channel")) S.channel = Q.get("channel");
+if (Q.has("base")) { S.base = Q.get("base"); S.levels = {}; for (const pair of (Q.get("levels") || "").split(",").filter(Boolean)) { const x = pair.split(":"); S.levels[x[0]] = Number(x[1]); } }
+if (Q.get("q")) S.q = Q.get("q");
+api("/api/census/status").then(st => { if (st.total > 0 && !st.finished && st.done > 0) { S.building = st; } return load(); })
+	.then(() => { if (SNAP && Q.get("show") && S.model && S.model.byId.get(Q.get("show"))) showAbility(S.model.byId.get(Q.get("show"))); });
+</script>
+</body>
+</html>

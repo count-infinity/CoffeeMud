@@ -28,7 +28,8 @@ limitations under the License.
  * Boots the real engine with no map (the same trick RebuildRefDocs uses),
  * then serves a local web page for loading characters and sampling single
  * combat actions against a frozen context.  It takes the same arguments as
- * MUD, plus SIMPORT=n for the page's port.  Use sim.sh to launch it, which
+ * MUD, plus SIMPORT=n for the page's port and SIMBIND=address for where it
+ * listens (127.0.0.1 by default; 0.0.0.0 to reach it from other computers).  Use sim.sh to launch it, which
  * also points the engine at a private database and turns off the network
  * services a real MUD would start.
  *
@@ -39,13 +40,54 @@ public class SimServer
 	protected static final int	DEFAULT_PORT		= 8765;
 	protected static final long	BOOT_TIMEOUT_MILLIS	= 5L * 60L * 1000L;
 
+	protected static java.util.List<String> networkUrls(final java.net.InetAddress bind, final int port)
+	{
+		final java.util.List<String> urls=new java.util.ArrayList<String>();
+		if(!bind.isAnyLocalAddress())
+		{
+			urls.add("http://"+bind.getHostAddress()+":"+port+"/");
+			return urls;
+		}
+		try
+		{
+			for(final java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()))
+			{
+				if((!ni.isUp())||ni.isLoopback()||ni.isVirtual()||ni.getName().startsWith("docker")||ni.getName().startsWith("br-")||ni.getName().startsWith("veth"))
+					continue;
+				for(final java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses()))
+				{
+					if(a instanceof java.net.Inet4Address)
+						urls.add("http://"+a.getHostAddress()+":"+port+"/");
+				}
+			}
+		}
+		catch(final java.net.SocketException e)
+		{
+		}
+		return urls;
+	}
+
 	public static void main(final String[] args) throws Exception
 	{
 		int port=DEFAULT_PORT;
+		String bindName="127.0.0.1";
 		for(final String arg : args)
 		{
 			if(arg.toUpperCase().startsWith("SIMPORT=")&&CMath.isInteger(arg.substring(8)))
 				port=CMath.s_int(arg.substring(8));
+			if(arg.toUpperCase().startsWith("SIMBIND=")&&(arg.length()>8))
+				bindName=arg.substring(8).trim();
+		}
+		final java.net.InetAddress bind;
+		try
+		{
+			bind=java.net.InetAddress.getByName(bindName);
+		}
+		catch(final java.net.UnknownHostException e)
+		{
+			System.err.println("Can't listen on '"+bindName+"': unknown address.");
+			System.exit(4);
+			return;
 		}
 		MUD.skipMapLoads=true;
 		final ThreadGroup group=new ThreadGroup(MudHost.MAIN_HOST+"-SIM");
@@ -96,7 +138,7 @@ public class SimServer
 		}
 		try
 		{
-			new SimHttp(world).start(port,group);
+			new SimHttp(world).start(bind,port,group);
 		}
 		catch(final java.io.IOException e)
 		{
@@ -114,7 +156,18 @@ public class SimServer
 			}
 		},"SimStop"));
 		System.out.println();
+		final int clocked=com.planet_ink.coffee_mud.application.sim.SimTime.rewrittenClasses();
+		if(clocked>0)
+			System.out.println("Simulated clock: on ("+clocked+" engine classes read it).");
+		else
+			System.out.println("Simulated clock: off (start with sim.sh on Java 9+ to turn it on); fights shift cooldowns instead.");
 		System.out.println("Combat sim ready in "+((System.currentTimeMillis()-bootStart)/1000)+"s: http://127.0.0.1:"+port+"/");
+		if(!bind.isLoopbackAddress())
+		{
+			for(final String url : networkUrls(bind,port))
+				System.out.println("  from another computer: "+url);
+			System.out.println("  There is no password: anyone who can reach this address can load and edit characters.");
+		}
 		System.out.println("Press Ctrl-C to stop.");
 	}
 }

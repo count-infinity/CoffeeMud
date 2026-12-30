@@ -85,6 +85,7 @@ public class SimSampler
 		public boolean	missed			= false;
 		public boolean	targetKilled	= false;
 		public boolean	attackerKilled	= false;
+		public boolean	fumbled			= false;
 		public final Map<String, long[]> tools = new TreeMap<String, long[]>();
 
 		@Override
@@ -102,11 +103,19 @@ public class SimSampler
 			missed=false;
 			targetKilled=false;
 			attackerKilled=false;
+			fumbled=false;
 		}
 
 		@Override
 		public boolean okMessage(final Environmental host, final CMMsg msg)
 		{
+			if(active)
+				SimWorld.classHeals(msg);
+			if(active&&(!SimWorld.classAllows(attacker,msg)))
+			{
+				fumbled=true;
+				return false;
+			}
 			if(((msg.sourceMinor()==CMMsg.TYP_DEATH)||(msg.targetMinor()==CMMsg.TYP_DEATH)||(msg.othersMinor()==CMMsg.TYP_DEATH))
 			&&((msg.source()==attacker)||(msg.source()==target)))
 			{
@@ -237,6 +246,7 @@ public class SimSampler
 		final MOB				mob;
 		final List<Item>		items	= new ArrayList<Item>();
 		final List<Container>	inside	= new ArrayList<Container>();
+		final List<Item>		order	= new ArrayList<Item>();
 
 		Stash(final MOB mob)
 		{
@@ -271,6 +281,13 @@ public class SimSampler
 		boolean take()
 		{
 			final String before=sheetKey(mob);
+			order.clear();
+			for(int i=0;i<mob.numItems();i++)
+			{
+				final Item I=mob.getItem(i);
+				if(I!=null)
+					order.add(I);
+			}
 			final Set<Item> out=Collections.newSetFromMap(new IdentityHashMap<Item, Boolean>());
 			for(int i=0;i<mob.numItems();i++)
 			{
@@ -311,18 +328,62 @@ public class SimSampler
 			return items.size()>0;
 		}
 
+		/**
+		 * Puts the set-aside items back, in their original places in the
+		 * inventory, so item positions and saved files don't change.
+		 */
+		/**
+		 * Follows items that were destroyed and replaced during the run, so
+		 * the replacements go back where the originals were.
+		 * @param replaced original to replacement
+		 */
+		void follow(final Map<Item,Item> replaced)
+		{
+			for(int i=0;i<order.size();i++)
+			{
+				final Item R=replaced.get(order.get(i));
+				if(R!=null)
+					order.set(i,R);
+			}
+		}
+
 		void giveBack()
 		{
-			for(int i=0;i<items.size();i++)
+			if(items.size()>0)
 			{
-				final Item I=items.get(i);
-				if(I.amDestroyed())
-					continue;
-				mob.addItem(I);
-				I.setContainer(inside.get(i));
+				final Set<Item> known=Collections.newSetFromMap(new IdentityHashMap<Item, Boolean>());
+				known.addAll(order);
+				final List<Item> extras=new ArrayList<Item>();
+				final List<Item> now=new ArrayList<Item>();
+				for(int i=0;i<mob.numItems();i++)
+				{
+					final Item I=mob.getItem(i);
+					if(I!=null)
+					{
+						now.add(I);
+						if(!known.contains(I))
+							extras.add(I);
+					}
+				}
+				for(final Item I : now)
+					mob.delItem(I);
+				final Map<Item,Container> wasIn=new IdentityHashMap<Item,Container>();
+				for(int i=0;i<items.size();i++)
+					wasIn.put(items.get(i),inside.get(i));
+				for(final Item I : order)
+				{
+					if(I.amDestroyed())
+						continue;
+					mob.addItem(I);
+					if(wasIn.containsKey(I))
+						I.setContainer(wasIn.get(I));
+				}
+				for(final Item I : extras)
+					mob.addItem(I);
 			}
 			items.clear();
 			inside.clear();
+			order.clear();
 			SimWorld.recover(mob);
 			mob.resetToMaxState();
 		}
@@ -436,7 +497,15 @@ public class SimSampler
 		final List<Container>		inside		= new ArrayList<Container>();
 		final Map<Ability, Integer>	profs		= new IdentityHashMap<Ability, Integer>();
 		final List<FieldSnapshot>	memory		= new ArrayList<FieldSnapshot>();
+		/** a spare copy of each item, made before anything happened to it */
+		final List<Item>			spares		= new ArrayList<Item>();
+		/** the item each original has been replaced by, when one was destroyed */
+		final Map<Item, Item>		replaced	= new IdentityHashMap<Item, Item>();
+		final List<Item>			originals	= new ArrayList<Item>();
+		/** how many times each item was destroyed and replaced */
+		final Map<String, int[]>	lost		= new TreeMap<String, int[]>();
 		final int					experience;
+		final long					hygiene;
 		final int					disposition;
 		final int					level;
 		final Set<String>			warned		= new TreeSet<String>();
@@ -456,6 +525,8 @@ public class SimSampler
 				if(I==null)
 					continue;
 				items.add(I);
+				originals.add(I);
+				spares.add((Item)I.copyOf());
 				worn.add(Long.valueOf(I.rawWornCode()));
 				uses.add(Integer.valueOf(I.usesRemaining()));
 				inside.add(I.container());
@@ -467,6 +538,7 @@ public class SimSampler
 					profs.put(A,Integer.valueOf(A.proficiency()));
 			}
 			experience=mob.getExperience();
+			hygiene=(mob.playerStats()==null)?0:mob.playerStats().getHygiene();
 			disposition=mob.basePhyStats().disposition();
 			level=mob.basePhyStats().level();
 			final long recently=System.currentTimeMillis()-RECENT_USE_MILLIS;
@@ -501,16 +573,31 @@ public class SimSampler
 
 		void restoreItems()
 		{
+			boolean reorder=false;
 			for(int i=0;i<items.size();i++)
 			{
-				final Item I=items.get(i);
+				Item I=items.get(i);
 				if(I.amDestroyed())
 				{
-					warned.add(SimWorld.plain(I.name())+" was destroyed by the action and could not be put back.");
-					continue;
+					// something in the fight destroyed it (a weapon-breaking skill,
+					// say); that was real, but the next sample starts with a copy
+					final Item spare=(Item)spares.get(i).copyOf();
+					mob.addItem(spare);
+					items.set(i,spare);
+					replaced.put(originals.get(i),spare);
+					final String name=SimWorld.plain(spare.name());
+					int[] c=lost.get(name);
+					if(c==null)
+						lost.put(name,c=new int[1]);
+					c[0]++;
+					I=spare;
+					reorder=true;
 				}
 				if(I.owner()!=mob)
+				{
 					mob.moveItemTo(I);
+					reorder=true;
+				}
 				if(I.container()!=inside.get(i))
 					I.setContainer(inside.get(i));
 				if(I.rawWornCode()!=worn.get(i).longValue())
@@ -518,6 +605,52 @@ public class SimSampler
 				if(I.usesRemaining()!=uses.get(i).intValue())
 					I.setUsesRemaining(uses.get(i).intValue());
 			}
+			if(!reorder)
+			{
+				// a mob that picks its own weapon back up after a disarm puts it
+				// at the end of its inventory too, so check the order itself
+				int at=0;
+				for(int j=0;(j<mob.numItems())&&(!reorder);j++)
+				{
+					final Item I=mob.getItem(j);
+					if((I!=null)&&(at<items.size())&&(I.owner()==mob))
+					{
+						if(I==items.get(at))
+							at++;
+						else
+						if(items.contains(I))
+							reorder=true;
+					}
+				}
+			}
+			if(reorder)
+			{
+				// items fetched back (from the floor after a disarm, say) land at
+				// the end of the inventory; put everything back in its old place
+				final List<Item> others=new ArrayList<Item>();
+				final Set<Item> mine=Collections.newSetFromMap(new IdentityHashMap<Item, Boolean>());
+				mine.addAll(items);
+				for(int i=0;i<mob.numItems();i++)
+				{
+					final Item I=mob.getItem(i);
+					if((I!=null)&&(!mine.contains(I)))
+						others.add(I);
+				}
+				for(final Item I : items)
+					mob.delItem(I);
+				for(final Item I : others)
+					mob.delItem(I);
+				for(int i=0;i<items.size();i++)
+				{
+					final Item I=items.get(i);
+					mob.addItem(I);
+					I.setContainer(inside.get(i));
+					I.setRawWornCode(worn.get(i).longValue());
+				}
+				for(final Item I : others)
+					mob.addItem(I);
+			}
+			SimWorld.forgetWielded(mob);
 		}
 
 		void dropStrays()
@@ -582,6 +715,9 @@ public class SimSampler
 			}
 			if(mob.getExperience()!=experience)
 				mob.setExperience(experience);
+			// being attacked makes a player dirtier, and dirt lowers charisma
+			if((mob.playerStats()!=null)&&(mob.playerStats().getHygiene()!=hygiene))
+				mob.playerStats().setHygiene(hygiene);
 			if(mob.basePhyStats().disposition()!=disposition)
 				mob.basePhyStats().setDisposition(disposition);
 			if(mob.basePhyStats().level()!=level)
@@ -705,7 +841,11 @@ public class SimSampler
 		long profs=0;
 		for(final Enumeration<Ability> a=M.abilities();a.hasMoreElements();)
 			profs+=a.nextElement().proficiency();
+		final StringBuilder stats=new StringBuilder();
+		for(final int code : CharStats.CODES.BASECODES())
+			stats.append(stats.length()==0?"":"/").append(M.charStats().getStat(code));
 		return "level "+M.basePhyStats().level()
+			+", stats "+stats
 			+", experience "+M.getExperience()
 			+", hp "+M.maxState().getHitPoints()+"/"+M.curState().getHitPoints()
 			+", mana "+M.maxState().getMana()+"/"+M.curState().getMana()
@@ -846,19 +986,21 @@ public class SimSampler
 	{
 		if(setup==null)
 			return;
+		// effects from a friend of another level: cast as that level, not the attacker's own
+		final int fxLevel=Math.max(0,SimWorld.num(setup,"effectLevel",0));
 		for(final Object o : SimWorld.list(setup,"attackerEffects"))
 		{
 			final Ability A=CMClass.getAbility(o.toString().trim());
 			if(A==null)
 				throw new SimException("Unknown ability '"+o+"' in the attacker's starting effects.");
-			A.invoke(attacker,new XVector<String>(),attacker,true,0);
+			A.invoke(attacker,new XVector<String>(),attacker,true,fxLevel);
 		}
 		for(final Object o : SimWorld.list(setup,"targetEffects"))
 		{
 			final Ability A=CMClass.getAbility(o.toString().trim());
 			if(A==null)
 				throw new SimException("Unknown ability '"+o+"' in the target's starting effects.");
-			A.invoke(attacker,new XVector<String>(),target,true,0);
+			A.invoke(attacker,new XVector<String>(),target,true,fxLevel);
 		}
 		final String pos=SimWorld.str(setup,"targetPosition","standing");
 		if(pos.equals("sitting"))
@@ -916,8 +1058,15 @@ public class SimSampler
 		final Ear session=new Ear();
 		final List<String> warnings=new ArrayList<String>();
 		final boolean light=SimWorld.bool(req,"lightPack",true);
+		// every sample happens at the same frozen moment
+		final boolean simClock=SimTime.available();
+		final long frozenAt=System.currentTimeMillis();
+		if(simClock)
+			SimTime.start(frozenAt);
 		final Stash stashA=new Stash(attacker);
 		final Stash stashT=new Stash(target);
+		Baseline baseA=null;
+		Baseline baseT=null;
 		int setAside=0;
 		try
 		{
@@ -974,8 +1123,8 @@ public class SimSampler
 			attacker.resetToMaxState();
 			SimWorld.recover(target);
 			target.resetToMaxState();
-			final Baseline baseA=new Baseline(attacker);
-			final Baseline baseT=new Baseline(target);
+			baseA=new Baseline(attacker);
+			baseT=new Baseline(target);
 			freeze(baseA,baseT,roomEffects);
 			final String before=fingerprint(attacker);
 			final String beforeT=fingerprint(target);
@@ -1002,6 +1151,7 @@ public class SimSampler
 			int damaged=0;
 			int kills=0;
 			int selfKills=0;
+			int fumbles=0;
 			long totalDamage=0;
 			long manaSpent=0;
 			long moveSpent=0;
@@ -1019,6 +1169,8 @@ public class SimSampler
 					warnings.add("Stopped after "+done+" of "+samples+" samples: the run hit the "+(MAX_RUN_MILLIS/1000)+" second limit.");
 					break;
 				}
+				if(simClock)
+					SimTime.set(frozenAt);
 				freeze(baseA,baseT,roomEffects);
 				probe.active=false;
 				applySetup(setup,attacker,target);
@@ -1062,6 +1214,8 @@ public class SimSampler
 					kills++;
 				if(probe.attackerKilled)
 					selfKills++;
+				if(probe.fumbled)
+					fumbles++;
 				manaSpent+=(mana0-attacker.curState().getMana());
 				moveSpent+=(move0-attacker.curState().getMovement());
 				hpLost+=(hp0-attacker.curState().getHitPoints());
@@ -1083,6 +1237,14 @@ public class SimSampler
 			freeze(baseA,baseT,roomEffects);
 			warnings.addAll(baseA.warned);
 			warnings.addAll(baseT.warned);
+			for(final Baseline B : new Baseline[]{baseA,baseT})
+			{
+				for(final Map.Entry<String,int[]> e : B.lost.entrySet())
+				{
+					warnings.add(B.mob.Name()+"'s "+e.getKey()+" was destroyed in "+pct(e.getValue()[0],Math.max(1,done))+"% of samples. "
+						+"The rest of that one went on without it; the next started with a fresh copy.");
+				}
+			}
 			final String after=fingerprint(attacker);
 			if(!after.equals(before))
 				warnings.add("The attacker did not return to its starting state. Before: "+before+". After: "+after+".");
@@ -1093,6 +1255,7 @@ public class SimSampler
 			out.put("samples",Integer.valueOf(done));
 			out.put("elapsedMs",Long.valueOf(elapsed));
 			out.put("setAside",Integer.valueOf(setAside));
+			out.put("clock",simClock?"simulated":"real");
 			out.put("attacker",attacker.Name());
 			out.put("attackerSheet",attackerSheet);
 			out.put("target",targetDesc);
@@ -1108,6 +1271,7 @@ public class SimSampler
 			out.put("successMeaning",type.equals("attack")?"hit":(type.equals("ability")?"skill reported success":"not measured for typed commands"));
 			out.put("damagedPct",pct(damaged,done));
 			out.put("killPct",pct(kills,done));
+			out.put("classFumblePct",pct(fumbles,done));
 			out.put("selfKillPct",pct(selfKills,done));
 			out.put("expected",round1((done==0)?0.0:(totalDamage/(double)done)));
 			out.put("damage",distribution(Arrays.copyOf(damages,damaged)));
@@ -1137,6 +1301,11 @@ public class SimSampler
 		}
 		finally
 		{
+			if(simClock)
+			{
+				SimTime.set(frozenAt);
+				SimTime.stop();
+			}
 			probe.active=false;
 			arena.delBehavior(probe);
 			attacker.setSession(null);
@@ -1151,6 +1320,10 @@ public class SimSampler
 				}
 			}
 			attacker.makePeace(true);
+			if(baseA!=null)
+				stashA.follow(baseA.replaced);
+			if(baseT!=null)
+				stashT.follow(baseT.replaced);
 			stashA.giveBack();
 			stashT.giveBack();
 			world.lobby().bringMobHere(attacker,false);

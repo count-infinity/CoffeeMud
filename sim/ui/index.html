@@ -149,6 +149,11 @@ tr.pick { cursor: pointer; }
 .item { padding: 9px 2px; }
 .item + .item { border-top: 1px solid var(--border); }
 .item .sub { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.editor { margin-top: 8px; padding: 10px 12px; background: var(--sunken); border-radius: 7px; }
+.editor h3 { margin: 12px 0 6px; font-size: 13px; }
+.editor table input { width: 100%; }
+.slotgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 3px 10px; font-size: 12.5px; margin-top: 4px; }
+pre.ident { white-space: pre-wrap; font-size: 12px; background: var(--surface); border-radius: 6px; padding: 8px 10px; margin: 6px 0 0; }
 
 .note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 7px 10px; margin: 8px 0; font-size: 12.5px; }
 .note b { font-weight: 650; }
@@ -165,6 +170,18 @@ tr.pick { cursor: pointer; }
 .viz-root text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .viz-root .caret { fill: var(--ink-2); }
 .viz-root text.marklabel { fill: var(--ink-2); }
+.viz-root.bars { display: grid; gap: 6px; }
+table.wide-table { min-width: 940px; }
+td.namecol, th.namecol { min-width: 230px; max-width: 300px; }
+.hname .sub { color: var(--muted); font-size: 11.5px; }
+.hrow { display: grid; grid-template-columns: minmax(150px, 2fr) 3fr; gap: 10px; align-items: center; padding: 2px 0; border-radius: 4px; }
+.hname { font-size: 12.5px; overflow-wrap: anywhere; }
+.htrack { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hbar { height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; flex: 0 0 auto; }
+.hbar.on { background: var(--series-1-hover); }
+.hval { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.htrack { max-width: 100%; }
+@media (max-width: 640px) { .hrow { grid-template-columns: 1fr; gap: 2px; } }
 .tip {
 	position: absolute; pointer-events: none; background: var(--ink); color: var(--surface);
 	border-radius: 6px; padding: 5px 9px; font-size: 12px; white-space: nowrap; z-index: 5;
@@ -189,6 +206,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 <header class="top">
 	<h1>CoffeeMud Combat Sim</h1>
 	<span class="ver" id="ver"></span>
+	<a href="/ui/synergy.html" style="color:var(--accent);font-size:13px">Ability synergies</a>
 	<span class="error" id="globalError" role="alert"></span>
 </header>
 <main>
@@ -248,21 +266,31 @@ function store(key, val) {
 
 /* ---------- state ---------- */
 const S = {
-	meta: null, files: [], chars: [], charId: null, char: null, tab: "stats", gearAll: false, skillFilter: "",
+	meta: null, files: [], chars: [], charId: null, char: null, tab: "stats", gearAll: false, gearOpen: new Set(), skillFilter: "",
 	exp: Object.assign({
 		targetKind: "generic",
-		generic: { level: 30 },
-		observed: { name: "the target", level: 30, hp: "", defence: "", prowess: "", damage: "", stats: {}, saves: "", effects: "" },
+		generic: { level: 30, race: "Human" },
+		observed: { name: "the target", race: "Human", level: 30, hp: "", defence: "", prowess: "", damage: "", stats: {}, saves: "", effects: "" },
 		targetChar: "",
 		actionType: "attack", abilityId: "", aim: "auto", args: "", line: "kick $t",
 		inCombat: false, attackerEffects: "", targetEffects: "", targetPosition: "standing",
-		samples: 2000
+		samples: 2000,
+		mode: "single",
+		fight: { start: "engaged", opener: "", plan: "attack", aiMode: "RANDOM", rotation: "", foeAI: false, trials: 500, maxRounds: 100 }
 	}, store("exp") || {}),
 	presets: store("presets") || [],
 	targetPreview: null, targetError: "",
-	runs: [], runSel: -1, running: false, runError: ""
+	runs: [], runSel: -1, running: false, runError: "",
+	fights: [], fightSel: -1, fightTab: "dealt",
+	forge: null, comparisons: [], compSel: -1,
+	parties: [], partySel: -1, partyTab: "members"
 };
 try { const preset = new URLSearchParams(location.search).get("exp"); if (preset) Object.assign(S.exp, JSON.parse(preset)); } catch (e) { /* ignore a malformed link */ }
+if (!S.exp.fight || typeof S.exp.fight !== "object") S.exp.fight = {};
+S.exp.fight = Object.assign({ start: "engaged", opener: "", plan: "attack", aiMode: "RANDOM", rotation: "", foeAI: false, trials: 500, maxRounds: 100 }, S.exp.fight);
+S.exp.forge = Object.assign({ skill: "LegendaryWeaponsmithing", recipe: "", material: "", enh: {}, enchant: 0, dual: false, poisons: [], queue: [], includeCurrent: true, samples: 2000, fights: 200 }, S.exp.forge || {});
+if (S.exp.forge.poison) { if (!S.exp.forge.poisons.includes(S.exp.forge.poison)) S.exp.forge.poisons.push(S.exp.forge.poison); delete S.exp.forge.poison; }
+S.exp.party = Object.assign({ members: [], foes: 1, foeAI: false, lossWhen: "all", effectLevel: "", trials: 300, maxRounds: 100 }, S.exp.party || {});
 function saveExp() { store("exp", S.exp); }
 function fail(e) { document.getElementById("globalError").textContent = e ? (e.message || String(e)) : ""; }
 
@@ -378,6 +406,8 @@ function renderLeft() {
 			tile("Defence", sh.defence), tile("Prowess", sh.prowess), tile("Damage", sh.damage), tile("Speed", sh.speed)),
 		h("div", { class: "hint" }, "Wielding " + sh.wielding + ". Defence and prowess are the numbers the game's SCORE shows."),
 		c.warnings.map(w => h("div", { class: "note" }, h("b", null, "Note: "), w)),
+		(c.armorMisfits || []).length ? h("div", { class: "note" }, h("b", null, "Armor rule: "),
+			c.armorRule + " Wearing " + c.armorMisfits.join(", ") + " breaks it, so each class skill fumbles unless a d100 roll is under " + c.armorFumbleStat + " \u00d7 2. The sim applies this, as the game does for players.") : null,
 		h("div", { class: "tabs", role: "tablist" }, [["stats", "Stats"], ["skills", "Skills " + c.abilities.length], ["expertise", "Expertise " + c.expertises.length],
 			["gear", "Gear " + c.items.filter(i => i.worn).length + "/" + c.items.length], ["effects", "Effects " + c.effects.length]]
 			.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; render(); } }, label))),
@@ -443,19 +473,24 @@ function tabGear(c) {
 		h("option", { value: "" }, "not worn"),
 		m.slots.filter(s => it.worn === s || !it.fits || it.fits.split(", ").includes(s)).map(s => h("option", { value: s, selected: it.worn === s }, s)),
 		(it.worn && it.worn.includes(", ")) ? h("option", { value: it.worn.split(", ")[0], selected: true }, it.worn) : null);
+	const addNew = (spec) => op(spec).then(() => { S.gearAll = true; S.gearOpen = new Set([S.char.items.length - 1]); render(); });
 	return h("div", null,
 		h("div", { class: "row spread" },
 			h("div", { class: "seg" }, h("button", { "aria-pressed": String(!S.gearAll), onclick: () => { S.gearAll = false; render(); } }, "Worn"),
 				h("button", { "aria-pressed": String(S.gearAll), onclick: () => { S.gearAll = true; render(); } }, "Everything carried")),
-			h("div", { class: "row" }, h("button", { onclick: () => op({ op: "addItem", kind: "weapon", name: "a test weapon" }).then(() => { S.gearAll = true; render(); }) }, "Add weapon"),
-				h("button", { onclick: () => op({ op: "addItem", kind: "armor", name: "a test armor", slot: "torso" }).then(() => { S.gearAll = true; render(); }) }, "Add armor"))),
-		h("div", { class: "list-scroll", style: "margin-top:8px" }, items.length ? items.map(it => {
+			h("div", { class: "row" },
+				h("button", { onclick: importItemDialog }, "Paste from game"),
+				h("button", { onclick: () => addNew({ op: "addItem", kind: "weapon", name: "a test weapon" }) }, "Add weapon"),
+				h("button", { onclick: () => addNew({ op: "addItem", kind: "armor", name: "a test armor", slot: "torso" }) }, "Add armor"))),
+		h("div", { class: "list-scroll", style: "margin-top:8px;max-height:" + (S.gearOpen.size ? "78vh" : "460px") }, items.length ? items.map(it => {
 			const small = (label, key, value) => h("label", { class: "f" }, h("span", null, label), numIn(value, v => op({ op: "item", i: it.i, [key]: v }), { style: "width:66px", "aria-label": it.name + " " + label.toLowerCase() }));
+			const open = S.gearOpen.has(it.i);
 			return h("div", { class: "item" },
 				h("div", { class: "row spread" },
 					h("div", { class: "grow" }, h("div", null, it.name),
-						h("div", { class: "sub" }, (it.kind === "weapon" ? it.wclass.toLowerCase() + ", " + it.wtype.toLowerCase() : it.cls) + (it.inside ? " · in " + it.inside : "")
-							+ (it.props.length ? " · " + it.props.map(p => p.id.replace(/^Prop_/, "") + (p.text ? " [" + p.text + "]" : "")).join("; ") : ""))),
+						h("div", { class: "sub" }, (it.kind === "weapon" ? it.wclass.toLowerCase() + ", " + it.wtype.toLowerCase() + (it.allAtOnce ? ", two-handed" : "") : it.cls + (it.layer ? " · layer " + it.layer : "")) + (it.inside ? " · in " + it.inside : "")
+							+ (it.props.length ? " · " + it.props.map(p => p.id.replace(/^Prop_/, "") + (p.text ? " [" + p.text + "]" : "")).join("; ") : "")),
+						(it.worn && (c.armorMisfits || []).includes(it.name)) ? h("div", { class: "sub", style: "color:var(--bad-ink)" }, "Breaks the " + ((c.classList.find(k => k.current) || {}).name || "class") + " armor rule: class skills can fumble") : null),
 					slotSel(it)),
 				h("div", { class: "row", style: "margin-top:6px; align-items:flex-end" },
 					small("Level", "level", it.level),
@@ -463,9 +498,196 @@ function tabGear(c) {
 					it.kind === "armor" ? small("Armor", "armor", it.armor) : null,
 					small("Enchant", "enchant", it.enchant),
 					h("span", { class: "grow" }),
-					h("button", { class: "ghost", title: "Delete " + it.name, onclick: () => op({ op: "delItem", i: it.i }) }, "Delete")));
+					h("button", { class: "ghost", "aria-expanded": String(open), onclick: () => { if (open) S.gearOpen.delete(it.i); else S.gearOpen.add(it.i); render(); } }, open ? "Close" : "Edit"),
+					h("button", { class: "ghost", title: "Delete " + it.name, onclick: () => { S.gearOpen = new Set(); op({ op: "delItem", i: it.i }); } }, "Delete")),
+				open ? itemEditor(it) : null);
 		}) : h("div", { class: "empty" }, "Nothing worn.")),
-		h("p", { class: "hint" }, "Item properties are shown under each name; they can't be edited here yet."));
+		h("p", { class: "hint" }, "Edit opens every setting of an item, including its properties. Paste from game builds an item from what identify shows in the game."));
+}
+function itemEditor(it) {
+	const m = S.meta;
+	const set = (key, v) => op({ op: "item", i: it.i, [key]: v });
+	const pick = (label, list, value, key) => h("label", { class: "f" }, h("span", null, label),
+		h("select", { onchange: e => set(key, e.target.value) }, list.map(x => h("option", { value: x, selected: String(x).toUpperCase() === String(value).toUpperCase() }, nice(x)))));
+	const fits = (it.fits || "").split(", ").filter(Boolean);
+	const toggleFit = (s, on) => { const next = on ? fits.concat([s]) : fits.filter(x => x !== s); if (next.length) set("fits", next); else render(); };
+	const pid = h("input", { type: "text", list: "allProps", placeholder: "Property ID, e.g. Prop_WearAdjuster", "aria-label": "Property to add", style: "width:230px" });
+	const ptext = h("input", { type: "text", placeholder: "parameters, e.g. hit+100 dex+1", "aria-label": "Parameters for the new property", class: "wide" });
+	const addProp = () => { const id = pid.value.trim(); if (id) op({ op: "itemProp", i: it.i, id, text: ptext.value }); };
+	ptext.addEventListener("keydown", e => { if (e.key === "Enter") addProp(); });
+	return h("div", { class: "editor" },
+		h("div", { class: "fields wide" },
+			h("label", { class: "f" }, h("span", null, "Name"), h("input", { type: "text", value: it.name, onchange: e => set("name", e.target.value) })),
+			h("label", { class: "f" }, h("span", null, "Material"), h("select", { onchange: e => set("material", e.target.value) },
+				m.materials.map(x => h("option", { value: x, selected: x.toUpperCase() === String(it.material).toUpperCase() }, nice(x)))))),
+		h("div", { class: "fields", style: "margin-top:8px" },
+			h("label", { class: "f" }, h("span", null, "Condition %"), numIn(it.uses, v => set("uses", v), { min: 0, max: 100 })),
+			h("label", { class: "f" }, h("span", null, "Weight"), numIn(it.weight, v => set("weight", v), { min: 0 })),
+			it.kind === "weapon" ? [pick("Weapon class", m.weaponClasses, it.wclass, "wclass"), pick("Damage type", m.damageTypes, it.wtype, "wtype")] : null,
+			it.kind === "armor" ? h("label", { class: "f" }, h("span", null, "Clothing layer"), numIn(it.layer, v => set("layer", v), { min: -32000, max: 32000, title: "Higher layers go over lower ones; two items on the same place need layers at least 2 apart" })) : null),
+		it.kind === "armor" ? h("p", { class: "row", style: "gap:16px" },
+			h("label", { class: "check" }, h("input", { type: "checkbox", checked: it.seeThrough, onchange: e => set("seeThrough", e.target.checked) }), "See-through (what's under it still shows)"),
+			h("label", { class: "check" }, h("input", { type: "checkbox", checked: it.multiWear, onchange: e => set("multiWear", e.target.checked) }), "Multi-wear (stacks with other multi-wear items on its layer)")) : null,
+		it.kind === "weapon"
+			? h("p", null, h("label", { class: "check" }, h("input", { type: "checkbox", checked: it.allAtOnce, onchange: e => set("allAtOnce", e.target.checked) }), "Two-handed (takes both the wield and held slots)"))
+			: h("div", null,
+				h("div", { class: "hint" }, "Can be worn on"),
+				h("div", { class: "slotgrid" }, m.slots.map(s => h("label", { class: "check" }, h("input", { type: "checkbox", checked: fits.includes(s), onchange: e => toggleFit(s, e.target.checked) }), s))),
+				h("p", null, h("label", { class: "check" }, h("input", { type: "checkbox", checked: it.allAtOnce, onchange: e => set("allAtOnce", e.target.checked) }), "Covers all the ticked places at once (like a full-body suit)"))),
+		h("h3", null, "Properties"),
+		it.props.length ? h("div", { class: "scroll" }, h("table", null,
+			h("tbody", null, it.props.map(p => h("tr", null,
+				h("td", { title: p.id, style: "width:34%" }, p.id.replace(/^Prop_/, ""), h("div", { class: "sub" }, p.name)),
+				h("td", null, h("input", { type: "text", class: "wide", value: p.text, "aria-label": p.id + " parameters", onchange: e => op({ op: "itemProp", i: it.i, id: p.id, text: e.target.value }) }),
+					p.says ? h("div", { class: "sub" }, p.says) : null),
+				h("td", { style: "width:1%" }, h("button", { class: "ghost", title: "Remove " + p.id, onclick: () => op({ op: "itemProp", i: it.i, id: p.id, remove: true }) }, "Remove")))))))
+			: h("div", { class: "hint" }, "No properties."),
+		h("div", { class: "row", style: "margin-top:8px" }, pid, h("datalist", { id: "allProps" }, m.properties.map(p => h("option", { value: p.id }, p.name))),
+			h("div", { class: "grow" }, ptext), h("button", { onclick: addProp }, "Add property")),
+		h("p", { class: "hint" }, "A property already on the item is replaced, so changing its parameters here keeps one copy. Common ones: Prop_WearAdjuster (stats while worn: hit+100 att+10 dam+5 dex+1), Prop_WearResister (magic 5% fire 10%), Prop_WearSpellCast (Spell_Haste;Spell_Shield), Prop_FightSpellCast."),
+		it.identity ? h("details", null, h("summary", { class: "hint" }, "What identify shows in the game"), h("pre", { class: "ident" }, it.identity)) : null);
+}
+
+/* ---------- importing an item from the game's identify text ---------- */
+const SLOT_WORDS = [
+	[/greave|legging|pants|trouser|breech|skirt|kilt|chaps/i, "legs"], [/boot|shoe|sandal|slipper|sabaton/i, "feet"],
+	[/helm|hat|cap\b|crown|hood|circlet|coif|mask/i, "head"], [/glove|gauntlet|mitten/i, "hands"],
+	[/bracer|bracelet|wristband|wrist/i, "right wrist"], [/ring\b|band\b/i, "right finger"], [/belt|girdle|sash/i, "waist"],
+	[/cloak|cape|mantle|robe/i, "about body"], [/collar|necklace|amulet|torc|pendant|gorget|shawl|scarf/i, "neck"],
+	[/sleeve|arm ?band|vambrace/i, "arms"], [/shield|buckler/i, "held"], [/backpack|pack\b|quiver/i, "back"],
+	[/jacket|vest|shirt|tunic|jerkin|breastplate|chestplate/i, "torso"], [/mail|armou?r|plate|coat|suit/i, "body"],
+	[/earring|ear/i, "ears"], [/eye|goggle|spectacle|monocle/i, "eyes"], [/stone|orb|wisp/i, "floating nearby"]];
+const WEAPON_WORDS = [
+	[/dagger|knife|rondel|stiletto|dirk|kris|main gauche/i, "DAGGER", "PIERCING"], [/sword|blade|scimitar|rapier|sabre|saber|katana|cutlass|falchion|zweihander/i, "SWORD", "SLASHING"],
+	[/axe|hatchet/i, "AXE", "SLASHING"], [/hammer|maul/i, "HAMMER", "BASHING"], [/mace|club|morning ?star|cudgel/i, "BLUNT", "BASHING"],
+	[/flail|whip|chain/i, "FLAILED", "BASHING"], [/spear|halberd|glaive|lance|pike|trident|polearm|scythe/i, "POLEARM", "PIERCING"],
+	[/staff|quarterstaff/i, "STAFF", "BASHING"], [/bow|crossbow|sling/i, "RANGED", "PIERCING"]];
+function abilityIdsFromNames(list, warn) {
+	const names = list.replace(/\band\b/g, ",").split(",").map(s => s.trim()).filter(Boolean);
+	return names.map(n => {
+		const a = S.meta.abilities.find(x => x.name.toLowerCase() === n.toLowerCase()) || S.meta.abilities.find(x => x.id.toLowerCase() === n.toLowerCase());
+		if (!a) warn.push("No skill or spell is named “" + n + "”, so it was left out.");
+		return a ? a.id : null;
+	}).filter(Boolean).join(";");
+}
+function parseIdentify(text) {
+	const r = { name: "", kind: "armor", level: null, armor: null, attack: null, damage: null, enchant: 0, uses: null, layer: 0, props: [], ignored: [], warn: [] };
+	const lines = String(text || "").split(/\r?\n/).map(s => s.replace(/\s*\(Power level:\s*-?\d+\)\s*/gi, " ").trim()).filter(Boolean);
+	const PROPS = [
+		[/^Affects on the wearer:\s*(.*)$/i, "Prop_WearAdjuster", "adjust"], [/^Affects the owner:\s*(.*)$/i, "Prop_HaveAdjuster", "adjust"],
+		[/^The wearer gains resistances:\s*(.*?)\.?$/i, "Prop_WearResister", "plain"], [/^The owner gains resistances:\s*(.*?)\.?$/i, "Prop_HaveResister", "plain"],
+		[/^Casts (.+) on the wearer\.?$/i, "Prop_WearSpellCast", "spells"], [/^Casts (.+) on the owner\.?$/i, "Prop_HaveSpellCast", "spells"],
+		[/^Casts (.+) during combat\.?$/i, "Prop_FightSpellCast", "spells"], [/^Grants (.+) to the wearer\/wielder\.?$/i, "Prop_WearEnabler", "spells"],
+		[/^Grants (.+) to the owner\.?$/i, "Prop_HaveEnabler", "spells"], [/^Weapon Immunities for the wearer:\s*(.*)$/i, "Prop_WeaponImmunity", "plain"]];
+	for (const line of lines) {
+		let x;
+		if ((x = line.match(/^You (?:study|examine|look at) (.+?)(?: and consider.*)?\.?$/i))) { r.name = x[1]; continue; }
+		if ((x = line.match(/^Level:\s*(-?\d+)/i))) { r.level = Number(x[1]); continue; }
+		if ((x = line.match(/^Layer\s*:\s*(-?\d+)/i))) { r.layer = Number(x[1]); continue; } // a shop's VIEW shows this; identify doesn't
+		if ((x = line.match(/^Base Protection:\s*(-?\d+)/i))) { r.kind = "armor"; r.armor = Number(x[1]); continue; }
+		if ((x = line.match(/\((\d{1,3})%\)\.?$/))) { r.uses = Math.min(100, Number(x[1])); continue; } // the condition line LOOK shows
+		if ((x = line.match(/Attack:\s*(-?\d+),\s*Damage:\s*(-?\d+)/i))) { r.kind = "weapon"; r.attack = Number(x[1]); r.damage = Number(x[2]); continue; }
+		if (/^Has the following magical properties/i.test(line)) continue;
+		let matched = false;
+		for (const [re, id, how] of PROPS) {
+			if (!(x = line.match(re))) continue;
+			matched = true;
+			let body = x[1];
+			const cut = body.search(/\s{1,2}(Restrictions:|\(Requires )/);
+			if (cut >= 0) { r.warn.push(id + ": its wearer restrictions or set requirement can't be read back from identify text and were left out."); body = body.substring(0, cut); }
+			if (how === "adjust") body = body.replace(/\b(arm\w*)([+-])/i, (s, w, sign) => w + (sign === "+" ? "-" : "+")); // identify shows armor with the sign flipped
+			if (how === "spells") body = abilityIdsFromNames(body, r.warn);
+			if (body.trim()) r.props.push({ id, text: body.trim() });
+			break;
+		}
+		if (matched) continue;
+		if (r.name && (x = line.match(/^(.*\S)\s+([+-]\d+)$/)) && x[1].toLowerCase() === r.name.toLowerCase()) { r.enchant = Number(x[2]); continue; }
+		r.ignored.push(line);
+	}
+	const lname = r.name.toLowerCase();
+	r.slot = (SLOT_WORDS.find(([re]) => re.test(lname)) || [null, "torso"])[1];
+	const w = WEAPON_WORDS.find(([re]) => re.test(lname));
+	r.wclass = w ? w[1] : "SWORD"; r.wtype = w ? w[2] : "SLASHING";
+	r.twoHanded = /two-?handed|zweihander|great ?(sword|axe)|halberd|quarterstaff|longbow/i.test(lname);
+	return r;
+}
+// Identify shows numbers after the game's own adjustments; these undo them to get the item's base values.
+function baseArmor(shown, enchant, slot) {
+	// StdArmor.secretIdentity counts the armor twice, plus the enchantment bonus where it applies
+	const k = slot === "torso" ? 5 : (slot === "head" || slot === "held") ? 2 : slot === "floating nearby" ? 0 : 1;
+	return Math.round((shown - Math.max(0, enchant) * k) / 2);
+}
+function baseWeapon(attack, damage, enchant, uses) {
+	// StdWeapon adds the enchantment (+10 attack, +1 damage a point), then scales damage by condition
+	const u = (uses || 100) / 100;
+	return { attack: attack === null ? null : attack - enchant * 10, damage: damage === null ? null : Math.max(1, Math.round(damage / u) - enchant) };
+}
+function importItemDialog(initial) {
+	const m = S.meta;
+	const ta = h("textarea", { value: typeof initial === "string" ? initial : "", rows: 9, placeholder: "Paste what identify shows, e.g.\nYou study some Crimson greaves and consider for a moment.\nLevel: 55\nHas the following magical properties:\nAffects on the wearer: hit+100 (Power level: 49)\nBase Protection: 42",
+		style: "width:100%;font-family:ui-monospace,monospace;font-size:12.5px", "aria-label": "Identify text from the game" });
+	const preview = h("div");
+	const wear = h("input", { type: "checkbox", checked: true });
+	let parsed = parseIdentify(""), slot = null, kind = null, layer = null;
+	const draw = () => {
+		parsed = parseIdentify(ta.value);
+		const k = kind || parsed.kind;
+		const s = slot || (k === "weapon" ? "wield" : parsed.slot);
+		const kindSel = h("select", { onchange: e => { kind = e.target.value; draw(); } }, ["armor", "weapon"].map(v => h("option", { value: v, selected: v === k }, v)));
+		const slotSel = h("select", { onchange: e => { slot = e.target.value; draw(); } }, m.slots.map(v => h("option", { value: v, selected: v === s }, v)));
+		const bw = baseWeapon(parsed.attack, parsed.damage, parsed.enchant, parsed.uses);
+		preview.replaceChildren(
+			h("div", { class: "fields wide", style: "margin-top:10px" },
+				h("label", { class: "f" }, h("span", null, "Name"), h("div", null, parsed.name || h("span", { class: "muted" }, "(none found: “You study …” line)"))),
+				h("label", { class: "f" }, h("span", null, "Kind"), kindSel),
+				h("label", { class: "f" }, h("span", null, "Worn on"), slotSel),
+				k === "armor" ? h("label", { class: "f" }, h("span", null, "Clothing layer (identify doesn't show it)"),
+					h("input", { type: "number", value: layer === null ? parsed.layer : layer, oninput: e => { layer = Number(e.target.value); } })) : null),
+			h("div", { class: "row", style: "margin-top:8px;gap:14px" },
+				h("span", null, "Level ", h("b", null, parsed.level === null ? "–" : parsed.level)),
+				k === "weapon" ? [h("span", null, "Attack ", h("b", null, bw.attack === null ? "–" : bw.attack)), h("span", null, "Damage ", h("b", null, bw.damage === null ? "–" : bw.damage)),
+					h("span", null, nice(parsed.wclass) + ", " + nice(parsed.wtype).toLowerCase() + (parsed.twoHanded ? ", two-handed" : ""))]
+					: h("span", null, "Armor ", h("b", null, parsed.armor === null ? "–" : baseArmor(parsed.armor, parsed.enchant, s))),
+				h("span", null, "Condition ", h("b", null, (parsed.uses === null ? 100 : parsed.uses) + "%")),
+				parsed.enchant ? h("span", null, "Enchant ", h("b", null, (parsed.enchant > 0 ? "+" : "") + parsed.enchant)) : null),
+			h("div", { class: "hint" }, k === "weapon"
+				? "Base values: identify adds the enchantment and scales damage by condition" + (parsed.uses === null ? ". No condition line was pasted, so 100% is assumed; LOOK at the weapon and paste the line ending in (NN%) if it's worn." : ".")
+				: "Base value: identify shows armor doubled, plus any enchantment bonus."),
+			parsed.props.length ? h("div", { style: "margin-top:6px" }, parsed.props.map(p => h("div", { class: "sub" }, p.id + " [" + p.text + "]"))) : null,
+			parsed.warn.map(w => h("div", { class: "note" }, w)),
+			parsed.ignored.length ? h("div", { class: "hint" }, "Not imported: " + parsed.ignored.join(" / ")) : null);
+	};
+	ta.addEventListener("input", () => { slot = null; kind = null; layer = null; draw(); });
+	draw();
+	const go = h("button", { class: "primary", onclick: () => {
+		const k = kind || parsed.kind;
+		const s = slot || (k === "weapon" ? "wield" : parsed.slot);
+		const ops = [{ op: "addItem", kind: k, name: parsed.name || (k === "weapon" ? "an imported weapon" : "an imported armor"), slot: k === "weapon" ? "torso" : s, level: parsed.level || undefined }];
+		const fix = { op: "item", last: true, enchant: parsed.enchant };
+		if (parsed.level !== null) fix.level = parsed.level;
+		if (k === "weapon") {
+			const bw = baseWeapon(parsed.attack, parsed.damage, parsed.enchant, parsed.uses);
+			if (bw.attack !== null) fix.attack = bw.attack;
+			if (bw.damage !== null) fix.damage = bw.damage;
+			fix.wclass = parsed.wclass; fix.wtype = parsed.wtype; fix.allAtOnce = parsed.twoHanded;
+		} else {
+			if (parsed.armor !== null) fix.armor = baseArmor(parsed.armor, parsed.enchant, s);
+			fix.layer = layer === null ? parsed.layer : layer;
+		}
+		if (parsed.uses !== null) fix.uses = parsed.uses;
+		ops.push(fix);
+		for (const p of parsed.props) ops.push({ op: "itemProp", last: true, id: p.id, text: p.text });
+		if (wear.checked) ops.push({ op: "wear", last: true, slot: s });
+		go.disabled = true;
+		api("/api/op", { id: S.charId, ops }).then(c => { S.char = c; S.gearAll = true; S.gearOpen = new Set([c.items.length - 1]); closeDlg(); fail(); render(); })
+			.catch(e => { go.disabled = false; dlgError(e); api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; render(); }); });
+	} }, "Add item");
+	openDlg("Paste an item from the game", h("div", null,
+		h("p", { class: "hint" }, "Identify the item in the game (or study it), copy everything it prints and paste it here, plus the line LOOK gives that ends in its condition (NN%). Stats, enchantment, condition and properties come across, turned back into the item's base values; check the slot and kind before adding."),
+		ta, preview,
+		h("p", null, h("label", { class: "check" }, wear, "Wear it now, taking off whatever it clashes with there"))),
+		[h("button", { onclick: closeDlg }, "Cancel"), go]);
+	setTimeout(() => ta.focus(), 0);
 }
 function tabEffects(c) {
 	const text = h("input", { type: "text", placeholder: "parameters (optional)", "aria-label": "Effect parameters", style: "width:170px" });
@@ -482,8 +704,8 @@ function tabEffects(c) {
 function targetSpec() {
 	const e = S.exp;
 	if (e.targetKind === "character") return { kind: "character", id: e.targetChar };
-	if (e.targetKind === "generic") return { kind: "generic", level: Number(e.generic.level) || 1 };
-	const o = e.observed, spec = { kind: "observed", name: o.name, level: Number(o.level) || 1, stats: {}, saves: {} };
+	if (e.targetKind === "generic") return { kind: "generic", level: Number(e.generic.level) || 1, race: e.generic.race || "Human" };
+	const o = e.observed, spec = { kind: "observed", name: o.name, race: o.race || "Human", level: Number(o.level) || 1, stats: {}, saves: {} };
 	for (const k of ["hp", "defence", "prowess", "damage"]) if (o[k] !== "" && o[k] !== null && o[k] !== undefined) spec[k] = Number(o[k]);
 	for (const k in o.stats) if (o.stats[k] !== "" && o.stats[k] !== null) spec.stats[k] = Number(o.stats[k]);
 	for (const part of String(o.saves || "").split(",")) { const m = part.match(/^\s*([A-Za-z_ ]+?)\s*[=:]\s*(-?\d+)\s*$/); if (m) spec.saves[m[1].trim().toUpperCase().replace(/ /g, "_")] = Number(m[2]); }
@@ -494,6 +716,7 @@ function idList(text) { return String(text || "").split(/[,\s]+/).map(s => s.tri
 let previewTimer = 0;
 function previewTarget() {
 	clearTimeout(previewTimer);
+	if (S.exp.targetKind === "character" && (!S.exp.targetChar || S.exp.targetChar === S.charId)) { S.targetPreview = null; S.targetError = ""; renderTargetPreview(); return; }
 	const go = () => api("/api/target", targetSpec()).then(t => { S.targetPreview = t; S.targetError = ""; }).catch(e => { S.targetPreview = null; S.targetError = e.message; }).then(renderTargetPreview);
 	if (SNAP) return go();
 	previewTimer = setTimeout(go, 250);
@@ -518,6 +741,11 @@ function field(label, path, attrs) {
 	let o = S.exp; for (const k of path.split(".")) o = (o === undefined || o === null) ? undefined : o[k];
 	return h("label", { class: "f" }, h("span", null, label), h("input", Object.assign({ type: "number", value: o === undefined || o === null ? "" : o, oninput: e => setExp(path, e.target.value) }, attrs || {})));
 }
+function raceSelect(current, onchange) {
+	const cur = current || "Human";
+	return h("select", { onchange: ev => onchange(ev.target.value) },
+		S.meta.races.slice().sort((a, b) => a.name.localeCompare(b.name)).map(r => h("option", { value: r.id, selected: r.id === cur }, r.name)));
+}
 function renderTarget() {
 	const e = S.exp, m = S.meta;
 	const seg = h("div", { class: "seg" }, [["generic", "Standard mob"], ["observed", "Observed mob"], ["character", "Loaded character"]]
@@ -525,10 +753,11 @@ function renderTarget() {
 	let body;
 	if (e.targetKind === "generic") {
 		body = h("div", null, h("p", { class: "hint" }, "The engine's stock opponent for a level. Good for comparing builds; real mobs are often tougher or softer. Its hit points are rolled fresh for each run."),
-			h("div", { class: "fields" }, field("Level", "generic.level", { min: 1, max: 300 })));
+			h("div", { class: "fields" }, field("Level", "generic.level", { min: 1, max: 300 }),
+				h("label", { class: "f", style: "grid-column: span 2" }, h("span", null, "Race"), raceSelect(e.generic.race, v => setExp("generic.race", v)))));
 	} else if (e.targetKind === "character") {
 		const others = S.chars.filter(c => c.id !== S.charId);
-		if (!others.some(c => c.id === e.targetChar)) e.targetChar = others.length ? others[0].id : "";
+		if (!others.some(c => c.id === e.targetChar)) { e.targetChar = others.length ? others[0].id : ""; saveExp(); previewTarget(); }
 		body = others.length ? h("div", { class: "fields wide" }, h("label", { class: "f" }, h("span", null, "Target"),
 			h("select", { onchange: ev => setExp("targetChar", ev.target.value) }, others.map(c => h("option", { value: c.id, selected: c.id === e.targetChar }, c.name + " (" + c.classes + ")")))))
 			: h("p", { class: "hint" }, "Load or create a second character to use it as the target.");
@@ -540,6 +769,7 @@ function renderTarget() {
 			h("p", { class: "hint" }, "Type what Analyze Mark, See Aura or Soul Peering showed you. Blank fields keep the standard value for the level."),
 			h("div", { class: "fields" },
 				h("label", { class: "f", style: "grid-column: span 2" }, h("span", null, "Name"), h("input", { type: "text", value: o.name, oninput: ev => setExp("observed.name", ev.target.value) })),
+				h("label", { class: "f", style: "grid-column: span 2" }, h("span", null, "Race"), raceSelect(o.race, v => setExp("observed.race", v))),
 				field("Level", "observed.level", { min: 1 }), field("Hit points", "observed.hp"), field("Armored defence", "observed.defence"), field("Combat prowess", "observed.prowess"), field("Damage", "observed.damage")),
 			h("details", { open: Object.values(o.stats || {}).some(v => v !== "" && v !== null) || !!o.saves || !!o.effects },
 				h("summary", { class: "hint" }, "Stats, resistances and effects"),
@@ -572,10 +802,7 @@ function renderAction() {
 		h("summary", { class: "hint" }, "Starting situation"),
 		h("div", { style: "margin-top:8px" },
 			h("label", { class: "check" }, h("input", { type: "checkbox", checked: e.inCombat, onchange: ev => setExp("inCombat", ev.target.checked) }), "Already fighting each other"),
-			h("div", { class: "fields wide", style: "margin-top:8px" },
-				h("label", { class: "f" }, h("span", null, "Character starts with (IDs), e.g. Thief_Hide"), h("input", { type: "text", value: e.attackerEffects, oninput: ev => setExp("attackerEffects", ev.target.value) })),
-				h("label", { class: "f" }, h("span", null, "Target starts with (IDs), e.g. Spell_Blindness"), h("input", { type: "text", value: e.targetEffects, oninput: ev => setExp("targetEffects", ev.target.value) })),
-				h("label", { class: "f" }, h("span", null, "Target is"), h("select", { onchange: ev => setExp("targetPosition", ev.target.value) }, ["standing", "sitting", "sleeping"].map(p => h("option", { value: p, selected: e.targetPosition === p }, p)))))));
+			startFields()));
 	const run = h("button", { class: "primary", disabled: S.running || !c, onclick: runSample }, S.running ? "Running…" : "Run");
 	return h("section", { class: "card" }, h("h2", null, "Action"), seg, body, setup,
 		h("div", { class: "row", style: "margin-top:12px" }, run,
@@ -583,6 +810,121 @@ function renderAction() {
 			!c ? h("span", { class: "hint" }, "Load a character first.") : null),
 		S.runError ? h("div", { class: "error", role: "alert" }, S.runError) : null);
 }
+function startFields() {
+	const e = S.exp;
+	return h("div", { class: "fields wide", style: "margin-top:8px" },
+		h("label", { class: "f" }, h("span", null, "Character starts with (IDs), e.g. Thief_Hide"), h("input", { type: "text", value: e.attackerEffects, oninput: ev => setExp("attackerEffects", ev.target.value) })),
+		h("label", { class: "f" }, h("span", null, "Target starts with (IDs), e.g. Spell_Blindness"), h("input", { type: "text", value: e.targetEffects, oninput: ev => setExp("targetEffects", ev.target.value) })),
+		h("label", { class: "f" }, h("span", null, "Target is"), h("select", { onchange: ev => setExp("targetPosition", ev.target.value) }, ["standing", "sitting", "sleeping"].map(p => h("option", { value: p, selected: e.targetPosition === p }, p)))));
+}
+
+/* ---------- full fights ---------- */
+function setFight(key, value, rerender) { S.exp.fight[key] = value; saveExp(); if (rerender) render(); }
+function renderFight() {
+	const f = S.exp.fight, c = S.char, e = S.exp;
+	const seg = (key, choices) => h("div", { class: "seg" }, choices.map(([k, label]) => h("button", { "aria-pressed": String(f[key] === k), onclick: () => setFight(key, k, true) }, label)));
+	const area = (key, rows, placeholder, label) => h("label", { class: "f" }, h("span", null, label),
+		h("textarea", { rows, placeholder, value: f[key], style: "width:100%;font-family:ui-monospace,monospace;font-size:13px", oninput: ev => setFight(key, ev.target.value) }));
+	let tactics;
+	if (f.plan === "ai") tactics = h("div", null,
+		h("div", { class: "fields wide" }, h("label", { class: "f" }, h("span", null, "How the engine's combat AI plays"),
+			h("select", { onchange: ev => setFight("aiMode", ev.target.value) }, [["RANDOM", "Mixed: any useful skill"], ["OFFENSIVE", "Offensive: attacks first"], ["MIXEDOFFENSIVE", "Mostly offensive"], ["MIXEDDEFENSIVE", "Mostly defensive"], ["DEFENSIVE", "Defensive: heals and buffs first"]]
+				.map(([v, l]) => h("option", { value: v, selected: f.aiMode === v }, l))))),
+		h("p", { class: "hint" }, "The engine picks from the character's own skills each round, the way a mob with the CombatAbilities behavior fights."));
+	else if (f.plan === "rotation") tactics = h("div", null,
+		area("rotation", 4, "trip $t\n\nkick $t", "One command per line, used in order and repeated. A blank line means just attack that round. $t is the target."),
+		h("p", { class: "hint" }, "A new command is queued whenever the last one has run, so a slow skill takes more than one round."));
+	else tactics = h("p", { class: "hint" }, "Weapon attacks only, plus whatever the character's always-on skills do (dodge, parry, extra attacks).");
+	const start = h("div", null, seg("start", [["engaged", "Already fighting"], ["opener", "Opener first"]]),
+		f.start === "opener" ? h("div", { style: "margin-top:8px" },
+			area("opener", 2, "backstab $t", "Commands typed before the fight starts, one per line. The fight begins after them."),
+			h("p", { class: "hint" }, "For a backstab, put Thief_Hide in \u201cCharacter starts with\u201d below.")) : null);
+	const run = h("button", { class: "primary", disabled: S.running || !c, onclick: runFight }, S.running ? "Fighting…" : "Run fights");
+	return h("section", { class: "card" }, h("h2", null, "Fight"),
+		h("h3", { style: "margin-top:0" }, "How it starts"), start,
+		h("h3", null, "Your tactics"), seg("plan", [["attack", "Auto-attack"], ["rotation", "Rotation"], ["ai", "Engine AI"]]), tactics,
+		h("h3", null, "Opponent"),
+		h("label", { class: "check" }, h("input", { type: "checkbox", checked: f.foeAI, onchange: ev => setFight("foeAI", ev.target.checked) }), "Uses its own skills (engine AI)"),
+		h("details", { open: !!e.attackerEffects || !!e.targetEffects || e.targetPosition !== "standing" },
+			h("summary", { class: "hint" }, "Starting effects and position"), startFields()),
+		h("div", { class: "row", style: "margin-top:12px" }, run,
+			h("label", { class: "check" }, "Fights", h("select", { onchange: ev => setFight("trials", Number(ev.target.value)) }, [100, 500, 2000, 5000].map(n => h("option", { value: n, selected: Number(f.trials) === n }, n.toLocaleString())))),
+			h("label", { class: "check" }, "Round limit", h("input", { type: "number", min: 1, max: 1000, value: f.maxRounds, style: "width:70px", onchange: ev => setFight("maxRounds", Number(ev.target.value)) })),
+			!c ? h("span", { class: "hint" }, "Load a character first.") : null),
+		S.runError ? h("div", { class: "error", role: "alert" }, S.runError) : null);
+}
+function runFight() {
+	const e = S.exp, f = e.fight;
+	const req = { attacker: S.charId, target: targetSpec(), trials: Number(f.trials), maxRounds: Number(f.maxRounds), foeAI: !!f.foeAI,
+		tactics: { plan: f.plan, aiMode: f.aiMode, rotation: f.rotation, opener: f.start === "opener" ? f.opener : "" },
+		setup: { inCombat: f.start !== "opener", attackerEffects: idList(e.attackerEffects), targetEffects: idList(e.targetEffects), targetPosition: e.targetPosition } };
+	S.running = true; S.runError = ""; render();
+	return api("/api/fight", req).then(r => { r.label = r.attacker + " (" + r.tacticsLabel + ") vs " + r.target.name + " (L" + r.target.sheet.level + ")"; S.fights.push(r); S.fightSel = S.fights.length - 1; })
+		.catch(err => { S.runError = err.message; })
+		.then(() => api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; }).catch(() => {}))
+		.finally(() => { S.running = false; render(); });
+}
+function sourceTable(rows, emptyText) {
+	if (!rows.length) return h("div", { class: "empty" }, emptyText);
+	return h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Source"), h("th", { class: "num" }, "Hits per fight"), h("th", { class: "num" }, "Mean hit"), h("th", { class: "num" }, "Per fight"), h("th", { class: "num" }, "Share"))),
+		h("tbody", null, rows.map(x => h("tr", null, h("td", null, x.source), h("td", { class: "num" }, fmt(x.hitsPerFight)), h("td", { class: "num" }, fmt(x.mean)), h("td", { class: "num" }, fmt(x.perFight)), h("td", { class: "num" }, fmt(x.share) + "%"))))));
+}
+function useTable(rows, emptyText) {
+	if (!rows.length) return h("div", { class: "empty" }, emptyText);
+	return h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Skill"), h("th", { class: "num" }, "Uses per fight"), h("th", { class: "num" }, "Rounds used in"))),
+		h("tbody", null, rows.map(x => h("tr", null, h("td", { title: x.id }, x.name), h("td", { class: "num" }, fmt(x.perFight)), h("td", { class: "num" }, fmt(x.roundsPct) + "%"))))));
+}
+function fightLog(r) {
+	if (!r.sampleLog.length) return h("div", { class: "empty" }, "Nothing was recorded.");
+	const rounds = [];
+	for (const e of r.sampleLog) { if (!rounds.length || rounds[rounds.length - 1].round !== e.round) rounds.push({ round: e.round, lines: [] }); rounds[rounds.length - 1].lines.push(e.text); }
+	return h("div", { class: "list-scroll" }, rounds.map(g => h("div", { class: "item" },
+		h("div", { class: "sub" }, g.round === 0 ? "Opener" : "Round " + g.round), g.lines.map(l => h("div", null, l)))),
+		h("p", { class: "hint" }, r.sampleOutcome));
+}
+function renderFightResults() {
+	if (!S.fights.length) return h("section", { class: "card" }, h("h2", null, "Fight results"), h("div", { class: "empty" }, "Each batch of fights adds a row here, so you can change one thing and compare."));
+	const table = h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Run"), h("th", { class: "num" }, "Wins"), h("th", { class: "num" }, "Rounds to win"), h("th", { class: "num" }, "Dealt / round"), h("th", { class: "num" }, "Taken / round"), h("th", { class: "num" }, "HP left"), h("th", null, ""))),
+		h("tbody", null, S.fights.map((r, i) => h("tr", { class: "pick" + (i === S.fightSel ? " sel" : ""), onclick: () => { S.fightSel = i; render(); } },
+			h("td", null, h("button", { class: "linkish", "aria-current": i === S.fightSel ? "true" : null }, r.label), h("div", { class: "sub" }, r.fights.toLocaleString() + " fights")),
+			h("td", { class: "num" }, h("b", null, fmt(r.winPct) + "%")), h("td", { class: "num" }, r.winRounds.n ? fmt(r.meanWinRounds) : "–"),
+			h("td", { class: "num" }, fmt(r.dealtPerRound)), h("td", { class: "num" }, fmt(r.takenPerRound)), h("td", { class: "num" }, r.winRounds.n ? fmt(r.hpLeftOnWinPct) + "%" : "–"),
+			h("td", null, h("button", { class: "ghost", title: "Remove this run", onclick: ev => { ev.stopPropagation(); S.fights.splice(i, 1); S.fightSel = Math.min(S.fightSel, S.fights.length - 1); render(); } }, "×")))))));
+	const r = S.fights[S.fightSel];
+	if (!r) return h("section", { class: "card" }, h("h2", null, "Fight results"), table);
+	const tile = (k, v, sub, hero) => h("div", { class: "tile" + (hero ? " hero" : "") }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub ? h("div", { class: "sub" }, sub) : null);
+	const other = [r.lossPct ? fmt(r.lossPct) + "% lost" : null, r.timeoutPct ? fmt(r.timeoutPct) + "% hit the round limit" : null, r.stallPct ? fmt(r.stallPct) + "% stopped fighting" : null].filter(Boolean).join(" · ");
+	const costs = [r.manaPerFight ? fmt(r.manaPerFight) + " mana" : null, r.movePerFight ? fmt(r.movePerFight) + " movement" : null].filter(Boolean).join(", ");
+	const tabs = [["dealt", "Your damage"], ["taken", "Damage taken"], ["skills", "Skills used"], ["log", "One fight"]];
+	let tabBody;
+	if (S.fightTab === "dealt") tabBody = sourceTable(r.dealtBy, "No damage dealt.");
+	else if (S.fightTab === "taken") tabBody = sourceTable(r.takenBy, "No damage taken.");
+	else if (S.fightTab === "skills") tabBody = h("div", null, useTable(r.heroUses, "No skills used, only weapon attacks."),
+		r.foeUses.length ? h("div", null, h("h3", null, "Opponent's skills"), useTable(r.foeUses, "")) : null);
+	else tabBody = fightLog(r);
+	return h("section", { class: "card" }, h("h2", null, "Fight results"), table,
+		h("h3", { style: "margin-top:18px" }, r.label),
+		h("div", { class: "tiles" },
+			tile("Win rate", fmt(r.winPct) + "%", (r.winPctMargin ? "± " + fmt(r.winPctMargin) + " points" : "of " + r.fights.toLocaleString() + " fights") + (other ? " · " + other : ""), true),
+			tile("Rounds to win", r.winRounds.n ? fmt(r.meanWinRounds) : "–", r.winRounds.n ? "± " + fmt(r.meanWinRoundsMargin) + " · median " + r.winRounds.p50 + ", 4 s each" : null),
+			tile("Damage per round", fmt(r.dealtPerRound), "dealt"),
+			tile("Taken per round", fmt(r.takenPerRound), r.healedPerFight ? fmt(r.healedPerFight) + " healed per fight" : null),
+			tile("HP left on a win", r.winRounds.n ? fmt(r.hpLeftOnWinPct) + "%" : "–"),
+			tile("Your hit rate", fmt(r.heroHitPct) + "%", fmt(r.heroSwingsPerRound) + " swings a round"),
+			tile("Their hit rate", fmt(r.foeHitPct) + "%"),
+			r.classFumblesPerFight ? tile("Fumbled skills", fmt(r.classFumblesPerFight), "per fight, from the class's armor or weapon rule") : null,
+			costs ? h("div", { class: "tile" }, h("div", { class: "k" }, "Spent per fight"), h("div", { class: "v small" }, costs)) : null),
+		r.winRounds.n > 1 ? h("div", null, h("h3", null, "How many rounds the wins took"), histogram(r.winRounds, "rounds", "wins")) : null,
+		h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(S.fightTab === id), onclick: () => { S.fightTab = id; render(); } }, label))),
+		tabBody,
+		r.warnings.map(w => h("div", { class: "note" }, h("b", null, "Check: "), w)),
+		h("p", { class: "hint" }, r.fights.toLocaleString() + " fights in " + fmt(r.elapsedMs / 1000, 1) + " s. The ± figures are 95% margins: two runs whose ranges overlap may not really differ. Each round is one engine tick for each side, in random order. " + (r.clock === "simulated" ? "The game clock is simulated: every timer in the engine moves 4 seconds a round." : "The simulated clock was off, so only standard cooldowns moved 4 seconds a round; timers kept inside individual skills stood still.") + " Death is recorded, not carried out."
+			+ (r.setAside ? " " + r.setAside + " spare carried items were set aside for speed." : "")));
+}
+
 function runSample() {
 	const e = S.exp;
 	const action = e.actionType === "attack" ? { type: "attack" } : e.actionType === "ability" ? { type: "ability", id: e.abilityId, aim: e.aim, args: e.args } : { type: "command", line: e.line };
@@ -596,7 +938,9 @@ function runSample() {
 }
 
 /* ---------- results ---------- */
-function histogram(run) {
+function histogram(dist, what, countWord) {
+	const run = { damage: dist };
+	what = what || "damage"; countWord = countWord || "hits";
 	const bins = run.damage.bins, n = run.damage.n;
 	const W = 640, H = 236, L = 42, R = 12, T = 12, B = 50;
 	const pw = W - L - R, ph = H - T - B;
@@ -605,7 +949,7 @@ function histogram(run) {
 	const top = Math.ceil(max / step) * step || step;
 	const ns = "http://www.w3.org/2000/svg";
 	const s = (tag, attrs, text) => { const el = document.createElementNS(ns, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); if (text !== undefined) el.textContent = text; return el; };
-	const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Histogram of damage when the action lands. Median " + run.damage.p50 + ", range " + run.damage.min + " to " + run.damage.max + "." });
+	const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Histogram of " + what + ". Median " + run.damage.p50 + ", range " + run.damage.min + " to " + run.damage.max + "." });
 	for (let v = 0; v <= top + 1e-9; v += step) {
 		const y = T + ph - (v / top) * ph;
 		svg.append(s("line", { class: v === 0 ? "axisline" : "gridline", x1: L, x2: W - R, y1: y, y2: y }));
@@ -619,8 +963,8 @@ function histogram(run) {
 		const frac = b.count / n, bh = Math.max(b.count ? 1 : 0, (frac / top) * ph);
 		const x = L + i * slot + (slot - bw) / 2, y = T + ph - bh, r = Math.min(4, bw / 2, bh);
 		const bar = s("path", { class: "bar", d: "M" + x + "," + (y + bh) + " V" + (y + r) + " Q" + x + "," + y + " " + (x + r) + "," + y + " H" + (x + bw - r) + " Q" + (x + bw) + "," + y + " " + (x + bw) + "," + (y + r) + " V" + (y + bh) + " Z" });
-		const hit = s("rect", { x: L + i * slot, y: T, width: slot, height: ph, fill: "transparent", tabindex: 0, "aria-label": (b.lo === b.hi ? b.lo : b.lo + " to " + b.hi) + " damage: " + fmt(frac * 100) + "% of hits" });
-		const show = () => { bar.classList.add("on"); tip.replaceChildren(h("b", null, fmt(frac * 100) + "%"), h("span", null, "  " + (b.lo === b.hi ? b.lo : b.lo + "–" + b.hi) + " damage · " + b.count.toLocaleString() + " hits")); tip.hidden = false;
+		const hit = s("rect", { x: L + i * slot, y: T, width: slot, height: ph, fill: "transparent", tabindex: 0, "aria-label": (b.lo === b.hi ? b.lo : b.lo + " to " + b.hi) + " " + what + ": " + fmt(frac * 100) + "% of " + countWord });
+		const show = () => { bar.classList.add("on"); tip.replaceChildren(h("b", null, fmt(frac * 100) + "%"), h("span", null, "  " + (b.lo === b.hi ? b.lo : b.lo + "–" + b.hi) + " " + what + " · " + b.count.toLocaleString() + " " + countWord)); tip.hidden = false;
 			const box = svg.getBoundingClientRect(); tip.style.left = ((x + bw / 2) / W) * box.width + "px"; tip.style.top = Math.max(18, (y / H) * box.height - 6) + "px"; };
 		const hide = () => { bar.classList.remove("on"); tip.hidden = true; };
 		hit.addEventListener("pointerenter", show); hit.addEventListener("pointerleave", hide); hit.addEventListener("focus", show); hit.addEventListener("blur", hide);
@@ -659,9 +1003,10 @@ function renderResults() {
 			tile("Deals damage", fmt(r.damagedPct) + "%", r.actionType === "command" ? null : (r.actionType === "attack" ? "of swings hit" : fmt(r.successPct) + "% reported success")),
 			tile("Mean when it lands", d.n ? fmt(d.mean) : "–", d.n ? "± " + fmt(d.sd) : null),
 			tile("Would kill", fmt(r.killPct) + "%", "of " + fmt(r.target.sheet.hp, 0) + " hit points"),
+			r.classFumblePct ? tile("Fumbled", fmt(r.classFumblePct) + "%", "from the class's armor or weapon rule") : null,
 			costs ? h("div", { class: "tile" }, h("div", { class: "k" }, "Cost per use"), h("div", { class: "v small" }, costs)) : null,
 			r.healed ? tile("Healing", fmt(r.healed), "per action") : null),
-		d.n ? h("div", null, h("h3", null, "Damage when it lands"), histogram(r),
+		d.n ? h("div", null, h("h3", null, "Damage when it lands"), histogram(r.damage, "damage", "hits"),
 			h("div", { class: "hint" }, "Range " + fmt(d.min, 0) + "–" + fmt(d.max, 0) + " · middle half " + fmt(d.p25, 0) + "–" + fmt(d.p75, 0) + " · 5th to 95th percentile " + fmt(d.p5, 0) + "–" + fmt(d.p95, 0) + "."),
 			h("details", null, h("summary", { class: "hint" }, "Show as a table"), h("div", { class: "scroll" }, h("table", null,
 				h("thead", null, h("tr", null, h("th", null, "Damage"), h("th", { class: "num" }, "Hits"), h("th", { class: "num" }, "Share of hits"))),
@@ -677,8 +1022,279 @@ function renderResults() {
 		h("p", { class: "hint" }, r.samples.toLocaleString() + " samples in " + fmt(r.elapsedMs / 1000, 1) + " s. Every sample starts from the same frozen state: full health, nothing on cooldown, no time passing."
 			+ (r.setAside ? " " + r.setAside + " spare carried items were set aside for speed." : "")));
 }
+/* ---------- weapon comparison ---------- */
+function loadForge() {
+	if (S.forge) return Promise.resolve(S.forge);
+	return api("/api/forge").then(f => { S.forge = f; const w = S.exp.forge;
+		if (!f.skills.some(k => k.id === w.skill)) w.skill = f.skills.length ? f.skills[f.skills.length > 1 ? 1 : 0].id : "";
+		if (!w.material) { const steel = f.metals.find(m => m.name === "steel"); w.material = steel ? steel.code : f.metals[f.metals.length - 1].code; }
+		return f; });
+}
+function forgeSkill() { return S.forge ? S.forge.skills.find(k => k.id === S.exp.forge.skill) : null; }
+function setForge(key, value, rerender) { S.exp.forge[key] = value; saveExp(); if (rerender) render(); }
+function weaponLabel(spec) {
+	const sk = S.forge && S.forge.skills.find(k => k.id === spec.skill);
+	const metal = S.forge && S.forge.metals.find(m => m.code === spec.material);
+	const words = [];
+	if (sk) for (const e of sk.enhancements) { const st = Number((spec.enh || {})[e.id] || 0); if (st) words.push(e.stages[st - 1].toLowerCase()); }
+	let name = spec.recipe;
+	return (spec.offhand ? "2 × " : "") + (words.length ? words.join(" ") + " " : "") + name + (metal ? " (" + metal.name + ")" : "") + (spec.enchant ? " +" + spec.enchant : "") + ((spec.poisons || (spec.poison ? [spec.poison] : [])).length ? ", poisoned with " + (spec.poisons || [spec.poison]).map(x => x.name || x.id).join(" + ") : "");
+}
+function currentSpec() {
+	const w = S.exp.forge;
+	const one = { skill: w.skill, recipe: w.recipe, material: Number(w.material), enh: Object.assign({}, w.enh), enchant: Number(w.enchant) || 0 };
+	const coats = (w.poisons || []).map(n => S.forge && S.forge.poisons.find(x => x.name === n)).filter(Boolean);
+	if (coats.length) one.poisons = coats.map(pz => ({ id: pz.id, rank: pz.rank, name: pz.name }));
+	if (w.dual) return Object.assign({}, one, { offhand: JSON.parse(JSON.stringify(one)) });
+	return one;
+}
+function queueWeapons(specs) {
+	const q = S.exp.forge.queue;
+	for (const sp of specs) if (!q.some(x => JSON.stringify(x) === JSON.stringify(sp))) q.push(sp);
+	if (q.length > 40) q.splice(40);
+	saveExp(); render();
+}
+function renderWeapons() {
+	if (!S.forge) { loadForge().then(render).catch(fail); return h("section", { class: "card" }, h("h2", null, "Weapons"), h("div", { class: "empty" }, "Loading recipes…")); }
+	const w = S.exp.forge, sk = forgeSkill(), c = S.char;
+	const recipes = sk ? sk.recipes : [];
+	const r = recipes.find(x => x.name === w.recipe);
+	const enhSel = e => h("label", { class: "f", title: e.effect }, h("span", null, e.stages.join(" / ")),
+		h("select", { onchange: ev => { w.enh[e.id] = Number(ev.target.value); saveExp(); } },
+			h("option", { value: 0 }, "none"), e.stages.map((n, i) => h("option", { value: i + 1, selected: Number(w.enh[e.id] || 0) === i + 1 }, n))));
+	const twoHanded = !!r && r.hands === 2;
+	const canAdd = !!r && !!w.material && !(twoHanded && w.dual);
+	const queue = w.queue;
+	return h("section", { class: "card" }, h("h2", null, "Weapons to compare"),
+		h("div", { class: "fields wide" },
+			h("label", { class: "f" }, h("span", null, "Smith"), h("select", { onchange: ev => setForge("skill", ev.target.value, true) }, S.forge.skills.map(k => h("option", { value: k.id, selected: k.id === w.skill }, k.name)))),
+			h("label", { class: "f" }, h("span", null, "Recipe"), h("input", { type: "text", list: "forgeRecipes", value: w.recipe, placeholder: "e.g. master short sword", oninput: ev => setForge("recipe", ev.target.value.trim()), onchange: () => render() }),
+				h("datalist", { id: "forgeRecipes" }, recipes.map(x => h("option", { value: x.name }, x.wclass + ", " + (x.hands === 2 ? "two-handed, " : "") + "damage " + x.damage + ", attack " + x.attack)))),
+			h("label", { class: "f" }, h("span", null, "Metal (hardness)"), h("select", { onchange: ev => setForge("material", Number(ev.target.value)) }, S.forge.metals.map(m => h("option", { value: m.code, selected: Number(w.material) === m.code }, m.name + " (" + m.hardness + ")"))))),
+		r ? h("p", { class: "hint" }, "Recipe: " + r.wclass + ", " + r.wtype + (r.hands === 2 ? ", two-handed" : "") + ", base damage " + r.damage + ", base attack " + r.attack + ", level " + r.level + ". Each point of hardness above 6 adds 1 damage, 5 attack and 3 item levels.")
+			: (w.recipe ? h("p", { class: "error" }, "No " + (sk ? sk.name : "") + " recipe called \u201c" + w.recipe + "\u201d.") : null),
+		h("div", { class: "fields wide", style: "margin-top:8px" }, (sk ? sk.enhancements : []).map(enhSel),
+			h("label", { class: "f" }, h("span", null, "Enchantment +"), h("input", { type: "number", min: -10, max: 10, value: w.enchant, onchange: ev => setForge("enchant", Number(ev.target.value)) })),
+			h("label", { class: "f", title: "Each poison is coated the way Use Poison does it, at the character's Use Poison level. Every damaging hit tries each one separately; the target saves against each, and can't take the same poison twice at once. Dual-wielding coats both blades." },
+				h("span", null, "Add a poison to the blade"), h("select", { onchange: ev => { const n = ev.target.value; if (n && !(w.poisons || []).includes(n)) { w.poisons = (w.poisons || []).concat([n]); saveExp(); render(); } } },
+					h("option", { value: "" }, (w.poisons || []).length ? "add another…" : "none"),
+					S.forge.poisons.filter(x => !(w.poisons || []).includes(x.name)).map(x => h("option", { value: x.name }, x.name + " (level " + x.level + ")"))))),
+		(w.poisons || []).length ? h("div", { class: "chips", style: "margin-top:8px" }, w.poisons.map(n => h("span", { class: "tag" }, n,
+			h("button", { title: "Remove " + n, onclick: () => { w.poisons = w.poisons.filter(x => x !== n); saveExp(); render(); } }, "×"))),
+			h("button", { class: "ghost", onclick: () => setForge("poisons", [], true) }, "no poison")) : null,
+		h("p", { class: "hint" }, "Hover a heading for what it does. " + (sk && sk.noCombatEffect.length ? sk.noCombatEffect.join(" and ") + " change only value and crafting time, so they aren't offered." : "")),
+		h("label", { class: "check", style: "margin-top:8px", title: "Two Weapon Fighting gives a swing with it almost every round, at an attack penalty on every swing; with two daggers, Two Dagger Fighting takes most of the penalty away." },
+			h("input", { type: "checkbox", checked: !!w.dual, onchange: ev => setForge("dual", ev.target.checked, true) }), "Dual-wield: hold a second, identical one in the off hand"),
+		twoHanded && w.dual ? h("p", { class: "error" }, "A two-handed weapon leaves no off hand free.") : null,
+		h("div", { class: "row", style: "margin-top:8px" },
+			h("button", { disabled: !canAdd, onclick: () => queueWeapons([currentSpec()]) }, "Add"),
+			h("button", { disabled: !canAdd, title: "Every metal from iron (hardness 6) up", onclick: () => queueWeapons(S.forge.metals.filter(m => m.hardness >= 6).map(m => { const sp = currentSpec(); sp.material = m.code; if (sp.offhand) sp.offhand.material = m.code; return sp; })) }, "Add in every metal from iron up"),
+			queue.length ? h("button", { class: "ghost", onclick: () => setForge("queue", [], true) }, "Clear list") : null),
+		queue.length ? h("div", { class: "list-scroll", style: "margin-top:8px;max-height:260px" }, queue.map((sp, i) => h("div", { class: "row spread item" },
+			h("span", null, weaponLabel(sp)), h("button", { class: "ghost", title: "Remove", onclick: () => { queue.splice(i, 1); saveExp(); render(); } }, "×"))))
+			: h("p", { class: "hint" }, "Nothing queued yet."),
+		h("div", { class: "row", style: "margin-top:12px" },
+			h("button", { class: "primary", disabled: S.running || !c || (!queue.length && !w.includeCurrent), onclick: runCompare }, S.running ? "Comparing…" : "Compare"),
+			h("label", { class: "check" }, h("input", { type: "checkbox", checked: w.includeCurrent, onchange: ev => setForge("includeCurrent", ev.target.checked) }), "Include what " + (c ? c.name : "the character") + " wields now"),
+			h("label", { class: "check" }, "Swings", h("select", { onchange: ev => setForge("samples", Number(ev.target.value)) }, [1000, 2000, 5000].map(n => h("option", { value: n, selected: Number(w.samples) === n }, n.toLocaleString())))),
+			h("label", { class: "check" }, "Fights", h("select", { onchange: ev => setForge("fights", Number(ev.target.value)) }, [[0, "none"], [100, "100"], [200, "200"], [500, "500"]].map(([n, l]) => h("option", { value: n, selected: Number(w.fights) === n }, l))))),
+		h("p", { class: "hint" }, "Each weapon is made by the game's own " + (sk ? sk.name.toLowerCase() : "smithing") + " code, put in the character's hands in place of its weapon, and tested: single swings for hit chance and damage, then whole fights (auto-attack) for damage per second. A few seconds per weapon."),
+		S.runError ? h("div", { class: "error", role: "alert" }, S.runError) : null);
+}
+function runCompare() {
+	const w = S.exp.forge;
+	const req = { attacker: S.charId, target: targetSpec(), weapons: w.queue, includeCurrent: !!w.includeCurrent, samples: Number(w.samples), fights: Number(w.fights),
+		tactics: { plan: "attack" }, setup: { inCombat: true } };
+	S.running = true; S.runError = ""; render();
+	return api("/api/compare", req).then(r => { const t = r.target || {}; r.label = r.attacker + ": " + r.rows.length + " weapons vs " + (t.name || "a level " + (t.level || "?") + " mob") + (t.hp ? " (" + t.hp + " hp)" : ""); S.comparisons.push(r); S.compSel = S.comparisons.length - 1; })
+		.catch(err => { S.runError = err.message; })
+		.then(() => api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; }).catch(() => {}))
+		.finally(() => { S.running = false; render(); });
+}
+function barChart(rows, valueOf, labelOf, noteOf, unit) {
+	const max = Math.max(1, ...rows.map(valueOf));
+	const tip = h("div", { class: "tip", hidden: true });
+	const root = h("div", { class: "viz-root bars" }, tip);
+	rows.forEach(r => {
+		const v = valueOf(r), pct = Math.max(0.5, 82 * v / max);
+		const bar = h("div", { class: "hbar", style: "width:" + pct + "%" });
+		const line = h("div", { class: "hrow", tabindex: 0, "aria-label": labelOf(r) + ": " + fmt(v) + " " + unit },
+			h("div", { class: "hname" }, labelOf(r), noteOf(r) ? h("div", { class: "sub" }, noteOf(r)) : null),
+			h("div", { class: "htrack" }, bar, h("span", { class: "hval" }, fmt(v))));
+		const show = () => { bar.classList.add("on"); tip.replaceChildren(h("b", null, fmt(v) + " " + unit), h("span", null, "  " + labelOf(r))); tip.hidden = false;
+			const box = root.getBoundingClientRect(), lb = line.getBoundingClientRect(); tip.style.left = Math.min(box.width - 80, Math.max(80, lb.left - box.left + 140)) + "px"; tip.style.top = (lb.top - box.top) + "px"; };
+		const hide = () => { bar.classList.remove("on"); tip.hidden = true; };
+		line.addEventListener("pointerenter", show); line.addEventListener("pointerleave", hide); line.addEventListener("focus", show); line.addEventListener("blur", hide);
+		root.append(line);
+	});
+	return root;
+}
+function renderComparisons() {
+	if (!S.comparisons.length) return h("section", { class: "card" }, h("h2", null, "Weapon results"), h("div", { class: "empty" }, "Queue some weapons and press Compare. Each comparison is kept here."));
+	const pick = h("div", { class: "chips" }, S.comparisons.map((c, i) => h("button", { class: "chip", "aria-pressed": String(i === S.compSel), onclick: () => { S.compSel = i; render(); } }, "#" + (i + 1) + " · " + c.rows.length + " weapons")));
+	const r = S.comparisons[S.compSel];
+	if (!r) return h("section", { class: "card" }, h("h2", null, "Weapon results"), pick);
+	const fought = r.fights > 0;
+	const rows = r.rows.slice().sort((a, b) => fought ? (b.dps - a.dps) : (b.perSwing - a.perSwing));
+	const best = k => Math.max(...rows.map(x => Number(x[k]) || 0));
+	const wname = x => (x.weapon.dual ? "2 × " + x.weapon.name.replace(/^(a|an) /, "") : x.weapon.name);
+	const nameOf = x => wname(x) + (x.current ? " (current)" : "");
+	const coatsOf = x => x.poisons || (x.poison ? [x.poison] : []);
+	const noteOf = x => [x.weapon.wclass, x.weapon.twoHanded ? "two-handed" : null, x.weapon.offhand ? "dual-wielded" : null,
+		coatsOf(x).length ? "poisoned with " + coatsOf(x).map(p => p.name || p.id).join(" + ") + (x.poisonShare ? " (" + fmt(x.poisonShare) + "% of damage)" : "") : null,
+		x.weapon.tooAdvanced ? "above your level, can't be wielded" : null].filter(Boolean).join(", ");
+	const cell = (x, k, digits, suffix) => { const v = x[k]; const top = rows.length > 2 && Number(v) === best(k) && Number(v) > 0; return h("td", { class: "num" }, top ? h("b", null, fmt(v, digits) + (suffix || "")) : fmt(v, digits) + (suffix || "")); };
+	return h("section", { class: "card" }, h("h2", null, "Weapon results"), pick,
+		h("h3", { style: "margin-top:14px" }, r.label),
+		h("h3", null, fought ? "Damage per second in a fight" : "Damage per swing"),
+		barChart(rows, x => fought ? x.dps : x.perSwing, nameOf, x => [noteOf(x), fought && x.dpsMargin ? "± " + fmt(x.dpsMargin) + " (95%)" : null].filter(Boolean).join(" · "), fought ? "damage per second" : "damage per swing"),
+		h("p", { class: "hint" }, fought ? "Damage dealt per 4-second round of auto-attack, divided by 4. It includes every swing a round gives you, specializations, crits and bleeding, and the full size of the killing blow, so a weapon with big, slow hits looks a little better here than it kills. For which weapon actually kills faster, compare Rounds to win. Weapons whose ± ranges overlap may not really differ; more fights narrow them."
+			: "Average damage of one swing, misses included."),
+		h("div", { class: "scroll", style: "margin-top:10px" }, h("table", { class: "wide-table" },
+			h("thead", null, h("tr", null, h("th", { class: "namecol" }, "Weapon"), h("th", { class: "num" }, "Level"), h("th", { class: "num" }, "Damage"), h("th", { class: "num" }, "Attack"),
+				h("th", { class: "num", title: "Your combat prowess with it" }, "Prowess"), h("th", { class: "num" }, "Hit %"), h("th", { class: "num" }, "Mean hit"), h("th", { class: "num" }, "Per swing"),
+				fought ? [h("th", { class: "num" }, "Swings / round"), h("th", { class: "num" }, "Dmg / round"), h("th", { class: "num" }, "DPS"), h("th", { class: "num" }, "Rounds to win"), h("th", { class: "num" }, "Taken / round"), h("th", { class: "num" }, "Win %")] : null)),
+			h("tbody", null, rows.map(x => h("tr", { class: x.current ? "sel" : "" },
+				h("td", { class: "namecol" }, wname(x), h("div", { class: "sub" }, [x.current ? "current" : null, noteOf(x)].filter(Boolean).join(" · "))),
+				h("td", { class: "num" }, x.weapon.level), h("td", { class: "num" }, x.weapon.damage), h("td", { class: "num" }, x.weapon.attack), h("td", { class: "num" }, x.prowess),
+				cell(x, "hitPct", 1, "%"), cell(x, "meanHit", 0), cell(x, "perSwing", 1),
+				fought ? [h("td", { class: "num" }, fmt(x.swingsPerRound)), cell(x, "dealtPerRound", 0), h("td", { class: "num" }, (rows.length > 2 && x.dps === best("dps") ? h("b", null, fmt(x.dps)) : fmt(x.dps)), x.dpsMargin ? h("span", { class: "sub" }, " ±" + fmt(x.dpsMargin)) : null),
+					h("td", { class: "num" }, fmt(x.meanWinRounds) + (x.meanWinRoundsMargin ? " ±" + fmt(x.meanWinRoundsMargin) : "")), h("td", { class: "num" }, fmt(x.takenPerRound)), h("td", { class: "num" }, fmt(x.winPct) + "%")] : null))))),
+		r.warnings.length ? h("details", null, h("summary", { class: "hint" }, r.warnings.length + " notes from the runs"), r.warnings.map(w => h("div", { class: "note" }, w))) : null,
+		h("p", { class: "hint" }, r.samples.toLocaleString() + " swings" + (fought ? " and " + r.fights + " fights" : "") + " per weapon, " + fmt(r.elapsedMs / 1000, 0) + " s in all. Best value in each column is bold. Every weapon faced the same opponent."));
+}
+
+/* ---------- group fights ---------- */
+const RULES_EXAMPLE = 'lowest < 50 : pray "cure serious wounds" $lowest\nself missing Armor : sing armor\nonce : trip $t\nalways : kick $t';
+function newMember(id) { return { id, plan: "attack", aiMode: "RANDOM", opener: "", rotation: "", rules: "", effects: "" }; }
+function partyMembers() {
+	const p = S.exp.party;
+	// character ids are handed out afresh each time the sim starts
+	const live = p.members.filter(m => S.chars.some(c => c.id === m.id));
+	if (live.length !== p.members.length) { p.members = live; saveExp(); }
+	return p.members;
+}
+function setParty(key, value, rerender) { S.exp.party[key] = value; saveExp(); if (rerender) render(); }
+function renderParty() {
+	const p = S.exp.party, e = S.exp, members = partyMembers();
+	const free = S.chars.filter(c => !members.some(m => m.id === c.id));
+	const setM = (m, key, value, rerender) => { m[key] = value; saveExp(); if (rerender) render(); };
+	const area = (m, key, rows, placeholder, label) => h("label", { class: "f" }, h("span", null, label),
+		h("textarea", { rows, placeholder, value: m[key], style: "width:100%;font-family:ui-monospace,monospace;font-size:13px", oninput: ev => setM(m, key, ev.target.value) }));
+	const blocks = members.map((m, i) => {
+		const c = S.chars.find(x => x.id === m.id);
+		let tactics = null;
+		if (m.plan === "rules") tactics = area(m, "rules", 4, RULES_EXAMPLE.replace(/\\n/g, "\n"), "Rules, one per line: a condition, a colon, a command. The first one that applies is used.");
+		else if (m.plan === "rotation") tactics = area(m, "rotation", 3, "trip $t\n\nkick $t", "One command per line, used in order and repeated. A blank line means just attack.");
+		else if (m.plan === "ai") tactics = h("div", { class: "fields wide" }, h("label", { class: "f" }, h("span", null, "How the engine's combat AI plays"),
+			h("select", { onchange: ev => setM(m, "aiMode", ev.target.value) }, [["RANDOM", "Mixed: any useful skill"], ["OFFENSIVE", "Offensive: attacks first"], ["MIXEDOFFENSIVE", "Mostly offensive"], ["MIXEDDEFENSIVE", "Mostly defensive"], ["DEFENSIVE", "Defensive: heals and buffs first"]]
+				.map(([v, l]) => h("option", { value: v, selected: m.aiMode === v }, l)))));
+		return h("div", { class: "editor" },
+			h("div", { class: "row spread" },
+				h("div", null, h("b", null, c.name), " ", h("span", { class: "muted" }, c.classes + (i === 0 ? " · leads, and the mobs go for this one first" : ""))),
+				h("div", { class: "row" },
+					i > 0 ? h("button", { class: "ghost", title: "Move up", "aria-label": "Move " + c.name + " up", onclick: () => { members.splice(i - 1, 0, members.splice(i, 1)[0]); saveExp(); render(); } }, "↑") : null,
+					h("button", { class: "ghost", title: "Take out of the group", "aria-label": "Take " + c.name + " out of the group", onclick: () => { members.splice(i, 1); saveExp(); render(); } }, "×"))),
+			h("div", { class: "seg", style: "margin-top:8px" }, [["attack", "Auto-attack"], ["rules", "Rules"], ["rotation", "Rotation"], ["ai", "Engine AI"]]
+				.map(([k, label]) => h("button", { "aria-pressed": String(m.plan === k), onclick: () => setM(m, "plan", k, true) }, label))),
+			tactics ? h("div", { style: "margin-top:8px" }, tactics) : null,
+			h("details", { open: !!m.opener || !!m.effects, style: "margin-top:8px" },
+				h("summary", { class: "hint" }, "Opener and starting effects"),
+				h("div", { style: "margin-top:8px" }, area(m, "opener", 2, "hide\nbackstab $t", "Commands typed before the fight starts, one per line"),
+					h("label", { class: "f", style: "margin-top:8px" }, h("span", null, "Starts with (effect IDs), e.g. Spell_Shield"), h("input", { type: "text", value: m.effects, oninput: ev => setM(m, "effects", ev.target.value) })))));
+	});
+	const run = h("button", { class: "primary", disabled: S.running || !members.length, onclick: runParty }, S.running ? "Fighting…" : "Run fights");
+	return h("section", { class: "card" }, h("h2", null, "Group"),
+		blocks.length ? blocks : h("p", { class: "empty" }, S.chars.length ? "Add the characters that fight together. Load or create each one on the left first." : "Load or create characters on the left, then add them here."),
+		free.length ? h("div", { class: "row", style: "margin-top:10px" }, h("select", { "aria-label": "Add a character to the group", onchange: ev => { if (ev.target.value) { members.push(newMember(ev.target.value)); saveExp(); render(); } } },
+			h("option", { value: "" }, "Add a character…"), free.map(c => h("option", { value: c.id }, c.name + " (" + c.classes + ")")))) : null,
+		h("details", { style: "margin-top:10px" }, h("summary", { class: "hint" }, "How rules work"),
+			h("p", { class: "hint" }, "Each round a character is free to act, its rules are tried from the top and the first whose condition holds gives its command. They are the triggers you would set up in your client."),
+			h("pre", { class: "ident" }, RULES_EXAMPLE.replace(/\\n/g, "\n")),
+			h("p", { class: "hint" }, "Conditions: who < number or who > number compares hit points in percent, where who is self, lowest (the most hurt of the group), tank (the leader), foe, or a character's name. mana < number is the character's own mana. who missing effect and who has effect look for an effect by name; anyone missing effect finds the first member without it. once fires a single time per fight, always every time. Join conditions with &. In commands, $t is the mob being fought, $lowest the most hurt member, $who the one the condition found, $tank the leader and $self the character.")),
+		h("h3", null, "Opponents"),
+		h("div", { class: "row" },
+			h("label", { class: "check" }, "How many", h("input", { type: "number", min: 1, max: 5, value: p.foes, style: "width:60px", onchange: ev => setParty("foes", Math.max(1, Math.min(5, Number(ev.target.value) || 1))) })),
+			h("label", { class: "check" }, h("input", { type: "checkbox", checked: p.foeAI, onchange: ev => setParty("foeAI", ev.target.checked) }), "They use their own skills (engine AI)")),
+		h("p", { class: "hint" }, "Every mob is a copy of the target above. They all start on the leader; when the one a mob is fighting falls, it turns on a random survivor."),
+		h("div", { class: "fields wide", style: "margin-top:8px" },
+			h("label", { class: "f" }, h("span", null, "Mobs start with (effect IDs)"), h("input", { type: "text", value: e.targetEffects, oninput: ev => setExp("targetEffects", ev.target.value) })),
+			h("label", { class: "f" }, h("span", null, "Cast them as level (blank: own)"), h("input", { type: "number", min: 0, max: 300, value: p.effectLevel, oninput: ev => setParty("effectLevel", ev.target.value) })),
+			h("label", { class: "f" }, h("span", null, "When someone falls"), h("select", { onchange: ev => setParty("lossWhen", ev.target.value) }, [["all", "The rest fight on"], ["any", "The fight counts as lost"]].map(([v, l]) => h("option", { value: v, selected: p.lossWhen === v }, l))))),
+		h("div", { class: "row", style: "margin-top:12px" }, run,
+			h("label", { class: "check" }, "Fights", h("select", { onchange: ev => setParty("trials", Number(ev.target.value)) }, [100, 300, 1000, 3000].map(n => h("option", { value: n, selected: Number(p.trials) === n }, n.toLocaleString())))),
+			h("label", { class: "check" }, "Round limit", h("input", { type: "number", min: 1, max: 1000, value: p.maxRounds, style: "width:70px", onchange: ev => setParty("maxRounds", Number(ev.target.value)) }))),
+		S.runError ? h("div", { class: "error", role: "alert" }, S.runError) : null);
+}
+function runParty() {
+	const p = S.exp.party, e = S.exp, members = partyMembers();
+	const req = { party: members.map(m => ({ id: m.id, plan: m.plan, aiMode: m.aiMode, opener: m.opener, rotation: m.rotation, rules: m.rules, effects: idList(m.effects) })),
+		target: targetSpec(), foes: Number(p.foes) || 1, foeAI: !!p.foeAI, lossWhen: p.lossWhen, trials: Number(p.trials), maxRounds: Number(p.maxRounds),
+		setup: { targetEffects: idList(e.targetEffects), effectLevel: Number(p.effectLevel) || 0 } };
+	S.running = true; S.runError = ""; render();
+	return api("/api/party", req).then(r => { r.label = r.members.map(m => m.name).join(", ") + " vs " + (r.foes > 1 ? r.foes + " × " : "") + (r.targetName || r.target.name) + " (L" + r.target.sheet.level + ")"; S.parties.push(r); S.partySel = S.parties.length - 1; })
+		.catch(err => { S.runError = err.message; })
+		.then(() => S.charId ? api("/api/char?id=" + encodeURIComponent(S.charId)).then(c => { S.char = c; }).catch(() => {}) : null)
+		.finally(() => { S.running = false; render(); });
+}
+function renderPartyResults() {
+	if (!S.parties.length) return h("section", { class: "card" }, h("h2", null, "Group results"), h("div", { class: "empty" }, "Each batch of fights adds a row here, so you can change one thing and compare."));
+	const table = h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Run"), h("th", { class: "num" }, "Wins"), h("th", { class: "num" }, "Nobody fell"), h("th", { class: "num" }, "Rounds to win"), h("th", { class: "num" }, "Taken / round"), h("th", null, ""))),
+		h("tbody", null, S.parties.map((r, i) => h("tr", { class: "pick" + (i === S.partySel ? " sel" : ""), onclick: () => { S.partySel = i; render(); } },
+			h("td", null, h("button", { class: "linkish", "aria-current": i === S.partySel ? "true" : null }, r.label), h("div", { class: "sub" }, r.fights.toLocaleString() + " fights")),
+			h("td", { class: "num" }, h("b", null, fmt(r.winPct) + "%")), h("td", { class: "num" }, fmt(r.cleanWinPct) + "%"), h("td", { class: "num" }, r.winRounds.n ? fmt(r.meanWinRounds) : "–"), h("td", { class: "num" }, fmt(r.takenPerRound)),
+			h("td", null, h("button", { class: "ghost", title: "Remove this run", onclick: ev => { ev.stopPropagation(); S.parties.splice(i, 1); S.partySel = Math.min(S.partySel, S.parties.length - 1); render(); } }, "×")))))));
+	const r = S.parties[S.partySel];
+	if (!r) return h("section", { class: "card" }, h("h2", null, "Group results"), table);
+	const tile = (k, v, sub, hero) => h("div", { class: "tile" + (hero ? " hero" : "") }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub ? h("div", { class: "sub" }, sub) : null);
+	const other = [r.wipePct ? fmt(r.wipePct) + "% everyone fell" : null, r.timeoutPct ? fmt(r.timeoutPct) + "% hit the round limit" : null].filter(Boolean).join(" · ");
+	const tabs = [["members", "Each character"], ["dealt", "Group's damage"], ["taken", "Damage taken"], ["skills", "Skills and rules"], ["log", "One fight"]];
+	let tabBody;
+	if (S.partyTab === "dealt") tabBody = sourceTable(r.dealtBy, "No damage dealt.");
+	else if (S.partyTab === "taken") tabBody = sourceTable(r.takenBy, "No damage taken.");
+	else if (S.partyTab === "skills") tabBody = h("div", null, r.members.map(m => h("div", null, h("h3", null, m.name),
+		useTable(m.uses, "No skills used, only weapon attacks."),
+		m.rules.length ? h("div", { class: "scroll" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "Rule"), h("th", { class: "num" }, "Fired per fight"))),
+			h("tbody", null, m.rules.map(x => h("tr", null, h("td", { style: "font-family:ui-monospace,monospace;font-size:12.5px" }, x.rule), h("td", { class: "num" }, fmt(x.perFight))))))) : null)),
+		r.foeUses.length ? h("div", null, h("h3", null, "Opponents' skills"), useTable(r.foeUses, "")) : null);
+	else if (S.partyTab === "log") tabBody = fightLog(r);
+	else tabBody = h("div", { class: "scroll" }, h("table", null,
+		h("thead", null, h("tr", null, h("th", null, "Character"), h("th", { class: "num" }, "Fell"), h("th", { class: "num" }, "Dealt / round"), h("th", { class: "num" }, "Taken / round"), h("th", { class: "num" }, "Healing / fight"), h("th", { class: "num" }, "HP left"), h("th", { class: "num" }, "XP / kill"), h("th", { class: "num" }, "XP / round"))),
+		h("tbody", null, r.members.map(m => h("tr", null,
+			h("td", null, h("b", null, m.name), h("div", { class: "sub" }, m.classes + " · " + m.tacticsLabel)),
+			h("td", { class: "num" }, fmt(m.deathPct) + "%", m.deathPct ? h("div", { class: "sub" }, "around round " + fmt(m.meanDeathRound, 0)) : null),
+			h("td", { class: "num" }, fmt(m.dealtPerRound), h("div", { class: "sub" }, fmt(m.dealtShare, 0) + "% of it")),
+			h("td", { class: "num" }, fmt(m.takenPerRound), h("div", { class: "sub" }, fmt(m.takenShare, 0) + "% of it")),
+			h("td", { class: "num" }, m.healingPerFight ? fmt(m.healingPerFight) : "", m.manaPerFight ? h("div", { class: "sub" }, fmt(m.manaPerFight, 0) + " mana spent") : null),
+			h("td", { class: "num" }, r.winRounds.n ? fmt(m.hpLeftOnWinPct) + "%" : "–"),
+			h("td", { class: "num" }, fmt(m.xpPerKill)),
+			h("td", { class: "num" }, fmt(m.xpPerRound)))))));
+	return h("section", { class: "card" }, h("h2", null, "Group results"), table,
+		h("h3", { style: "margin-top:18px" }, r.label),
+		h("div", { class: "tiles" },
+			tile("Win rate", fmt(r.winPct) + "%", (r.winPctMargin ? "± " + fmt(r.winPctMargin) + " points" : "of " + r.fights.toLocaleString() + " fights") + (other ? " · " + other : ""), true),
+			tile("Nobody fell", fmt(r.cleanWinPct) + "%", "wins with everyone standing"),
+			tile("Someone fell", fmt(r.anyDeathPct) + "%", "of all fights"),
+			tile("Rounds to win", r.winRounds.n ? fmt(r.meanWinRounds) : "–", r.winRounds.n ? "median " + r.winRounds.p50 + ", 4 s each" : null),
+			tile("Damage per round", fmt(r.dealtPerRound), "dealt by the group"),
+			tile("Taken per round", fmt(r.takenPerRound), "by the group"),
+			tile("Their hit rate", fmt(r.foeHitPct) + "%"),
+			r.classFumblesPerFight ? tile("Fumbled skills", fmt(r.classFumblesPerFight), "per fight, from a class's armor or weapon rule") : null),
+		h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(S.partyTab === id), onclick: () => { S.partyTab = id; render(); } }, label))),
+		tabBody,
+		r.warnings.map(w => h("div", { class: "note" }, h("b", null, "Check: "), w)),
+		h("p", { class: "hint" }, r.fights.toLocaleString() + " fights in " + fmt(r.elapsedMs / 1000, 1) + " s. XP per kill is what the game would award each character for one of these mobs with this group in the room; XP per round spreads a won fight's XP over the rounds it took. Each round is one engine tick for everyone still standing, in random order. Someone whose hit points run out sits out the rest of that fight."
+			+ (r.lossWhen === "any" ? " Here a fight counts as lost as soon as anyone falls." : "")));
+}
+
 function renderRight() {
-	document.getElementById("right").replaceChildren(renderTarget(), renderAction(), renderResults());
+	const mode = h("div", { class: "seg", style: "margin-bottom:12px" }, [["single", "One action"], ["fight", "Full fight"], ["party", "Group fight"], ["weapons", "Weapons"]]
+		.map(([k, label]) => h("button", { "aria-pressed": String(S.exp.mode === k), onclick: () => { S.exp.mode = k; saveExp(); S.runError = ""; render(); } }, label)));
+	if (S.exp.mode === "fight") document.getElementById("right").replaceChildren(mode, renderTarget(), renderFight(), renderFightResults());
+	else if (S.exp.mode === "party") document.getElementById("right").replaceChildren(mode, renderTarget(), renderParty(), renderPartyResults());
+	else if (S.exp.mode === "weapons") document.getElementById("right").replaceChildren(mode, renderTarget(), renderWeapons(), renderComparisons());
+	else document.getElementById("right").replaceChildren(mode, renderTarget(), renderAction(), renderResults());
 	renderTargetPreview();
 }
 function render() { renderLeft(); renderRight(); }
@@ -686,7 +1302,7 @@ function render() { renderLeft(); renderRight(); }
 /* ---------- start ---------- */
 api("/api/meta").then(m => { S.meta = m; document.getElementById("ver").textContent = "engine " + m.version + " · runs on this computer only"; return refreshLists(); })
 	.then(() => { render(); previewTarget(); if (S.chars.length) return selectChar(S.chars[0].id); })
-	.then(() => { const q = new URLSearchParams(location.search); if (SNAP && q.get("run") && S.charId) { if (q.get("tab")) S.tab = q.get("tab"); return runSample(); } if (q.get("tab")) { S.tab = q.get("tab"); render(); } })
+	.then(() => { const q = new URLSearchParams(location.search); if (SNAP && q.get("run") && S.charId) { if (q.get("tab")) S.tab = q.get("tab"); if (q.get("ftab")) S.fightTab = q.get("ftab"); if (S.exp.mode === "weapons") return loadForge().then(runCompare); if (S.exp.mode === "party") { if (q.get("ptab")) S.partyTab = q.get("ptab"); return runParty(); } return S.exp.mode === "fight" ? runFight() : runSample(); } if (q.get("tab")) { S.tab = q.get("tab"); if (SNAP && q.get("open")) { S.gearOpen = new Set(q.get("open").split(",").map(Number)); } render(); if (SNAP && q.has("paste")) importItemDialog(q.get("paste")); } })
 	.catch(fail);
 </script>
 </body>
