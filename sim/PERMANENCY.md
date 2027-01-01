@@ -58,7 +58,6 @@ All of these are flat. A permanent copy equals a maxed cast. (code)
 | **Immunity** | Full immunity to one element, picked at random. **Remort before the next reboot**, or the element is lost and it does nothing (tested) |
 | **Free Movement** | Blocks hostile paralyze and pin abilities |
 | **Charm Ward** | Blocks charm spells, chants, prayers and songs from others |
-| **Iron Grip** | Can't be disarmed |
 | **Enlightenment** | INT by base class: Mage +8, Druid +7, Cleric +6, Thief/Bard +5, Fighter +4 |
 | **Friends** | +6 CHA |
 | **Siphon** | When a weapon hits you, 50% chance to take up to 3 mana from the attacker |
@@ -82,6 +81,7 @@ All flat. (code; Hungerless, Thirstless and Water Breathing checked in detail)
 
 | Spell | Why |
 |---|---|
+| **Iron Grip** | You can't be disarmed, but you can **never change weapons again**. It refuses to let you remove, drop, give away, sheathe or throw the weapon in your main hand, and wielding another fails because the old one has to come off first. You're only free if the weapon is destroyed, or you die and it goes to your corpse. The off hand isn't affected. Cast it normally instead, for a fight against something that disarms (code) |
 | **Mind Block** | It blocks every Illusion and Enchantment spell aimed at you, **your own included**: Invisibility, Mirror Image, Blur, Frenzy, Siphon, and Permanency itself. While you know it, it blocks at its proficiency (never below 5%). **After a remort, 100%** (tested). If you already have it, Wish to forget it while you still know it (tested) |
 | **Advancement** | +1 level counts against you in the kill-XP formula |
 | **Invisibility, Improved/Greater Invisibility** | Shopkeepers and other players can't see you |
